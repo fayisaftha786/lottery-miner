@@ -15,7 +15,8 @@ class BitcoinMainnetHeaderChain private constructor(
     private var tip: BitcoinHeader.Parsed,
     private var cumulativeWork: BigInteger,
     private val recentTimestamps: MutableList<Long>,
-    private var difficultyPeriodStartTime: Long
+    private var difficultyPeriodStartTime: Long,
+    private val genesisHashInternal: ByteArray
 ) {
     data class Tip(
         val height: Long,
@@ -46,7 +47,8 @@ class BitcoinMainnetHeaderChain private constructor(
                 tip = genesis,
                 cumulativeWork = genesis.chainWork,
                 recentTimestamps = mutableListOf(genesis.timestamp),
-                difficultyPeriodStartTime = genesis.timestamp
+                difficultyPeriodStartTime = genesis.timestamp,
+                genesisHashInternal = genesis.hashInternal.copyOf()
             )
         }
     }
@@ -60,8 +62,25 @@ class BitcoinMainnetHeaderChain private constructor(
             tip = copiedTip,
             cumulativeWork = cumulativeWork,
             recentTimestamps = recentTimestamps.toMutableList(),
-            difficultyPeriodStartTime = difficultyPeriodStartTime
+            difficultyPeriodStartTime = difficultyPeriodStartTime,
+            genesisHashInternal = genesisHashInternal.copyOf()
         )
+    }
+
+    /**
+     * Locator includes the current tip and genesis fallback. If a peer does not
+     * know the selected tip (for example, it is on a competing fork), Bitcoin Core
+     * can return headers from genesis; appendHeaders then rejects the non-linking
+     * branch instead of mistaking an empty reply for successful agreement.
+     */
+    @Synchronized
+    fun locatorHashes(): List<ByteArray> {
+        val currentTipHash = tip.hashInternal.copyOf()
+        return if (currentTipHash.contentEquals(genesisHashInternal)) {
+            listOf(currentTipHash)
+        } else {
+            listOf(currentTipHash, genesisHashInternal.copyOf())
+        }
     }
 
     @Synchronized
@@ -179,7 +198,7 @@ object BitcoinP2pHeaderSynchronizer {
     ): BitcoinMainnetHeaderChain {
         var totalHeaders = 0L
         while (totalHeaders <= MAX_SYNC_HEADERS) {
-            peer.requestHeaders(listOf(chain.tip().hashInternal))
+            peer.requestHeaders(chain.locatorHashes())
             var receivedHeaders: List<ByteArray>? = null
             while (receivedHeaders == null) {
                 val message = peer.receiveMessage(HEADER_RESPONSE_TIMEOUT_MS)

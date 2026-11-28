@@ -76,5 +76,12 @@ class BitcoinP2pSyncTest {
         assertEquals(original.tip().cumulativeChainWork, copy.tip().cumulativeChainWork)
     }
 
+    @Test fun genesisLocatorContainsOnlyTheCompiledMainnetGenesisHash() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val locator = chain.locatorHashes()
+        assertEquals(1, locator.size)
+        assertArrayEquals(chain.tip().hashInternal, locator.single())
+    }
+
     private fun hex(value: String) = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
