@@ -328,6 +328,7 @@ class BitcoinP2pSoloEngine(
                     " network-distinct peers verified the selected best-work ancestry"
             P2pSoloState.log("Peer cross-check passed: " + agreeingPeers + "/" + successful.size +
                 " peers; selected height " + selectedTip.height + " by cumulative chainwork")
+            return selectedChain
         } finally {
             executor.shutdownNow()
         }
