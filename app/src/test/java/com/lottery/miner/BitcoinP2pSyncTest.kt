@@ -68,5 +68,13 @@ class BitcoinP2pSyncTest {
         }
     }
 
+    @Test fun forkCopyPreservesValidatedGenesisCheckpoint() {
+        val original = BitcoinMainnetHeaderChain.fromGenesis()
+        val copy = original.forkCopy()
+        assertEquals(original.tip().height, copy.tip().height)
+        assertEquals(original.tip().hashDisplay, copy.tip().hashDisplay)
+        assertEquals(original.tip().cumulativeChainWork, copy.tip().cumulativeChainWork)
+    }
+
     private fun hex(value: String) = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

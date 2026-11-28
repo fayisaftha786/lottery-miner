@@ -282,36 +282,52 @@ class BitcoinP2pSoloEngine(
             require(successful.size >= MIN_INDEPENDENT_PEERS) {
                 "Header synchronization did not succeed with two independent peers"
             }
-            // Peers can finish their independent genesis sync at adjacent heights.
-            // Exact-tip equality is too strict when a new block arrives during sync.
-            // Verify that the highest peer's chain extends the lower peer's validated
-            // tip; any fork fails the usual previous-hash contextual check.
-            val ordered = successful.sortedWith(
-                compareBy<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>> { it.second.tip().height }
-                    .thenBy { it.second.tip().cumulativeChainWork }
+            // Select the independently validated chain with the greatest cumulative work.
+            // Then ask that peer to continue from every other peer's validated tip. This
+            // proves each counted peer's tip is an ancestor of the selected best-work chain,
+            // without requiring two peers to finish on the same wall-clock block.
+            val bestEntry = successful.maxWith(
+                compareBy<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>> { it.second.tip().cumulativeChainWork }
+                    .thenBy { it.second.tip().height }
             )
-            val baseEntry = ordered.first()
-            val advancedEntry = ordered.last()
-            val baseTip = baseEntry.second.tip()
-            val independentlySyncedTip = advancedEntry.second.tip()
-            val crossChecked = BitcoinP2pHeaderSynchronizer.synchronize(
-                advancedEntry.first,
-                baseEntry.second.forkCopy()
-            ) { tip, count ->
-                P2pSoloState.status = "Cross-checking peer chain at height " + tip.height +
-                    " (" + count + " continuation headers)"
+            val bestPeerTip = bestEntry.second.tip()
+            var selectedChain = bestEntry.second.forkCopy()
+            var agreeingPeers = 1 // the source peer whose full history was independently validated
+
+            successful.filter { it.first !== bestEntry.first }.forEach { candidateEntry ->
+                try {
+                    val continued = BitcoinP2pHeaderSynchronizer.synchronize(
+                        bestEntry.first,
+                        candidateEntry.second.forkCopy()
+                    ) { tip, count ->
+                        P2pSoloState.status = "Cross-checking peer chain at height " + tip.height +
+                            " (" + count + " continuation headers)"
+                    }
+                    val continuedTip = continued.tip()
+                    require(continuedTip.height >= bestPeerTip.height &&
+                        continuedTip.cumulativeChainWork >= bestPeerTip.cumulativeChainWork) {
+                        "best-work peer did not extend the other peer's validated header tip"
+                    }
+                    agreeingPeers++
+                    if (continuedTip.cumulativeChainWork > selectedChain.tip().cumulativeChainWork) {
+                        selectedChain = continued
+                    }
+                } catch (e: Exception) {
+                    P2pSoloState.log("Peer " + candidateEntry.first.hashCode() +
+                        " did not prove the selected chain ancestry: " +
+                        (e.message ?: e.javaClass.simpleName))
+                }
             }
-            val selectedTip = crossChecked.tip()
-            require(selectedTip.height >= independentlySyncedTip.height &&
-                selectedTip.cumulativeChainWork >= independentlySyncedTip.cumulativeChainWork) {
-                "Peer cross-check did not reach the independently synced best-work tip"
+            require(agreeingPeers >= MIN_INDEPENDENT_PEERS) {
+                "Fewer than two network-distinct peers verified the same best-work header ancestry; " +
+                    agreeingPeers + "/" + successful.size + " peers agree"
             }
+            val selectedTip = selectedChain.tip()
             P2pSoloState.peerAgreement =
-                successful.size.toString() + " peers: validated common ancestry; best-work continuation verified"
-            P2pSoloState.log("Peer cross-check passed: base height " + baseTip.height +
-                ", selected height " + selectedTip.height +
-                "; independent header chains share the same ancestry")
-            return crossChecked
+                agreeingPeers.toString() + "/" + successful.size +
+                    " network-distinct peers verified the selected best-work ancestry"
+            P2pSoloState.log("Peer cross-check passed: " + agreeingPeers + "/" + successful.size +
+                " peers; selected height " + selectedTip.height + " by cumulative chainwork")
         } finally {
             executor.shutdownNow()
         }

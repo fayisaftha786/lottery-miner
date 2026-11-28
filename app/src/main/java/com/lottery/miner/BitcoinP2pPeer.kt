@@ -31,7 +31,6 @@ class BitcoinP2pPeer(
             "seed.bitcoin.sprovoost.nl", "dnsseed.emzy.de"
         )
 
-        /** Resolve public Bitcoin DNS seeds. Results are candidates, not trusted peers. */
         /**
          * Resolve every DNS seed and interleave their answers. Returning as soon as
          * the first seed fills the list can select several addresses from one
