@@ -51,6 +51,19 @@ class BitcoinMainnetHeaderChain private constructor(
         }
     }
 
+    /** Copy the validated linear chain state so another peer can prove it extends this tip. */
+    @Synchronized
+    fun forkCopy(): BitcoinMainnetHeaderChain {
+        val copiedTip = BitcoinHeader.parseAndCheck(tip.raw.copyOf())
+        return BitcoinMainnetHeaderChain(
+            height = height,
+            tip = copiedTip,
+            cumulativeWork = cumulativeWork,
+            recentTimestamps = recentTimestamps.toMutableList(),
+            difficultyPeriodStartTime = difficultyPeriodStartTime
+        )
+    }
+
     @Synchronized
     fun tip(): Tip {
         val mtp = BitcoinMainnetHeaderRules.medianTimePast(recentTimestamps)
@@ -151,6 +164,13 @@ class BitcoinMainnetHeaderChain private constructor(
  */
 object BitcoinP2pHeaderSynchronizer {
     const val MAX_SYNC_HEADERS = 1_500_000
+    const val HEADER_RESPONSE_TIMEOUT_MS = 120_000
+
+    /** Bitcoin header sync is complete when a batch contains fewer than 2,000 headers. */
+    fun shouldRequestMoreHeaders(receivedHeaderCount: Int): Boolean {
+        require(receivedHeaderCount in 0..BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE)
+        return receivedHeaderCount == BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE
+    }
 
     fun synchronize(
         peer: BitcoinP2pPeer,
@@ -162,7 +182,7 @@ object BitcoinP2pHeaderSynchronizer {
             peer.requestHeaders(listOf(chain.tip().hashInternal))
             var receivedHeaders: List<ByteArray>? = null
             while (receivedHeaders == null) {
-                val message = peer.receiveMessage()
+                val message = peer.receiveMessage(HEADER_RESPONSE_TIMEOUT_MS)
                 when (message.command) {
                     "headers" -> {
                         receivedHeaders = BitcoinP2pSync.parseHeaders(
@@ -181,7 +201,7 @@ object BitcoinP2pHeaderSynchronizer {
             }
 
             if (receivedHeaders.isEmpty()) {
-                require(totalHeaders > 0L) {
+                require(chain.tip().height > 0L) {
                     "peer returned no headers for the Mainnet genesis locator"
                 }
                 return chain
@@ -194,6 +214,10 @@ object BitcoinP2pHeaderSynchronizer {
                 System.currentTimeMillis() / 1000L
             )
             try { onProgress(tip, totalHeaders) } catch (_: Exception) { }
+
+            // Core's headers-first sync uses a short final batch as the completion
+            // signal. Do not issue an unnecessary getheaders round-trip at the tip.
+            if (!shouldRequestMoreHeaders(receivedHeaders.size)) return chain
         }
         throw IllegalStateException("header sync exceeded safety limit")
     }

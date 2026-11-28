@@ -58,5 +58,15 @@ class BitcoinP2pSyncTest {
         assertArrayEquals(hash, payload.copyOfRange(5, 37))
     }
 
+    @Test fun shortHeadersBatchEndsSyncAndFullBatchRequestsAnotherRound() {
+        assertFalse(BitcoinP2pHeaderSynchronizer.shouldRequestMoreHeaders(0))
+        assertFalse(BitcoinP2pHeaderSynchronizer.shouldRequestMoreHeaders(1))
+        assertFalse(BitcoinP2pHeaderSynchronizer.shouldRequestMoreHeaders(1_999))
+        assertTrue(BitcoinP2pHeaderSynchronizer.shouldRequestMoreHeaders(2_000))
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.shouldRequestMoreHeaders(2_001)
+        }
+    }
+
     private fun hex(value: String) = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

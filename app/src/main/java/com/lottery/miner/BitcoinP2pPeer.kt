@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 
 /**
@@ -31,21 +32,65 @@ class BitcoinP2pPeer(
         )
 
         /** Resolve public Bitcoin DNS seeds. Results are candidates, not trusted peers. */
+        /**
+         * Resolve every DNS seed and interleave their answers. Returning as soon as
+         * the first seed fills the list can select several addresses from one
+         * hosting network, which is not useful for independent-peer cross-checks.
+         */
         fun discoverCandidates(max: Int = 24): List<InetAddress> {
             require(max in 1..128)
-            val found = LinkedHashMap<String, InetAddress>()
-            for (seed in DNS_SEEDS) {
+            val bySeed = DNS_SEEDS.map { seed ->
                 try {
-                    for (address in InetAddress.getAllByName(seed)) {
-                        if (!address.isAnyLocalAddress && !address.isLoopbackAddress &&
-                            !address.isLinkLocalAddress && !address.isMulticastAddress) {
-                            found.putIfAbsent(address.hostAddress ?: continue, address)
-                            if (found.size >= max) return found.values.toList()
+                    InetAddress.getAllByName(seed).filter { isUsableAddress(it) }
+                        .distinctBy { it.hostAddress ?: it.address.joinToString() }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+            val seenAddresses = HashSet<String>()
+            val usedGroups = HashSet<String>()
+            val selected = ArrayList<InetAddress>(max)
+            val positions = IntArray(bySeed.size)
+            var progressed = true
+            while (selected.size < max && progressed) {
+                progressed = false
+                for (seedIndex in bySeed.indices) {
+                    val entries = bySeed[seedIndex]
+                    while (positions[seedIndex] < entries.size) {
+                        val address = entries[positions[seedIndex]++]
+                        val host = address.hostAddress ?: continue
+                        if (!seenAddresses.add(host)) continue
+                        progressed = true
+                        if (usedGroups.add(networkGroupKey(address))) {
+                            selected.add(address)
+                            break
                         }
                     }
-                } catch (_: Exception) { /* try the next seed */ }
+                }
             }
-            return found.values.toList()
+            // If seeds expose fewer distinct network groups than requested, return
+            // only the diverse set; the caller must not mislabel same-netgroup peers
+            // as independent merely to fill a target connection count.
+            return selected.take(max)
+        }
+
+        private fun isUsableAddress(address: InetAddress): Boolean =
+            !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+                !address.isLinkLocalAddress && !address.isMulticastAddress
+
+        /** Approximate Bitcoin-style network group for peer diversity filtering. */
+        fun networkGroupKey(address: InetAddress): String {
+            val raw = address.address
+            val mappedV4 = raw.size == 16 &&
+                raw.take(10).all { it == 0.toByte() } &&
+                raw[10] == 0xff.toByte() && raw[11] == 0xff.toByte()
+            return if (raw.size == 4 || mappedV4) {
+                val bytes = if (raw.size == 4) raw else raw.copyOfRange(12, 16)
+                "v4:${bytes[0].toInt() and 0xff}.${bytes[1].toInt() and 0xff}"
+            } else {
+                require(raw.size == 16) { "unsupported peer address family" }
+                "v6:" + raw.take(4).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }
         }
     }
 
@@ -117,9 +162,28 @@ class BitcoinP2pPeer(
     fun requestHeadersAnnouncements() = send("sendheaders", byteArrayOf())
 
     /** Read one bounded, checksum-validated P2P frame on the caller's worker thread. */
-    fun receiveMessage(): BitcoinP2pCodec.Message {
+    /**
+     * Read one frame. A timeout while part-way through a frame closes the socket:
+     * callers must never resume on a stream after losing a partial frame prefix.
+     */
+    fun receiveMessage(timeoutMs: Int = 0): BitcoinP2pCodec.Message {
+        require(timeoutMs >= 0) { "timeout must be non-negative" }
+        val activeSocket = socket ?: error("peer is not connected")
         val stream = input ?: error("peer is not connected")
-        return readMessage(stream)
+        val previousTimeout = activeSocket.soTimeout
+        if (timeoutMs > 0) activeSocket.soTimeout = timeoutMs
+        try {
+            return readMessage(stream)
+        } catch (timeout: SocketTimeoutException) {
+            close()
+            throw SocketTimeoutException(
+                "peer response timed out; connection closed to prevent partial-frame desynchronization"
+            ).also { it.initCause(timeout) }
+        } finally {
+            if (socket === activeSocket && timeoutMs > 0) {
+                try { activeSocket.soTimeout = previousTimeout } catch (_: Exception) { }
+            }
+        }
     }
 
     fun send(command: String, payload: ByteArray) {
