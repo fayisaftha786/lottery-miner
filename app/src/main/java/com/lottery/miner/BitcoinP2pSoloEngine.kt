@@ -282,11 +282,18 @@ class BitcoinP2pSoloEngine(
                     })
                 }
             val successful = ArrayList<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>>()
-            jobs.forEach { future ->
+            jobs.forEachIndexed { index, future ->
+                val peer = peers.getOrNull(index)
                 try {
                     successful.add(future.get())
                 } catch (e: Exception) {
-                    P2pSoloState.log("Peer header sync failed: " + (e.cause?.message ?: e.message))
+                    peer?.let {
+                        it.close()
+                        peers.remove(it)
+                    }
+                    P2pSoloState.peerCount = peers.size
+                    P2pSoloState.log("Peer header sync failed; peer removed: " +
+                        (e.cause?.message ?: e.message))
                 }
             }
             require(successful.size >= MIN_INDEPENDENT_PEERS) {
@@ -323,8 +330,11 @@ class BitcoinP2pSoloEngine(
                         selectedChain = continued
                     }
                 } catch (e: Exception) {
+                    candidateEntry.first.close()
+                    peers.remove(candidateEntry.first)
+                    P2pSoloState.peerCount = peers.size
                     P2pSoloState.log("Peer " + candidateEntry.first.hashCode() +
-                        " did not prove the selected chain ancestry: " +
+                        " did not prove the selected chain ancestry and was removed: " +
                         (e.message ?: e.javaClass.simpleName))
                 }
             }
