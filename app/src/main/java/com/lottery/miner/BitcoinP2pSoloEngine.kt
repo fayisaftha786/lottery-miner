@@ -263,14 +263,24 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.status = "Validating Mainnet headers from independent peers"
         val executor = Executors.newFixedThreadPool(peers.size)
         try {
-            val jobs: List<Future<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>>> = peers.map { peer ->
-                executor.submit(Callable {
-                    val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer) { tip, count ->
-                        P2pSoloState.status = "Header sync height " + tip.height + " (" + count + " headers)"
-                    }
-                    peer to synced
-                })
-            }
+            P2pSoloState.peerAgreement = "checking network-distinct peers; quorum not yet established"
+            val jobs: List<Future<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>>> =
+                peers.mapIndexed { peerIndex, peer ->
+                    executor.submit(Callable {
+                        val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer) { tip, count ->
+                            synchronized(P2pSoloState) {
+                                if (tip.height >= P2pSoloState.headerHeight) {
+                                    P2pSoloState.headerHeight = tip.height
+                                    P2pSoloState.headerHash = tip.hashDisplay
+                                }
+                            }
+                            P2pSoloState.status = "Syncing peer " + (peerIndex + 1) +
+                                " headers: height " + tip.height + " (" + count +
+                                " received; quorum pending)"
+                        }
+                        peer to synced
+                    })
+                }
             val successful = ArrayList<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>>()
             jobs.forEach { future ->
                 try {
