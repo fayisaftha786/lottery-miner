@@ -66,6 +66,7 @@ class BitcoinP2pSoloEngine(
     @Volatile private var worker: Thread? = null
     @Volatile private var temperatureHot = false
     @Volatile private var batteryLimitHit = false
+    @Volatile private var cachedThermalThresholds: Map<Int, Float>? = null
 
     init {
         require(Util.isValidBitcoinAddress(payoutAddress)) { "valid Bitcoin Mainnet payout address required" }
@@ -792,9 +793,19 @@ class BitcoinP2pSoloEngine(
                 pm.getThermalHeadroom(10)
             }
         } else Float.NaN
-        // API 35 exposes OEM-calibrated forecast thresholds for each thermal status.
+        // API 35 exposes OEM-calibrated forecast thresholds. They are static
+        // device metadata, so fetch once instead of allocating/querying a new map
+        // during every one-second mining safety check.
         val thermalThresholds = if (Build.VERSION.SDK_INT >= 35) {
-            try { pm.getThermalHeadroomThresholds() } catch (_: Exception) { emptyMap() }
+            cachedThermalThresholds ?: run {
+                val fetched = try {
+                    pm.getThermalHeadroomThresholds().toMap()
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                cachedThermalThresholds = fetched
+                fetched
+            }
         } else emptyMap()
         val decision = ThermalWorkerPolicy.evaluate(
             configuredWorkers, requested, thermal, headroom, thermalThresholds
