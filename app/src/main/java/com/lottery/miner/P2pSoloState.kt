@@ -11,6 +11,7 @@ object P2pSoloState {
     @Volatile var headerHash = ""
     @Volatile var peerAgreement = "not checked"
     @Volatile var activeWorkers = 0
+    @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
     @Volatile var hashrate = 0.0
     @Volatile var totalHashes = 0L
@@ -45,6 +46,7 @@ object P2pSoloState {
         headerHash = ""
         peerAgreement = "not checked"
         activeWorkers = 0
+        allowedWorkers = 0
         configuredWorkers = workers
         hashrate = 0.0
         totalHashes = 0L
@@ -65,6 +67,7 @@ object P2pSoloState {
         running = false
         status = message
         activeWorkers = 0
+        allowedWorkers = 0
         hashrate = 0.0
         pauseReason = ""
     }
