@@ -33,14 +33,23 @@ object P2pSoloState {
     @Volatile var pauseReason = ""
     private val logs = ArrayDeque<String>()
 
+    /** Monotonic revision lets the UI skip rebuilding an unchanged log view. */
+    @Volatile var logVersion = 0L
+        private set
+
     @Synchronized fun log(message: String) {
         val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
         logs.addLast(timestamp + " " + message)
         while (logs.size > 60) logs.removeFirst()
+        logVersion++
     }
 
-    @Synchronized fun logText(): String = logs.reversed().joinToString("\n")
+    /** Newest-first snapshot; the screen requests fewer entries than diagnostics export. */
+    @Synchronized fun logText(maxEntries: Int = 60): String {
+        require(maxEntries in 1..60)
+        return logs.reversed().take(maxEntries).joinToString("\n")
+    }
 
     @Synchronized fun reset(workers: Int) {
         modeSelected = true
@@ -71,6 +80,7 @@ object P2pSoloState {
         thermalStatus = "N/A"
         pauseReason = ""
         logs.clear()
+        logVersion++
     }
 
     @Synchronized fun stop(message: String = "Stopped") {
