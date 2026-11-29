@@ -534,15 +534,18 @@ class BitcoinP2pSoloEngine(
 
                     val sourceTip = sourceChain.tip()
                     val verifierTip = verifierChain.tip()
-                    val chosenStore: BitcoinHeaderStore
-                    val chosenChain: BitcoinMainnetHeaderChain
-                    if (sourceTip.cumulativeChainWork >= verifierTip.cumulativeChainWork) {
-                        chosenStore = sourceStore
-                        chosenChain = sourceChain
-                    } else {
-                        chosenStore = verifierStore
-                        chosenChain = verifierChain
+                    require(
+                        sourceTip.height == verifierTip.height &&
+                            sourceTip.hashDisplay == verifierTip.hashDisplay &&
+                            sourceTip.cumulativeChainWork == verifierTip.cumulativeChainWork &&
+                            sourceStore.isPrefixOf(verifierStore) &&
+                            verifierStore.isPrefixOf(sourceStore)
+                    ) {
+                        "independent peers do not agree on the same current best-work tip; " +
+                            "higher-work journal will not be promoted"
                     }
+                    val chosenStore: BitcoinHeaderStore = sourceStore
+                    val chosenChain: BitcoinMainnetHeaderChain = sourceChain
                     require(chosenChain.tip().cumulativeChainWork > savedWork) {
                         "independently verified chain does not exceed saved cumulative chainwork"
                     }
