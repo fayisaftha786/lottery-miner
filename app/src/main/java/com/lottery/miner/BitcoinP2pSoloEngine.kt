@@ -157,7 +157,9 @@ class BitcoinP2pSoloEngine(
                             // Count lanes that have actually completed work, not merely
                             // the configured pool size. This makes 0/8, 1/8 ... 8/8 truthful.
                             P2pSoloState.activeWorkers = progress.workerHashes.count { it > 0L }
-                            P2pSoloState.workerHashes = progress.workerHashes
+                            P2pSoloState.workerHashes = List(configuredWorkers) { lane ->
+                                progress.workerHashes.getOrElse(lane) { 0L }
+                            }
                             P2pSoloState.status = if (progress.nonceSpaceCompleted) {
                                 "Nonce space completed; rotating ExtraNonce"
                             } else {
