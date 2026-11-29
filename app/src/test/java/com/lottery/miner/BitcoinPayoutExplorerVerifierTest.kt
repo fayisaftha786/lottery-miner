@@ -1,0 +1,88 @@
+package com.lottery.miner
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BitcoinPayoutExplorerVerifierTest {
+    private fun source(
+        name: String,
+        height: Long = 900_000L,
+        hash: String = "a".repeat(64),
+        best: Boolean? = true,
+        tip: Long = 900_099L,
+        found: Boolean = true,
+        matched: Boolean = true,
+        confirmed: Boolean = true
+    ) = BitcoinPayoutExplorerVerifier.SourceSnapshot(
+        source = name,
+        found = found,
+        outputMatches = matched,
+        confirmed = confirmed,
+        blockHeight = if (confirmed) height else null,
+        blockHash = if (confirmed) hash else "",
+        inBestChain = if (confirmed) best else null,
+        tipHeight = if (confirmed) tip else null
+    )
+
+    @Test fun bothExplorersAgreeAtOneHundredConfirmationsMeansStillImmature() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream"),
+            source("mempool.space", tip = 900_100L)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_IMMATURE, result.status)
+        assertEquals(100, result.confirmations)
+    }
+
+    @Test fun bothExplorersAgreeAtOneHundredAndOneConfirmationsMeansMature() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", tip = 900_100L),
+            source("mempool.space", tip = 900_101L)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_MATURE, result.status)
+        assertEquals(101, result.confirmations)
+    }
+
+    @Test fun differentBlockHashesNeverProduceConfirmedPayout() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream"),
+            source("mempool.space", hash = "b".repeat(64))
+        )
+        assertEquals(MinedPayoutRecord.STATUS_DISAGREEMENT, result.status)
+        assertEquals(0, result.confirmations)
+    }
+
+    @Test fun oneExplorerAloneIsNotEnoughToDeclareConfirmation() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream"),
+            source("mempool.space", found = false, matched = false, confirmed = false)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_ONE_SOURCE, result.status)
+        assertEquals(0, result.confirmations)
+    }
+
+    @Test fun payoutOutputMismatchIsCriticalAndNeverMature() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", matched = false),
+            source("mempool.space")
+        )
+        assertEquals(MinedPayoutRecord.STATUS_PAYOUT_MISMATCH, result.status)
+        assertEquals(0, result.confirmations)
+    }
+
+    @Test fun bothExplorersReportingNonBestChainMarksCandidateOrphaned() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", best = false),
+            source("mempool.space", best = false)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_ORPHANED, result.status)
+        assertEquals(0, result.confirmations)
+    }
+
+    @Test fun twoNotIndexedExplorersKeepCandidatePending() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", found = false, matched = false, confirmed = false),
+            source("mempool.space", found = false, matched = false, confirmed = false)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_NOT_INDEXED, result.status)
+    }
+}
