@@ -36,6 +36,7 @@ object P2pSoloState {
     @Volatile var payoutStatus = "No locally found block candidate"
     @Volatile var payoutTxid = ""
     @Volatile var payoutBlockHash = ""
+    @Volatile var payoutExplorerBlockHash = ""
     @Volatile var payoutBlockHeight = 0L
     @Volatile var payoutAmountSats = 0L
     @Volatile var payoutAddressMasked = ""
@@ -95,6 +96,7 @@ object P2pSoloState {
         payoutStatus = "No locally found block candidate"
         payoutTxid = ""
         payoutBlockHash = ""
+        payoutExplorerBlockHash = ""
         payoutBlockHeight = 0L
         payoutAmountSats = 0L
         payoutAddressMasked = ""
@@ -110,6 +112,7 @@ object P2pSoloState {
         payoutStatus = record.status
         payoutTxid = record.transactionId
         payoutBlockHash = record.blockHash
+        payoutExplorerBlockHash = record.verifiedBlockHash
         payoutBlockHeight = record.blockHeight
         payoutAmountSats = record.amountSats
         payoutAddressMasked = record.payoutAddressMasked
