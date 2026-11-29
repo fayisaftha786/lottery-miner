@@ -110,16 +110,16 @@ class HundredLaneSha256dScanner(
         repeat(workerCount) {
             pool.execute {
                 activeExecutionWorkers.incrementAndGet()
+                // Reuse per-CPU-thread native result buffers instead of allocating
+                // fresh arrays for every small nonce batch.
+                val foundNonces = IntArray(8)
+                val best = DoubleArray(3)
                 try {
                     while (!stopRequested.get() && found.get() == null) {
                         val ticket = nextBatchTicket.getAndIncrement()
                         if (ticket >= batchPlan.totalTickets) break
                         val batch = batchPlan.batchForTicket(ticket) ?: continue
-                        var countFound = 0
-                        var foundNonce: Long? = null
-                        val foundNonces = IntArray(8)
-                        val best = DoubleArray(3)
-                        countFound = Native.scanStrided(
+                        val countFound = Native.scanStrided(
                             header, batch.startNonce, batch.stride, batch.count,
                             target, foundNonces, best
                         )
@@ -128,12 +128,9 @@ class HundredLaneSha256dScanner(
                         }
                         total.addAndGet(batch.count.toLong())
                         laneHashes.addAndGet(batch.laneId, batch.count.toLong())
-                        if (countFound > 0) {
-                            foundNonce = foundNonces[0].toLong() and 0xffffffffL
-                        }
 
                         if (countFound > 0) {
-                            val nonce = checkNotNull(foundNonce) { "native scan reported a hit without a nonce" }
+                            val nonce = foundNonces[0].toLong() and 0xffffffffL
                             val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
                             val hashesDone = total.get()
                             val rate = if (elapsed > 0.0) hashesDone / elapsed else 0.0
