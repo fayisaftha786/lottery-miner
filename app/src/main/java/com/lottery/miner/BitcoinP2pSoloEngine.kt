@@ -302,7 +302,7 @@ class BitcoinP2pSoloEngine(
      */
     private fun synchronizeIndependentPeers(): BitcoinMainnetHeaderChain {
         P2pSoloState.status = "Validating Mainnet headers from independent peers"
-        P2pSoloState.peerAgreement = "checking network-distinct peers; quorum not yet established"
+        P2pSoloState.peerAgreement = "checking distinct network-prefix peers; quorum not yet established"
 
         var sourcePeer: BitcoinP2pPeer? = null
         var selectedChain: BitcoinMainnetHeaderChain? = null
@@ -411,14 +411,14 @@ class BitcoinP2pSoloEngine(
         }
 
         require(agreeingPeers >= MIN_INDEPENDENT_PEERS) {
-            "Only " + agreeingPeers + " independent peer(s) verified the selected Mainnet chain; " +
+            "Only " + agreeingPeers + " network-prefix-diverse peer(s) verified the selected Mainnet chain; " +
                 "two are required before mining"
         }
         val tip = bestChain.tip()
         P2pSoloState.peerAgreement = agreeingPeers.toString() +
-            " network-distinct peers verified selected best-work ancestry"
+            " network-prefix-diverse peers verified selected header ancestry"
         P2pSoloState.log("Mobile sync quorum passed: " + agreeingPeers +
-            " independent peers; selected height " + tip.height)
+            " network-prefix-diverse peers; selected height " + tip.height)
         return bestChain
     }
 
