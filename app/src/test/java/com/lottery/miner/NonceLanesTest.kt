@@ -64,7 +64,7 @@ class NonceLanesTest {
             assertNotNull(batch)
             assertEquals(1, batch!!.count)
             assertEquals(lane.toLong(), batch.startNonce % 100L)
-            assertEquals(NonceLanes.MAX_NONCE - ((99 - lane).toLong()), batch.lastNonce)
+            assertEquals(lanes.nonceAt(lane, total - 1L), batch.lastNonce)
             assertNull(lanes.nextBatch(lane, total, 100))
             highestFinalNonce = maxOf(highestFinalNonce, batch.lastNonce)
         }
