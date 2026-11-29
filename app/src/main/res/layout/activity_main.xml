@@ -210,6 +210,13 @@
             android:layout_marginTop="8dp"
             android:text="Export direct-P2P verification report" />
 
+        <Button
+            android:id="@+id/btnVerifyPayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Verify last mined payout (2 explorers)" />
+
         <TextView
             android:id="@+id/tvExternalStats"
             android:layout_width="match_parent"
