@@ -337,6 +337,7 @@ class BitcoinP2pSoloEngine(
 
         var sourcePeer: BitcoinP2pPeer? = null
         var selectedChain: BitcoinMainnetHeaderChain? = null
+        var reorgConfirmedPeer: BitcoinP2pPeer? = null
 
         // Keep one validated in-memory chain across peer attempts. A mobile peer
         // may disconnect after sending many 2,000-header batches; restarting the
@@ -403,6 +404,7 @@ class BitcoinP2pSoloEngine(
                     if (recovery != null) {
                         sourcePeer = peer
                         selectedChain = recovery.chain
+                        reorgConfirmedPeer = recovery.confirmingPeer
                         P2pSoloState.peerAgreement =
                             recovery.agreeingPeers.toString() +
                                 " network-prefix-diverse peers independently confirmed the promoted higher-work ancestry"
@@ -427,14 +429,18 @@ class BitcoinP2pSoloEngine(
         val trustedSource = sourcePeer
             ?: error("No peer completed Mainnet header synchronization from genesis")
         var bestChain = selectedChain ?: error("validated header chain missing")
-        var agreeingPeers = 1
+        // Reorg recovery already synchronized both peers from genesis and proved
+        // that one complete 80-byte header journal is an exact prefix of the other.
+        // Keep that independent confirmation instead of asking a lagging verifier
+        // to extend a tip it has not reached yet.
+        var agreeingPeers = if (reorgConfirmedPeer != null) 2 else 1
 
         // A getheaders locator contains selected tip plus genesis fallback. A peer
         // that knows this tip returns an empty batch; a peer ahead returns only the
         // continuation. A peer on an unrelated/behind chain falls back to genesis,
         // which fails the selected-chain linkage check and is not counted.
         for (peer in peers.toList()) {
-            if (peer === trustedSource) continue
+            if (peer === trustedSource || peer === reorgConfirmedPeer) continue
             if (!running.get()) error("Mining stopped during independent peer verification")
             try {
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
