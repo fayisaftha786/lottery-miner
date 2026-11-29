@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Scans one supplied coinbase-only candidate across disjoint uint32 nonce lanes.
  * A cancelled scan reports the exact number of hashes completed before returning.
+ * Progress publication is throttled so hashing workers do not contend on telemetry.
  */
 class EightLaneSha256dScanner(
     private val workerCount: Int = 8,
@@ -34,6 +35,11 @@ class EightLaneSha256dScanner(
 
     private val stopRequested = AtomicBoolean(false)
 
+    companion object {
+        // Four dashboard updates per second are sufficient for live telemetry.
+        private const val PROGRESS_INTERVAL_NANOS = 250_000_000L
+    }
+
     init {
         require(workerCount in 1..8) { "phone scanner supports 1..8 workers" }
         require(batchSize in 1..1_000_000)
@@ -52,6 +58,7 @@ class EightLaneSha256dScanner(
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
         val progressLock = Any()
+        val lastProgressNanos = AtomicLong(0L)
         val done = CountDownLatch(workerCount)
         val startedAt = System.nanoTime()
         val pool = Executors.newFixedThreadPool(workerCount) { runnable ->
@@ -69,7 +76,7 @@ class EightLaneSha256dScanner(
                     var ordinal = 0L
                     val foundNonces = IntArray(8)
                     val best = DoubleArray(3)
-                                        while (!stopRequested.get() && found.get() == null) {
+                    while (!stopRequested.get() && found.get() == null) {
                         val batch = lanes.nextBatch(workerId, ordinal, batchSize) ?: break
                         val countFound = Native.scanStrided(
                             header, batch.startNonce, batch.stride, batch.count,
@@ -90,24 +97,26 @@ class EightLaneSha256dScanner(
                             break
                         }
 
-                        // Publish after every completed batch. The old 16-batch gate
-                        // hid live workers and left the UI at 0/8 for long periods.
-                        // Atomic per-lane counters keep concurrent snapshots coherent.
-                        synchronized(progressLock) {
-                            // Take the counters while serialized. Capturing a snapshot
-                            // before entering this lock would allow an older snapshot to
-                            // publish after a newer worker update and move telemetry backwards.
-                            val snapshotTotal = total.get()
-                            val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
-                            try {
-                                onProgress(Progress(
-                                    snapshotTotal,
-                                    if (elapsed > 0.0) snapshotTotal / elapsed else 0.0,
-                                    elapsed,
-                                    List(workerCount) { workerHashes.get(it) },
-                                    false
-                                ))
-                            } catch (_: Exception) { }
+                        val now = System.nanoTime()
+                        val previous = lastProgressNanos.get()
+                        if (now - previous >= PROGRESS_INTERVAL_NANOS &&
+                            lastProgressNanos.compareAndSet(previous, now)
+                        ) {
+                            synchronized(progressLock) {
+                                // Read counters under the lock; a delayed publisher
+                                // therefore cannot publish an older snapshot last.
+                                val snapshotTotal = total.get()
+                                val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
+                                try {
+                                    onProgress(Progress(
+                                        snapshotTotal,
+                                        if (elapsed > 0.0) snapshotTotal / elapsed else 0.0,
+                                        elapsed,
+                                        List(workerCount) { workerHashes.get(it) },
+                                        false
+                                    ))
+                                } catch (_: Exception) { }
+                            }
                         }
                     }
                 } catch (t: Throwable) {
@@ -135,13 +144,16 @@ class EightLaneSha256dScanner(
         val result = found.get()
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
         val count = total.get()
+        val completedLanes = (0 until workerCount).all { lane ->
+            workerHashes.get(lane) == lanes.nonceCount(lane)
+        }
         try {
             onProgress(Progress(
                 count,
                 if (elapsed > 0.0) count / elapsed else 0.0,
                 elapsed,
                 List(workerCount) { workerHashes.get(it) },
-                !stopRequested.get()
+                result == null && !stopRequested.get() && completedLanes
             ))
         } catch (_: Exception) { }
         if (result != null) {
