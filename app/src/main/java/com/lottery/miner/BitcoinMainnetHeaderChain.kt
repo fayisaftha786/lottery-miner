@@ -174,6 +174,7 @@ class BitcoinMainnetHeaderChain private constructor(
     }
 
     @Synchronized
+    @Synchronized
     fun buildCoinbaseCandidate(
         payoutAddress: String,
         extraNonce: ByteArray,
