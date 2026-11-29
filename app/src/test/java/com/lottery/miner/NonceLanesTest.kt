@@ -37,22 +37,28 @@ class NonceLanesTest {
         }
     }
 
-    @Test fun schedulerServesAllOneHundredLanesRoundRobinWithoutDuplicateReservation() {
+    @Test fun batchTicketsAssignEveryLaneInRoundRobinOrderWithoutDuplicates() {
         val lanes = NonceLanes(100)
-        val scheduler = NonceLaneScheduler(lanes, 1)
-        val firstRound = (0 until 100).map {
-            scheduler.reserveNextBatch { false }!!
-        }
+        val plan = NonceBatchTicketPlan(lanes, 1)
+        val firstRound = (0L until 100L).map { plan.batchForTicket(it)!! }
         assertEquals((0..99).toList(), firstRound.map { it.laneId })
+        assertEquals((0L..99L).toList(), firstRound.map { it.startNonce }.sorted())
         assertEquals(100, firstRound.map { it.startNonce }.toSet().size)
-        firstRound.forEach(scheduler::completeBatch)
 
-        val secondRound = (0 until 100).map {
-            scheduler.reserveNextBatch { false }!!
-        }
+        val secondRound = (100L until 200L).map { plan.batchForTicket(it)!! }
         assertEquals((0..99).toList(), secondRound.map { it.laneId })
-        assertEquals((100L..199L).toList(), secondRound.map { it.startNonce })
-        secondRound.forEach(scheduler::completeBatch)
+        assertEquals((100L..199L).toList(), secondRound.map { it.startNonce }.sorted())
+        assertEquals(100, secondRound.map { it.startNonce }.toSet().size)
+    }
+
+    @Test fun batchTicketPlanIncludesEveryLaneThroughTheFinalUint32Nonce() {
+        val lanes = NonceLanes(100)
+        val plan = NonceBatchTicketPlan(lanes, 32_768)
+        val last = plan.batchForTicket(plan.totalTickets - 1L)
+        assertNotNull(last)
+        assertEquals(99, last!!.laneId)
+        assertEquals(NonceLanes.MAX_NONCE, last.lastNonce)
+        assertNull(plan.batchForTicket(plan.totalTickets))
     }
 
     @Test fun finalBatchNeverWrapsPastUint32Max() {
