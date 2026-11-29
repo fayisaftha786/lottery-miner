@@ -202,7 +202,8 @@ object BitcoinP2pHeaderSynchronizer {
     fun synchronize(
         peer: BitcoinP2pPeer,
         chain: BitcoinMainnetHeaderChain = BitcoinMainnetHeaderChain.fromGenesis(),
-        onProgress: (BitcoinMainnetHeaderChain.Tip, Long) -> Unit = { _, _ -> }
+        onProgress: (BitcoinMainnetHeaderChain.Tip, Long) -> Unit = { _, _ -> },
+        onValidatedHeaders: (List<ByteArray>) -> Unit = {}
     ): BitcoinMainnetHeaderChain {
         var totalHeaders = 0L
         while (totalHeaders <= MAX_SYNC_HEADERS) {
@@ -238,7 +239,8 @@ object BitcoinP2pHeaderSynchronizer {
             require(totalHeaders <= MAX_SYNC_HEADERS) { "header sync exceeded safety limit" }
             val tip = chain.appendHeaders(
                 receivedHeaders,
-                System.currentTimeMillis() / 1000L
+                System.currentTimeMillis() / 1000L,
+                onValidatedHeaders
             )
             try { onProgress(tip, totalHeaders) } catch (_: Exception) { }
 
