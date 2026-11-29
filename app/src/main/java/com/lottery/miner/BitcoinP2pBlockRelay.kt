@@ -83,7 +83,137 @@ object BitcoinP2pBlockRelay {
         val (transactionCount, countBytes) = BitcoinP2pCodec.decodeCompactSize(block, 80)
         require(transactionCount == 1L) { "relay path accepts coinbase-only blocks only" }
         require(block.size > 80 + countBytes) { "coinbase transaction is missing" }
+        val transaction = block.copyOfRange(80 + countBytes, block.size)
+        val txidInternal = validateCoinbaseOnlyTransaction(transaction)
+        require(txidInternal.contentEquals(header.merkleRoot)) {
+            "coinbase txid does not match the block header Merkle root"
+        }
         return header
+    }
+
+    /**
+     * Strict parser for the coinbase-only transaction format emitted by this app.
+     * It checks a single null-prevout input, BIP34-style positive height prefix,
+     * bounded scriptSig, one capped payout output, canonical CompactSize fields,
+     * locktime and absence of trailing bytes.
+     *
+     * Returns the txid in Bitcoin internal/wire byte order.
+     */
+    internal fun validateCoinbaseOnlyTransaction(transaction: ByteArray): ByteArray {
+        require(transaction.size in 10..100_000) { "coinbase transaction size is outside safe bounds" }
+        var offset = 0
+        require(transaction.size - offset >= 4) { "coinbase transaction version is truncated" }
+        offset += 4
+
+        val (inputCount, inputCountBytes) = BitcoinP2pCodec.decodeCompactSize(transaction, offset)
+        offset += inputCountBytes
+        require(inputCount == 1L) { "coinbase-only transaction must contain exactly one input" }
+        require(offset <= transaction.size - 36) { "coinbase prevout is truncated" }
+        require(transaction.copyOfRange(offset, offset + 32).all { it == 0.toByte() }) {
+            "coinbase prevout hash must be null"
+        }
+        offset += 32
+        require(readUint32LE(transaction, offset) == 0xffffffffL) {
+            "coinbase prevout index must be 0xffffffff"
+        }
+        offset += 4
+
+        val (scriptLength, scriptLengthBytes) = BitcoinP2pCodec.decodeCompactSize(transaction, offset)
+        offset += scriptLengthBytes
+        require(scriptLength in 2L..100L && scriptLength <= transaction.size - offset) {
+            "coinbase scriptSig must be 2..100 bytes and fully present"
+        }
+        val scriptSig = transaction.copyOfRange(offset, offset + scriptLength.toInt())
+        validateBip34HeightPrefix(scriptSig)
+        offset += scriptLength.toInt()
+
+        require(transaction.size - offset >= 4) { "coinbase sequence is truncated" }
+        require(readUint32LE(transaction, offset) == 0xffffffffL) {
+            "coinbase sequence must be final"
+        }
+        offset += 4
+
+        val (outputCount, outputCountBytes) = BitcoinP2pCodec.decodeCompactSize(transaction, offset)
+        offset += outputCountBytes
+        require(outputCount == 1L) { "coinbase-only candidate must contain exactly one payout output" }
+        require(transaction.size - offset >= 8) { "coinbase output value is truncated" }
+        val valueSats = readUint64LE(transaction, offset)
+        require(valueSats in 0L..5_000_000_000L) {
+            "coinbase-only output exceeds the maximum possible Bitcoin subsidy"
+        }
+        offset += 8
+
+        val (scriptPubKeyLength, scriptPubKeyLengthBytes) =
+            BitcoinP2pCodec.decodeCompactSize(transaction, offset)
+        offset += scriptPubKeyLengthBytes
+        require(scriptPubKeyLength in 2L..10_000L &&
+            scriptPubKeyLength <= transaction.size - offset
+        ) { "coinbase payout script is outside safe bounds" }
+        val payoutScript = transaction.copyOfRange(offset, offset + scriptPubKeyLength.toInt())
+        require(isSupportedMainnetPayoutScript(payoutScript)) {
+            "coinbase payout script is not a supported Mainnet output template"
+        }
+        offset += scriptPubKeyLength.toInt()
+
+        require(transaction.size - offset == 4) { "coinbase locktime is missing or transaction has trailing data" }
+        offset += 4
+        require(offset == transaction.size)
+        return sha256d(transaction)
+    }
+
+    private fun validateBip34HeightPrefix(scriptSig: ByteArray) {
+        val pushLength = scriptSig[0].toInt() and 0xff
+        require(pushLength in 1..5 && pushLength + 1 <= scriptSig.size) {
+            "coinbase scriptSig does not start with a BIP34 height push"
+        }
+        val number = scriptSig.copyOfRange(1, pushLength + 1)
+        val last = number.last().toInt() and 0xff
+        require(last and 0x80 == 0) { "BIP34 height must be a positive script number" }
+        require(!(pushLength > 1 && last == 0 && (number[number.lastIndex - 1].toInt() and 0x80) == 0)) {
+            "BIP34 height push is not minimally encoded"
+        }
+        val height = number.reversed().fold(0L) { acc, byte ->
+            (acc shl 8) or (byte.toLong() and 0xffL)
+        }
+        require(height > 0L && height <= 0xffffffffL) { "BIP34 block height is invalid" }
+    }
+
+    private fun isSupportedMainnetPayoutScript(script: ByteArray): Boolean {
+        if (script.size == 25) {
+            return script[0] == 0x76.toByte() && script[1] == 0xa9.toByte() &&
+                script[2] == 0x14.toByte() && script[23] == 0x88.toByte() &&
+                script[24] == 0xac.toByte()
+        }
+        if (script.size == 23) {
+            return script[0] == 0xa9.toByte() && script[1] == 0x14.toByte() &&
+                script[22] == 0x87.toByte()
+        }
+        if (script.size !in 4..42) return false
+        val versionOpcode = script[0].toInt() and 0xff
+        val programLength = script[1].toInt() and 0xff
+        val validVersion = versionOpcode == 0 || versionOpcode in 0x51..0x60
+        return validVersion && programLength in 2..40 &&
+            script.size == programLength + 2 &&
+            !(versionOpcode == 0 && programLength != 20 && programLength != 32)
+    }
+
+    private fun readUint32LE(bytes: ByteArray, offset: Int): Long {
+        require(offset >= 0 && offset <= bytes.size - 4)
+        var value = 0L
+        repeat(4) { value = value or ((bytes[offset + it].toLong() and 0xffL) shl (8 * it)) }
+        return value
+    }
+
+    private fun readUint64LE(bytes: ByteArray, offset: Int): Long {
+        require(offset >= 0 && offset <= bytes.size - 8)
+        var value = 0L
+        repeat(8) { value = value or ((bytes[offset + it].toLong() and 0xffL) shl (8 * it)) }
+        return value
+    }
+
+    private fun sha256d(data: ByteArray): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        return digest.digest(digest.digest(data))
     }
 
     private fun writeUint32LE(out: ByteArrayOutputStream, value: Long) {
