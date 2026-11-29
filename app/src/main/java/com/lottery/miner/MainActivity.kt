@@ -384,14 +384,15 @@ class MainActivity : AppCompatActivity() {
             appendLine("Expected block interval at current measured rate: " + (expectedBlockSeconds?.let { BitcoinMiningProbability.formatExpectedInterval(it) } ?: "N/A"))
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
-            appendLine("Active workers: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
+            appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
+            appendLine("Logical nonce lanes active: ${P2pSoloState.activeLanes}/${P2pSoloState.configuredLanes}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
             appendLine("Peer header observed: ${P2pSoloState.peerHeaderObserved}; zero confirmations unless separately observed")
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
-            appendLine("Per-lane hashes: ${P2pSoloState.workerHashes.joinToString()}")
+            appendLine("Per-lane hashes (all logical lanes): ${P2pSoloState.workerHashes.joinToString()}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
@@ -555,7 +556,7 @@ class MainActivity : AppCompatActivity() {
         val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
         val threads = etThreads.text.toString().trim().toIntOrNull()
         if (threads == null || threads !in 1..8 || threads > maxWorkers) {
-            Toast.makeText(this, "Worker lanes 1 മുതൽ $maxWorkers വരെ നൽകുക (പരമാവധി 8).", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "CPU threads 1 മുതൽ $maxWorkers വരെ നൽകുക (പരമാവധി 8). 100 logical mining lanes സ്വയം ഉപയോഗിക്കും.", Toast.LENGTH_LONG).show()
             return
         }
         val maxTemp = etTemp.text.toString().trim().toDoubleOrNull()
@@ -607,8 +608,10 @@ class MainActivity : AppCompatActivity() {
             sb.append("Peer agreement: ").append(p.peerAgreement).append('\n')
             sb.append("Phone SHA256d: ").append(Util.fmtRate(p.hashrate))
                 .append(if (s.hwSha) " [ARM SHA2]" else " [software SHA256]").append('\n')
-            sb.append("Active workers: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
+            sb.append("CPU execution threads: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
+            sb.append("Logical nonce lanes: ").append(p.activeLanes).append('/').append(p.configuredLanes)
+                .append(" · SHA256d consensus equation unchanged").append('\n')
             sb.append("Total real hashes: ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
             p.currentBlockTarget?.let { target ->
                 sb.append("Next-block difficulty: ").append(String.format(Locale.US, "%.6g", p.currentNetworkDifficulty)).append('\n')
@@ -622,8 +625,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 sb.append("These are statistical estimates, not guarantees.\n")
             }
-            p.workerHashes.forEachIndexed { index, count ->
-                sb.append("W").append(index + 1).append(": ").append(String.format(Locale.US, "%.3e", count.toDouble())).append(" hashes\n")
+            p.workerHashes.take(10).forEachIndexed { index, count ->
+                sb.append("Lane ").append(index + 1).append(": ")
+                    .append(String.format(Locale.US, "%.3e", count.toDouble())).append(" hashes\n")
+            }
+            if (p.workerHashes.size > 10) {
+                sb.append("... ").append(p.workerHashes.size - 10).append(" additional lanes tracked\n")
             }
             sb.append("Battery: ").append(p.batteryPercent?.toString() ?: "N/A").append("%")
                 .append(" · Temp: ").append(p.batteryTemperatureC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "N/A")
