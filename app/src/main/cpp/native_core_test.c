@@ -162,6 +162,17 @@ int main(void) {
         }
     }
 
+    /* One hundred disjoint logical nonce lanes cover independent uint32 values. */
+    for (uint32_t lane = 0; lane < 100; lane++) {
+        uint32_t lane_found[8] = {0};
+        stored = miner_scan_strided(header, lane, 100u, 4u, target, lane_found, 8,
+                                    &best_diff, &best_nonce, &overflow);
+        assert(stored == 4);
+        for (uint32_t k = 0; k < stored; k++) {
+            assert(lane_found[k] == lane + k * 100u);
+        }
+    }
+
     /* A known genesis PoW hit is found when the strided lane owns its nonce. */
     hex2bin(genesis_header_hex, header, sizeof(header));
     miner_sha256d_header(header, digest_le);
