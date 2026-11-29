@@ -53,7 +53,7 @@ jobs:
 
       - name: Upload JVM test reports
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@v4
         with:
           name: LotteryMiner-jvm-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
@@ -112,14 +112,14 @@ jobs:
           sha256sum "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Source commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v4
         with:
           name: LotteryMiner-release-build
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Verify uploaded release artifact can be downloaded
-        uses: actions/download-artifact@v7.0.2
+        uses: actions/download-artifact@v4
         with:
           name: LotteryMiner-release-build
           path: release-artifact-check
@@ -139,7 +139,7 @@ jobs:
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libminercore.so'
           unzip -l "$APK" | grep -q 'lib/x86_64/libminercore.so'
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v4
         with:
           name: LotteryMiner-debug-test-apk
           path: app/build/outputs/apk/debug/*.apk
@@ -152,7 +152,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7.0.2
+      - uses: actions/download-artifact@v4
         with:
           name: LotteryMiner-release-build
           path: release-artifact
