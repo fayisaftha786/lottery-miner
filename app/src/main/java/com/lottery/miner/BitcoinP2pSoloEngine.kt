@@ -316,10 +316,11 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.status = "Revalidating saved Mainnet headers from private storage"
         val resumeChain = headerStore.loadChain(
             nowSeconds = System.currentTimeMillis() / 1000L
-        ) { loadedHeight ->
+        ) { tip ->
             waitForSyncSafety("Saved header revalidation")
-            P2pSoloState.headerHeight = loadedHeight
-            P2pSoloState.status = "Revalidating saved Mainnet headers: height " + loadedHeight
+            P2pSoloState.headerHeight = tip.height
+            P2pSoloState.headerHash = tip.hashDisplay
+            P2pSoloState.status = "Revalidating saved Mainnet headers: height " + tip.height
         }
         P2pSoloState.headerHeight = resumeChain.tip().height
         P2pSoloState.headerHash = resumeChain.tip().hashDisplay
