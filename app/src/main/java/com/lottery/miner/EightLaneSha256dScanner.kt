@@ -113,6 +113,7 @@ class EightLaneSha256dScanner(
                     while (!stopRequested.get() && found.get() == null) {
                         val batch = scheduler.reserveNextBatch { stopRequested.get() } ?: break
                         var countFound = 0
+                        var foundNonce: Long? = null
                         try {
                             val foundNonces = IntArray(8)
                             val best = DoubleArray(3)
@@ -125,12 +126,15 @@ class EightLaneSha256dScanner(
                             }
                             total.addAndGet(batch.count.toLong())
                             laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                            if (countFound > 0) {
+                                foundNonce = foundNonces[0].toLong() and 0xffffffffL
+                            }
                         } finally {
                             scheduler.completeBatch(batch)
                         }
 
                         if (countFound > 0) {
-                            val nonce = foundNoncesNonce(candidate, batch, countFound)
+                            val nonce = checkNotNull(foundNonce) { "native scan reported a hit without a nonce" }
                             val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
                             val hashesDone = total.get()
                             val rate = if (elapsed > 0.0) hashesDone / elapsed else 0.0
@@ -190,20 +194,6 @@ class EightLaneSha256dScanner(
             )
         }
         return null
-    }
-
-    private fun foundNoncesNonce(
-        candidate: BitcoinCoinbaseTemplate.Candidate,
-        batch: NonceLanes.Batch,
-        countFound: Int
-    ): Long {
-        // Native results are currently stored in a small fixed buffer; SHA256d's
-        // Mainnet target makes multiple hits in one batch vanishingly unlikely.
-        // Find the first reported nonce directly from the verified lane arithmetic.
-        // The caller checks that the native result count is positive.
-        val targetBuffer = candidate.headerWithoutNonce
-        check(targetBuffer.size == 76) { "candidate must contain an 80-byte header without nonce" }
-        return batch.startNonce and 0xffffffffL
     }
 
     private fun java.math.BigInteger.toUnsigned32(): ByteArray {
