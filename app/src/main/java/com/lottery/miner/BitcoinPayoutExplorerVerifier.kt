@@ -33,7 +33,7 @@ internal object BitcoinPayoutExplorerVerifier {
         "mempool.space" to "https://mempool.space/api"
     )
 
-    private data class SourceSnapshot(
+    internal data class SourceSnapshot(
         val source: String,
         val found: Boolean,
         val outputMatches: Boolean,
@@ -114,7 +114,7 @@ internal object BitcoinPayoutExplorerVerifier {
         )
     }
 
-    private fun combine(first: SourceSnapshot, second: SourceSnapshot): PayoutVerification {
+    internal fun combine(first: SourceSnapshot, second: SourceSnapshot): PayoutVerification {
         val checked = System.currentTimeMillis()
         val sources = listOf(first, second)
         val summary = sources.joinToString(" · ") { snapshot ->
