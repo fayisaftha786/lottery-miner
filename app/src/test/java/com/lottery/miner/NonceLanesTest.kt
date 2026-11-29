@@ -54,10 +54,16 @@ class NonceLanesTest {
     @Test fun batchTicketPlanIncludesEveryLaneThroughTheFinalUint32Nonce() {
         val lanes = NonceLanes(100)
         val plan = NonceBatchTicketPlan(lanes, 32_768)
-        val last = plan.batchForTicket(plan.totalTickets - 1L)
-        assertNotNull(last)
-        assertEquals(99, last!!.laneId)
-        assertEquals(NonceLanes.MAX_NONCE, last.lastNonce)
+        val finalBatches = (0 until 100).map { lane ->
+            val lastOrdinal = lanes.nonceCount(lane) - 1L
+            val lastRound = lastOrdinal / 32_768L
+            val ticket = lastRound * 100L + lane
+            plan.batchForTicket(ticket)!!
+        }
+        assertTrue(finalBatches.all { batch ->
+            batch.lastNonce == lanes.nonceAt(batch.laneId, lanes.nonceCount(batch.laneId) - 1L)
+        })
+        assertEquals(NonceLanes.MAX_NONCE, finalBatches.maxOf { it.lastNonce })
         assertNull(plan.batchForTicket(plan.totalTickets))
     }
 
