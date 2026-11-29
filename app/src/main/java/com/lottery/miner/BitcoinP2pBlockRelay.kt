@@ -60,6 +60,7 @@ object BitcoinP2pBlockRelay {
         blockBytes: ByteArray,
         expectedHeight: Long,
         expectedHeaderPrefix: ByteArray,
+        expectedCoinbaseTransaction: ByteArray,
         payoutAddress: String
     ): VerifiedCandidatePayout {
         require(expectedHeight > 0L)
@@ -77,6 +78,9 @@ object BitcoinP2pBlockRelay {
         require(transactionCount == 1L) { "the phone candidate must contain exactly one coinbase transaction" }
         require(blockBytes.size > 80 + countBytes) { "coinbase transaction is missing" }
         val transaction = blockBytes.copyOfRange(80 + countBytes, blockBytes.size)
+        require(transaction.contentEquals(expectedCoinbaseTransaction)) {
+            "serialized block coinbase differs from the exact coinbase transaction used to build the candidate header"
+        }
         val coinbase = inspectCoinbaseOnlyTransaction(transaction)
         require(coinbase.height == expectedHeight) {
             "coinbase BIP34 height differs from the candidate block height"
