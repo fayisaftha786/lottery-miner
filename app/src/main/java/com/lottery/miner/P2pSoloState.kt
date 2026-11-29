@@ -1,0 +1,136 @@
+package com.lottery.miner
+
+/** Truthful live status for direct-P2P mode; values come from real peer and scan events. */
+object P2pSoloState {
+    @Volatile var modeSelected = true
+    @Volatile var running = false
+    @Volatile var status = "Stopped"
+    @Volatile var peerCount = 0
+    @Volatile var peerAddresses = ""
+    @Volatile var headerHeight = 0L
+    @Volatile var headerHash = ""
+    @Volatile var peerAgreement = "not checked"
+    /** Physical CPU execution threads (normally limited to the phone's available cores). */
+    @Volatile var activeWorkers = 0
+    @Volatile var allowedWorkers = 0
+    @Volatile var configuredWorkers = 8
+    /** Logical nonce partitions, independent of the physical CPU thread count. */
+    @Volatile var progressedLanes = 0
+    @Volatile var configuredLanes = NonceLanes.DEFAULT_LANES
+    @Volatile var hashrate = 0.0
+    @Volatile var currentBlockTarget: java.math.BigInteger? = null
+    @Volatile var currentNetworkDifficulty = 0.0
+    @Volatile var totalHashes = 0L
+    @Volatile var laneHashes: List<Long> = emptyList()
+    @Volatile var bestHashDiff = 0.0
+    @Volatile var lastBlockHash = ""
+    @Volatile var blocksAnnounced = 0
+    @Volatile var blockRequestsServed = 0
+    @Volatile var peerHeaderObserved = false
+    @Volatile var batteryPercent: Int? = null
+    @Volatile var batteryTemperatureC: Double? = null
+    @Volatile var thermalStatus = "N/A"
+    @Volatile var pauseReason = ""
+
+    // Persisted payout watch: candidate metadata is public; no wallet keys are stored.
+    @Volatile var payoutStatus = "No locally found block candidate"
+    @Volatile var payoutTxid = ""
+    /** Locally attempted candidate header hash. */
+    @Volatile var payoutBlockHash = ""
+    /** Active-chain header containing the same verified coinbase txid, when explorer-confirmed. */
+    @Volatile var payoutExplorerBlockHash = ""
+    @Volatile var payoutBlockHeight = 0L
+    @Volatile var payoutAmountSats = 0L
+    @Volatile var payoutAddressMasked = ""
+    @Volatile var payoutConfirmations = 0
+    @Volatile var payoutSourceAgreement = "Not yet checked"
+    @Volatile var payoutLastCheckedAtMillis = 0L
+    @Volatile var payoutDetail = "A local candidate is not a confirmed or spendable payout."
+
+    private val logs = ArrayDeque<String>()
+
+    /** Monotonic revision lets the UI skip rebuilding an unchanged log view. */
+    @Volatile var logVersion = 0L
+        private set
+
+    @Synchronized fun log(message: String) {
+        val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date())
+        logs.addLast(timestamp + " " + message)
+        while (logs.size > 60) logs.removeFirst()
+        logVersion++
+    }
+
+    /** Newest-first snapshot; the screen requests fewer entries than diagnostics export. */
+    @Synchronized fun logText(maxEntries: Int = 60): String {
+        require(maxEntries in 1..60)
+        return logs.reversed().take(maxEntries).joinToString("\n")
+    }
+
+    @Synchronized fun reset(workers: Int) {
+        modeSelected = true
+        running = true
+        status = "Starting direct Mainnet P2P"
+        peerCount = 0
+        peerAddresses = ""
+        headerHeight = 0L
+        headerHash = ""
+        peerAgreement = "not checked"
+        activeWorkers = 0
+        allowedWorkers = 0
+        configuredWorkers = workers
+        progressedLanes = 0
+        configuredLanes = NonceLanes.DEFAULT_LANES
+        hashrate = 0.0
+        currentBlockTarget = null
+        currentNetworkDifficulty = 0.0
+        totalHashes = 0L
+        laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        bestHashDiff = 0.0
+        lastBlockHash = ""
+        blocksAnnounced = 0
+        blockRequestsServed = 0
+        peerHeaderObserved = false
+        batteryPercent = null
+        batteryTemperatureC = null
+        thermalStatus = "N/A"
+        pauseReason = ""
+        payoutStatus = "No locally found block candidate"
+        payoutTxid = ""
+        payoutBlockHash = ""
+        payoutExplorerBlockHash = ""
+        payoutBlockHeight = 0L
+        payoutAmountSats = 0L
+        payoutAddressMasked = ""
+        payoutConfirmations = 0
+        payoutSourceAgreement = "Not yet checked"
+        payoutLastCheckedAtMillis = 0L
+        payoutDetail = "A local candidate is not a confirmed or spendable payout."
+        logs.clear()
+        logVersion++
+    }
+
+    @Synchronized internal fun applyPayoutRecord(record: MinedPayoutRecord) {
+        payoutStatus = record.status
+        payoutTxid = record.transactionId
+        payoutBlockHash = record.blockHash
+        payoutExplorerBlockHash = record.verifiedBlockHash
+        payoutBlockHeight = record.blockHeight
+        payoutAmountSats = record.amountSats
+        payoutAddressMasked = record.payoutAddressMasked
+        payoutConfirmations = record.confirmations
+        payoutSourceAgreement = record.sourceAgreement
+        payoutLastCheckedAtMillis = record.lastCheckedAtMillis
+        payoutDetail = record.detail
+    }
+
+    @Synchronized fun stop(message: String = "Stopped") {
+        running = false
+        status = message
+        activeWorkers = 0
+        allowedWorkers = 0
+        progressedLanes = 0
+        hashrate = 0.0
+        pauseReason = ""
+    }
+}
