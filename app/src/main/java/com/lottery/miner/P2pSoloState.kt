@@ -106,7 +106,7 @@ object P2pSoloState {
         logVersion++
     }
 
-    @Synchronized fun applyPayoutRecord(record: MinedPayoutRecord) {
+    @Synchronized internal fun applyPayoutRecord(record: MinedPayoutRecord) {
         payoutStatus = record.status
         payoutTxid = record.transactionId
         payoutBlockHash = record.blockHash
