@@ -67,7 +67,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:hint="Worker lanes (1–8)"
+                android:hint="CPU threads (1–8) · 100 logical lanes"
                 android:inputType="number"
                 android:singleLine="true" />
 
