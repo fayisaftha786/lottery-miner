@@ -28,7 +28,7 @@ class BitcoinP2pCodecTest {
         assertThrows(IllegalArgumentException::class.java) { BitcoinP2pCodec.decode(oversized) }
     }
     @Test fun acceptsProtocolMaximumPayloadLimit() {
-        assertEquals(32 * 1024 * 1024, BitcoinP2pCodec.MAX_PAYLOAD_BYTES)
+        assertEquals(4 * 1024 * 1024, BitcoinP2pCodec.MAX_PAYLOAD_BYTES)
     }
     @Test fun compactSizeUsesCanonicalBoundaries() {
         val values = listOf(0L, 252L, 253L, 65535L, 65536L, 0xffffffffL, 0x1_0000_0000L)

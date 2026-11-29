@@ -7,7 +7,7 @@ import java.security.MessageDigest
 /** Bitcoin Mainnet P2P message framing and CompactSize primitives. */
 object BitcoinP2pCodec {
     private val MAINNET_MAGIC = byteArrayOf(0xf9.toByte(), 0xbe.toByte(), 0xb4.toByte(), 0xd9.toByte())
-    const val MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
+    const val MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
     data class Message(val command: String, val payload: ByteArray)
 
     fun encode(command: String, payload: ByteArray): ByteArray {

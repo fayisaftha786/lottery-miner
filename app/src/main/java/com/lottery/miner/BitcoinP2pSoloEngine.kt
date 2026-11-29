@@ -8,11 +8,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import java.net.SocketTimeoutException
-import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -259,99 +256,95 @@ class BitcoinP2pSoloEngine(
         MinerState.connected = true
     }
 
+    /**
+     * Mobile-friendly quorum sync: download the historical header chain once.
+     * Each additional independent peer is asked to prove that it knows the selected
+     * tip or can extend it. This avoids downloading the full ~million-header history
+     * separately from every peer on a metered/mobile connection.
+     */
     private fun synchronizeIndependentPeers(): BitcoinMainnetHeaderChain {
         P2pSoloState.status = "Validating Mainnet headers from independent peers"
-        val executor = Executors.newFixedThreadPool(peers.size)
-        try {
-            P2pSoloState.peerAgreement = "checking network-distinct peers; quorum not yet established"
-            val jobs: List<Future<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>>> =
-                peers.mapIndexed { peerIndex, peer ->
-                    executor.submit(Callable {
-                        val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer) { tip, count ->
-                            synchronized(P2pSoloState) {
-                                if (tip.height >= P2pSoloState.headerHeight) {
-                                    P2pSoloState.headerHeight = tip.height
-                                    P2pSoloState.headerHash = tip.hashDisplay
-                                }
-                            }
-                            P2pSoloState.status = "Syncing peer " + (peerIndex + 1) +
-                                " headers: height " + tip.height + " (" + count +
-                                " received; quorum pending)"
-                        }
-                        peer to synced
-                    })
-                }
-            val successful = ArrayList<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>>()
-            jobs.forEachIndexed { index, future ->
-                val peer = peers.getOrNull(index)
-                try {
-                    successful.add(future.get())
-                } catch (e: Exception) {
-                    peer?.let {
-                        it.close()
-                        peers.remove(it)
-                    }
-                    P2pSoloState.peerCount = peers.size
-                    P2pSoloState.log("Peer header sync failed; peer removed: " +
-                        (e.cause?.message ?: e.message))
-                }
-            }
-            require(successful.size >= MIN_INDEPENDENT_PEERS) {
-                "Header synchronization did not succeed with two independent peers"
-            }
-            // Select the independently validated chain with the greatest cumulative work.
-            // Then ask that peer to continue from every other peer's validated tip. This
-            // proves each counted peer's tip is an ancestor of the selected best-work chain,
-            // without requiring two peers to finish on the same wall-clock block.
-            val bestEntry = successful.maxWith(
-                compareBy<Pair<BitcoinP2pPeer, BitcoinMainnetHeaderChain>> { it.second.tip().cumulativeChainWork }
-                    .thenBy { it.second.tip().height }
-            )
-            val bestPeerTip = bestEntry.second.tip()
-            var selectedChain = bestEntry.second.forkCopy()
-            var agreeingPeers = 1 // the source peer whose full history was independently validated
+        P2pSoloState.peerAgreement = "checking network-distinct peers; quorum not yet established"
 
-            successful.filter { it.first !== bestEntry.first }.forEach { candidateEntry ->
-                try {
-                    val continued = BitcoinP2pHeaderSynchronizer.synchronize(
-                        bestEntry.first,
-                        candidateEntry.second.forkCopy()
-                    ) { tip, count ->
-                        P2pSoloState.status = "Cross-checking peer chain at height " + tip.height +
-                            " (" + count + " continuation headers)"
-                    }
-                    val continuedTip = continued.tip()
-                    require(continuedTip.height >= bestPeerTip.height &&
-                        continuedTip.cumulativeChainWork >= bestPeerTip.cumulativeChainWork) {
-                        "best-work peer did not extend the other peer's validated header tip"
-                    }
-                    agreeingPeers++
-                    if (continuedTip.cumulativeChainWork > selectedChain.tip().cumulativeChainWork) {
-                        selectedChain = continued
-                    }
-                } catch (e: Exception) {
-                    candidateEntry.first.close()
-                    peers.remove(candidateEntry.first)
-                    P2pSoloState.peerCount = peers.size
-                    P2pSoloState.log("Peer " + candidateEntry.first.hashCode() +
-                        " did not prove the selected chain ancestry and was removed: " +
-                        (e.message ?: e.javaClass.simpleName))
+        var sourcePeer: BitcoinP2pPeer? = null
+        var selectedChain: BitcoinMainnetHeaderChain? = null
+
+        // Try connected peers until one completes a fully validated sync from genesis.
+        for ((index, peer) in peers.toList().withIndex()) {
+            if (!running.get()) error("Mining stopped during header synchronization")
+            try {
+                P2pSoloState.status = "Syncing full Mainnet headers from peer " + (index + 1)
+                val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer) { tip, count ->
+                    P2pSoloState.headerHeight = tip.height
+                    P2pSoloState.headerHash = tip.hashDisplay
+                    P2pSoloState.status = "Downloading validated headers: height " +
+                        tip.height + " (" + count + " received)"
                 }
+                sourcePeer = peer
+                selectedChain = synced
+                P2pSoloState.log("Full header sync completed from one peer at height " +
+                    synced.tip().height + "; checking independent peers against this tip")
+                break
+            } catch (e: Exception) {
+                peer.close()
+                peers.remove(peer)
+                P2pSoloState.peerCount = peers.size
+                P2pSoloState.log("Full header sync failed; peer removed: " +
+                    (e.message ?: e.javaClass.simpleName))
             }
-            require(agreeingPeers >= MIN_INDEPENDENT_PEERS) {
-                "Fewer than two network-distinct peers verified the same best-work header ancestry; " +
-                    agreeingPeers + "/" + successful.size + " peers agree"
-            }
-            val selectedTip = selectedChain.tip()
-            P2pSoloState.peerAgreement =
-                agreeingPeers.toString() + "/" + successful.size +
-                    " network-distinct peers verified the selected best-work ancestry"
-            P2pSoloState.log("Peer cross-check passed: " + agreeingPeers + "/" + successful.size +
-                " peers; selected height " + selectedTip.height + " by cumulative chainwork")
-            return selectedChain
-        } finally {
-            executor.shutdownNow()
         }
+
+        val trustedSource = sourcePeer
+            ?: error("No peer completed Mainnet header synchronization from genesis")
+        var bestChain = selectedChain ?: error("validated header chain missing")
+        var agreeingPeers = 1
+
+        // A getheaders locator contains selected tip plus genesis fallback. A peer
+        // that knows this tip returns an empty batch; a peer ahead returns only the
+        // continuation. A peer on an unrelated/behind chain falls back to genesis,
+        // which fails the selected-chain linkage check and is not counted.
+        for (peer in peers.toList()) {
+            if (peer === trustedSource) continue
+            if (!running.get()) error("Mining stopped during independent peer verification")
+            try {
+                val continued = BitcoinP2pHeaderSynchronizer.synchronize(
+                    peer, bestChain.forkCopy()
+                ) { tip, count ->
+                    P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
+                        " (" + count + " continuation headers)"
+                }
+                val checkedTip = continued.tip()
+                val currentTip = bestChain.tip()
+                require(checkedTip.height >= currentTip.height &&
+                    checkedTip.cumulativeChainWork >= currentTip.cumulativeChainWork) {
+                    "peer did not confirm the selected best-work header tip"
+                }
+                agreeingPeers++
+                if (checkedTip.cumulativeChainWork > currentTip.cumulativeChainWork) {
+                    bestChain = continued
+                    updateTipState(bestChain)
+                }
+                P2pSoloState.log("Independent peer verified selected chain ancestry at height " +
+                    checkedTip.height)
+            } catch (e: Exception) {
+                peer.close()
+                peers.remove(peer)
+                P2pSoloState.peerCount = peers.size
+                P2pSoloState.log("Independent peer verification failed; peer removed: " +
+                    (e.message ?: e.javaClass.simpleName))
+            }
+        }
+
+        require(agreeingPeers >= MIN_INDEPENDENT_PEERS) {
+            "Only " + agreeingPeers + " independent peer(s) verified the selected Mainnet chain; " +
+                "two are required before mining"
+        }
+        val tip = bestChain.tip()
+        P2pSoloState.peerAgreement = agreeingPeers.toString() +
+            " network-distinct peers verified selected best-work ancestry"
+        P2pSoloState.log("Mobile sync quorum passed: " + agreeingPeers +
+            " independent peers; selected height " + tip.height)
+        return bestChain
     }
 
     private fun startPeerReaders() {
