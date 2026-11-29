@@ -103,6 +103,23 @@
             android:layout_height="wrap_content"
             android:text="Start direct P2P mining" />
 
+        <ProgressBar
+            android:id="@+id/pbSyncProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="4dp"
+            android:indeterminate="true"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvSyncProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/btnPoolStats"
             android:layout_width="match_parent"
