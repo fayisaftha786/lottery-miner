@@ -18,7 +18,7 @@ object BitcoinP2pBlockRelay {
         val failedPeers: List<Int>
     )
 
-    fun announce(found: EightLaneSha256dScanner.FoundBlock, peers: List<BitcoinP2pPeer>): Result {
+    fun announce(found: HundredLaneSha256dScanner.FoundBlock, peers: List<BitcoinP2pPeer>): Result {
         require(peers.isNotEmpty()) { "at least one connected Mainnet peer is required" }
         val parsed = validateCandidateBlock(found.blockBytes)
         val payload = buildInventoryPayload(listOf(Inventory(MSG_BLOCK, parsed.hashInternal)))
