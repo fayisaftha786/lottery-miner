@@ -42,22 +42,30 @@ internal object ThermalWorkerPolicy {
         configuredWorkers: Int,
         requestedWorkers: Int,
         thermalStatus: Int,
-        thermalHeadroom: Float
+        thermalHeadroom: Float,
+        thermalThresholds: Map<Int, Float> = emptyMap()
     ): ThermalWorkerDecision {
         require(configuredWorkers >= 1) { "configuredWorkers must be positive" }
         require(requestedWorkers in 0..configuredWorkers) {
             "requestedWorkers must be within the configured worker range"
         }
         val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f && thermalHeadroom <= 1.5f
+        // API 35+ can expose OEM-calibrated thresholds. Ignore malformed values and
+        // retain conservative defaults on devices that do not publish a threshold.
+        val validThresholds = thermalThresholds.filter { (status, threshold) ->
+            status in 1..6 && threshold.isFinite() && threshold >= 0f && threshold <= 1.5f
+        }
+        val moderateThreshold = validThresholds[MODERATE] ?: 0.65f
+        val severeThreshold = validThresholds[SEVERE] ?: 0.80f
         val statusLabel = label(thermalStatus) +
             if (validHeadroom) " · headroom %.2f".format(java.util.Locale.US, thermalHeadroom) else ""
-        // Headroom must also override a stale NONE status: some device implementations
-        // do not advance the categorical status while the forecast is already high.
+        // Headroom also overrides stale NONE/LIGHT categorical statuses: some OEMs
+        // publish thermal forecast thresholds before advancing the status enum.
         val maximumAllowed = when {
             thermalStatus >= SEVERE && thermalStatus != UNKNOWN -> 0
-            validHeadroom && thermalHeadroom >= 0.80f -> 0
+            validHeadroom && thermalHeadroom >= severeThreshold -> 0
             thermalStatus == MODERATE -> maxOf(1, configuredWorkers / 2)
-            validHeadroom && thermalHeadroom >= 0.65f -> maxOf(1, configuredWorkers / 2)
+            validHeadroom && thermalHeadroom >= moderateThreshold -> maxOf(1, configuredWorkers / 2)
             thermalStatus == UNKNOWN && !validHeadroom -> 1
             else -> configuredWorkers
         }
@@ -65,13 +73,13 @@ internal object ThermalWorkerPolicy {
         val reason = when {
             thermalStatus >= SEVERE && thermalStatus != UNKNOWN ->
                 "Android thermal $statusLabel; mining paused for device protection"
-            validHeadroom && thermalHeadroom >= 0.80f ->
+            validHeadroom && thermalHeadroom >= severeThreshold ->
                 "Thermal headroom high ($statusLabel); mining paused for device protection"
             thermalStatus == MODERATE ->
                 "Android thermal MODERATE; worker cap $maximumAllowed/$configuredWorkers"
             thermalStatus == UNKNOWN && !validHeadroom ->
                 "Thermal status/headroom unavailable; safe worker cap 1/$configuredWorkers"
-            validHeadroom && thermalHeadroom >= 0.65f ->
+            validHeadroom && thermalHeadroom >= moderateThreshold ->
                 "Thermal headroom elevated ($statusLabel); worker cap $maximumAllowed/$configuredWorkers"
             else -> ""
         }
