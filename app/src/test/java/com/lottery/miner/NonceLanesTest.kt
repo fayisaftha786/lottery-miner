@@ -4,57 +4,78 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NonceLanesTest {
-    @Test fun eightWorkersStartAtDistinctNoncesAndUseEightStride() {
-        val lanes = NonceLanes(8)
-        val first = (0 until 8).map { lanes.nextBatch(it, 0L, 128)!! }
-        assertEquals((0L..7L).toList(), first.map { it.startNonce })
-        assertTrue(first.all { it.stride == 8L && it.count == 128 })
-        val visited = first.flatMap { batch ->
-            (0 until batch.count).map { batch.startNonce + it * batch.stride }
-        }
-        assertEquals(visited.size, visited.toSet().size)
-        assertEquals(1024, visited.size)
+    @Test fun oneHundredLanesStartAtDistinctNoncesAndUseHundredStride() {
+        val lanes = NonceLanes(100)
+        val first = (0 until 100).map { lanes.nextBatch(it, 0L, 8)!! }
+        assertEquals((0L..99L).toList(), first.map { it.startNonce })
+        assertTrue(first.all { it.stride == 100L && it.count == 8 })
+        assertEquals(100, first.map { it.startNonce }.toSet().size)
     }
 
-    @Test fun lanesCoverAdjacentNonceValuesWithoutGapsOrOverlap() {
-        val lanes = NonceLanes(8)
-        val firstTen = (0 until 8).flatMap { worker ->
-            (0 until 10).map { ordinal -> lanes.nonceAt(worker, ordinal.toLong()) }
+    @Test fun firstTenRoundsCoverOneThousandContiguousNoncesWithoutOverlap() {
+        val lanes = NonceLanes(100)
+        val firstTenRounds = (0 until 100).flatMap { lane ->
+            (0 until 10).map { ordinal -> lanes.nonceAt(lane, ordinal.toLong()) }
         }.sorted()
-        assertEquals((0L..79L).toList(), firstTen)
+        assertEquals((0L..999L).toList(), firstTenRounds)
+        assertEquals(firstTenRounds.size, firstTenRounds.toSet().size)
     }
 
-    @Test fun allEightLaneCountsExactlyPartitionTheFullUint32Domain() {
-        val lanes = NonceLanes(8)
-        val counts = (0 until 8).map { lanes.nonceCount(it) }
+    @Test fun allOneHundredLaneCountsExactlyPartitionTheFullUint32Domain() {
+        val lanes = NonceLanes(100)
+        val counts = (0 until 100).map { lanes.nonceCount(it) }
         assertEquals(NonceLanes.NONCE_SPACE, counts.sum())
-        assertEquals(NonceLanes.NONCE_SPACE, counts.distinct().single())
-        assertEquals(NonceLanes.MAX_NONCE, (0 until 8).maxOf { lane ->
+        assertEquals(2, counts.distinct().size)
+        assertTrue(counts.take(96).all { it == 42_949_673L })
+        assertTrue(counts.drop(96).all { it == 42_949_672L })
+        assertEquals(NonceLanes.MAX_NONCE, (0 until 100).maxOf { lane ->
             lanes.nonceAt(lane, lanes.nonceCount(lane) - 1L)
         })
-        for (lane in 0 until 8) {
-            assertEquals(lane.toLong(), lanes.nonceAt(lane, 0L) % 8L)
-            assertEquals(lane.toLong(), lanes.nonceAt(lane, lanes.nonceCount(lane) - 1L) % 8L)
+        for (lane in 0 until 100) {
+            assertEquals(lane.toLong(), lanes.nonceAt(lane, 0L) % 100L)
+            assertEquals(lane.toLong(), lanes.nonceAt(lane, lanes.nonceCount(lane) - 1L) % 100L)
         }
+    }
+
+    @Test fun schedulerServesAllOneHundredLanesRoundRobinWithoutDuplicateReservation() {
+        val lanes = NonceLanes(100)
+        val scheduler = NonceLaneScheduler(lanes, 1)
+        val firstRound = (0 until 100).map {
+            scheduler.reserveNextBatch { false }!!
+        }
+        assertEquals((0..99).toList(), firstRound.map { it.laneId })
+        assertEquals(100, firstRound.map { it.startNonce }.toSet().size)
+        firstRound.forEach(scheduler::completeBatch)
+
+        val secondRound = (0 until 100).map {
+            scheduler.reserveNextBatch { false }!!
+        }
+        assertEquals((0..99).toList(), secondRound.map { it.laneId })
+        assertEquals((100L..199L).toList(), secondRound.map { it.startNonce })
+        secondRound.forEach(scheduler::completeBatch)
     }
 
     @Test fun finalBatchNeverWrapsPastUint32Max() {
-        val lanes = NonceLanes(8)
-        for (worker in 0 until 8) {
-            val total = lanes.nonceCount(worker)
-            val batch = lanes.nextBatch(worker, total - 1L, 100)
+        val lanes = NonceLanes(100)
+        var highestFinalNonce = 0L
+        for (lane in 0 until 100) {
+            val total = lanes.nonceCount(lane)
+            val batch = lanes.nextBatch(lane, total - 1L, 100)
             assertNotNull(batch)
             assertEquals(1, batch!!.count)
-            assertEquals(NonceLanes.MAX_NONCE - ((7 - worker).toLong()), batch.startNonce)
-            assertEquals(NonceLanes.MAX_NONCE - ((7 - worker).toLong()), batch.lastNonce)
-            assertNull(lanes.nextBatch(worker, total, 100))
+            assertEquals(lane.toLong(), batch.startNonce % 100L)
+            assertEquals(NonceLanes.MAX_NONCE - ((99 - lane).toLong()), batch.lastNonce)
+            assertNull(lanes.nextBatch(lane, total, 100))
+            highestFinalNonce = maxOf(highestFinalNonce, batch.lastNonce)
         }
+        assertEquals(NonceLanes.MAX_NONCE, highestFinalNonce)
     }
 
-    @Test fun rejectsInvalidWorkerAndBatchInputs() {
-        val lanes = NonceLanes(8)
-        assertThrows(IllegalArgumentException::class.java) { lanes.nonceAt(8, 0) }
+    @Test fun rejectsInvalidLaneAndBatchInputs() {
+        val lanes = NonceLanes(100)
+        assertThrows(IllegalArgumentException::class.java) { lanes.nonceAt(100, 0) }
         assertThrows(IllegalArgumentException::class.java) { lanes.nextBatch(0, 0, 0) }
         assertThrows(IllegalArgumentException::class.java) { NonceLanes(0) }
+        assertThrows(IllegalArgumentException::class.java) { NonceLanes(101) }
     }
 }
