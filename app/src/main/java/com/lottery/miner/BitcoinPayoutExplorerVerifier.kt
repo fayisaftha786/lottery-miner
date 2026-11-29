@@ -135,7 +135,23 @@ internal object BitcoinPayoutExplorerVerifier {
             )
         }
 
+        if (first.found && second.found &&
+            first.outputMatches && second.outputMatches &&
+            first.confirmed != second.confirmed
+        ) {
+            return PayoutVerification(
+                MinedPayoutRecord.STATUS_DISAGREEMENT, 0, "", 0L, summary,
+                "The explorers disagree about whether the coinbase transaction is confirmed. No payout confirmation is declared.", checked
+            )
+        }
+
         if (sources.all { it.found && it.outputMatches && it.confirmed }) {
+            if (first.tipHeight == null || second.tipHeight == null) {
+                return PayoutVerification(
+                    MinedPayoutRecord.STATUS_UNAVAILABLE, 0, first.blockHash, first.blockHeight ?: 0L,
+                    summary, "The explorers found the transaction but could not provide both current best-chain heights.", checked
+                )
+            }
             val sameBlock = first.blockHeight == second.blockHeight &&
                 first.blockHash.equals(second.blockHash, ignoreCase = true)
             if (!sameBlock) {
