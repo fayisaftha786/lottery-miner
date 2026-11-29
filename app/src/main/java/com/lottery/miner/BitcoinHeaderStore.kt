@@ -1,6 +1,8 @@
 package com.lottery.miner
 
+import android.util.AtomicFile
 import java.io.File
+import java.io.FileInputStream
 import java.io.RandomAccessFile
 
 /**
@@ -64,6 +66,39 @@ internal class BitcoinHeaderStore(private val file: File) {
             }
         }
         return chain
+    }
+
+    /**
+     * Atomically replace this journal with a separately validated higher-work chain.
+     * Both files must be in the same app-private directory so AtomicFile can preserve
+     * the old journal until the new one has been fully copied and synced.
+     */
+    @Synchronized
+    fun promoteFrom(candidate: BitcoinHeaderStore) {
+        require(file.canonicalFile != candidate.file.canonicalFile) {
+            "candidate header journal must be a different file"
+        }
+        require(file.parentFile?.canonicalFile == candidate.file.parentFile?.canonicalFile) {
+            "header journals must share the same private directory for atomic promotion"
+        }
+        require(candidate.file.exists() && candidate.storedHeight() > 0L) {
+            "candidate header journal is empty or missing"
+        }
+        val atomic = AtomicFile(file)
+        val output = atomic.startWrite()
+        try {
+            FileInputStream(candidate.file).use { input ->
+                input.copyTo(output, 64 * 1024)
+            }
+            atomic.finishWrite(output)
+            if (!candidate.file.delete()) {
+                // The main journal is already safely promoted. A stale temporary file
+                // is harmless and will be removed before the next recovery attempt.
+            }
+        } catch (failure: Throwable) {
+            atomic.failWrite(output)
+            throw failure
+        }
     }
 
     /**
