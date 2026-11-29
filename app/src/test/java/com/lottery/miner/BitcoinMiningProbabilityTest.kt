@@ -10,7 +10,8 @@ class BitcoinMiningProbabilityTest {
 
     @Test fun difficultyOneExpectedWorkIsApproximatelyFourBillionHashes() {
         val expected = BitcoinMiningProbability.expectedHashes(difficultyOneTarget).toDouble()
-        assertEquals(4_294_967_296.0, expected, 0.01)
+        // Exact inclusive-target formula: 2^256 / (0x00000000FFFF... + 1).
+        assertEquals(4_295_032_833.000015, expected, 0.01)
     }
 
     @Test fun expectedIntervalHasAboutSixtyThreePercentChanceByOneMeanInterval() {
