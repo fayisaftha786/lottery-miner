@@ -200,12 +200,6 @@ object BitcoinP2pBlockRelay {
             !(versionOpcode == 0 && programLength != 20 && programLength != 32)
     }
 
-    private fun readUint32LE(bytes: ByteArray, offset: Int): Long {
-        require(offset >= 0 && offset <= bytes.size - 4)
-        var value = 0L
-        repeat(4) { value = value or ((bytes[offset + it].toLong() and 0xffL) shl (8 * it)) }
-        return value
-    }
 
     private fun readUint64LE(bytes: ByteArray, offset: Int): Long {
         require(offset >= 0 && offset <= bytes.size - 8)
