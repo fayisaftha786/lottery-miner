@@ -60,7 +60,7 @@ class BitcoinP2pSoloEngine(
     private val readerThreads = CopyOnWriteArrayList<Thread>()
     private val blockCache = ConcurrentHashMap<String, ByteArray>()
     private val totalHashes = AtomicLong(0L)
-    private val scannerRef = AtomicReference<EightLaneSha256dScanner?>(null)
+    private val scannerRef = AtomicReference<HundredLaneSha256dScanner?>(null)
     private val tipChanged = AtomicBoolean(false)
     @Volatile private var chain: BitcoinMainnetHeaderChain? = null
     @Volatile private var worker: Thread? = null
@@ -141,9 +141,9 @@ class BitcoinP2pSoloEngine(
 
                 P2pSoloState.allowedWorkers = safety.workers
                 P2pSoloState.activeWorkers = 0
-                P2pSoloState.activeLanes = 0
-                P2pSoloState.workerHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
-                val scanner = EightLaneSha256dScanner(
+                P2pSoloState.progressedLanes = 0
+                P2pSoloState.laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+                val scanner = HundredLaneSha256dScanner(
                     workerCount = safety.workers,
                     batchSize = NONCE_BATCH,
                     laneCount = NonceLanes.DEFAULT_LANES
@@ -177,8 +177,8 @@ class BitcoinP2pSoloEngine(
                             // Physical CPU execution threads and logical nonce lanes
                             // are separate counters. A lane is not an extra CPU core.
                             P2pSoloState.activeWorkers = progress.activeExecutionWorkers
-                            P2pSoloState.activeLanes = progress.workerHashes.count { it > 0L }
-                            P2pSoloState.workerHashes = progress.workerHashes
+                            P2pSoloState.progressedLanes = progress.laneHashes.count { it > 0L }
+                            P2pSoloState.laneHashes = progress.laneHashes
                             P2pSoloState.status = if (progress.nonceSpaceCompleted) {
                                 "Nonce space completed; rotating ExtraNonce"
                             } else {
