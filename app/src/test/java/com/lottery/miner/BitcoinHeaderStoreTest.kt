@@ -79,3 +79,42 @@ class BitcoinHeaderStoreTest {
         }
     }
 }
+
+
+class BitcoinHeaderStorePrefixTest {
+    private fun tempFile(name: String): File =
+        Files.createTempDirectory("lottery-header-prefix").resolve(name).toFile()
+
+    @Test fun recognizesExactJournalPrefix() {
+        val prefix = BitcoinHeaderStore(tempFile("prefix.dat"))
+        val longer = BitcoinHeaderStore(tempFile("longer.dat"))
+        val first = ByteArray(80) { it.toByte() }
+        val second = ByteArray(80) { (it + 1).toByte() }
+
+        prefix.appendValidatedBatch(listOf(first))
+        longer.appendValidatedBatch(listOf(first, second))
+
+        assertTrue(prefix.isPrefixOf(longer))
+        assertFalse(longer.isPrefixOf(prefix))
+    }
+
+    @Test fun rejectsJournalsThatDivergeAtAnyHeader() {
+        val left = BitcoinHeaderStore(tempFile("left.dat"))
+        val right = BitcoinHeaderStore(tempFile("right.dat"))
+
+        left.appendValidatedBatch(listOf(ByteArray(80) { 1 }))
+        right.appendValidatedBatch(listOf(ByteArray(80) { 2 }))
+
+        assertFalse(left.isPrefixOf(right))
+        assertFalse(right.isPrefixOf(left))
+    }
+
+    @Test fun emptyGenesisOnlyJournalIsPrefixOfEveryValidJournal() {
+        val empty = BitcoinHeaderStore(tempFile("empty.dat"))
+        val populated = BitcoinHeaderStore(tempFile("populated.dat"))
+        populated.appendValidatedBatch(listOf(ByteArray(80) { it.toByte() }))
+
+        assertTrue(empty.isPrefixOf(populated))
+        assertTrue(empty.isPrefixOf(empty))
+    }
+}
