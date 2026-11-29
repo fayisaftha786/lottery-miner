@@ -136,12 +136,18 @@ class BitcoinP2pSoloEngine(
                 tipChanged.set(false)
                 P2pSoloState.status = "Mining candidate at Mainnet height " + candidate.height
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
-                    " with " + safety.workers + " independent nonce lanes")
+                    " with " + NonceLanes.DEFAULT_LANES + " logical nonce lanes on " +
+                    safety.workers + " physical CPU thread(s)")
 
                 P2pSoloState.allowedWorkers = safety.workers
                 P2pSoloState.activeWorkers = 0
-                P2pSoloState.workerHashes = List(configuredWorkers) { 0L }
-                val scanner = EightLaneSha256dScanner(safety.workers, NONCE_BATCH)
+                P2pSoloState.activeLanes = 0
+                P2pSoloState.workerHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+                val scanner = EightLaneSha256dScanner(
+                    workerCount = safety.workers,
+                    batchSize = NONCE_BATCH,
+                    laneCount = NonceLanes.DEFAULT_LANES
+                )
                 scannerRef.set(scanner)
                 val lastProgressHashes = AtomicLong(0L)
                 val lastPolicyCheck = AtomicLong(0L)
@@ -163,17 +169,16 @@ class BitcoinP2pSoloEngine(
                                 if (nextSafety.workers != safety.workers) scanner.cancel()
                             }
                             MinerState.hashrate = progress.hashesPerSecond
-                            MinerState.activeThreads = safety.workers
+                            MinerState.activeThreads = progress.activeExecutionWorkers
                             MinerState.totalThreads = configuredWorkers
                             MinerState.totalHashes = totalHashes.get() + progress.totalHashes
                             P2pSoloState.hashrate = progress.hashesPerSecond
                             P2pSoloState.totalHashes = totalHashes.get() + progress.totalHashes
-                            // Count lanes that have actually completed work, not merely
-                            // the configured pool size. This makes 0/8, 1/8 ... 8/8 truthful.
-                            P2pSoloState.activeWorkers = progress.workerHashes.count { it > 0L }
-                            P2pSoloState.workerHashes = List(configuredWorkers) { lane ->
-                                progress.workerHashes.getOrElse(lane) { 0L }
-                            }
+                            // Physical CPU execution threads and logical nonce lanes
+                            // are separate counters. A lane is not an extra CPU core.
+                            P2pSoloState.activeWorkers = progress.activeExecutionWorkers
+                            P2pSoloState.activeLanes = progress.workerHashes.count { it > 0L }
+                            P2pSoloState.workerHashes = progress.workerHashes
                             P2pSoloState.status = if (progress.nonceSpaceCompleted) {
                                 "Nonce space completed; rotating ExtraNonce"
                             } else {
