@@ -37,3 +37,46 @@ class BitcoinMainnetHeaderChainTest {
         assertFalse(second.hashInternal.all { it == 0.toByte() })
     }
 }
+
+
+class BitcoinMainnetHeaderAnnouncementMergeTest {
+    private val genesisRaw = (
+        "01000000" +
+        "0000000000000000000000000000000000000000000000000000000000000000" +
+        "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" +
+        "29ab5f49ffff001d1dac2b7c"
+    ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test fun duplicateAnnouncementOfCurrentTipProducesEmptyExtension() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        assertTrue(chain.trimHeadersThroughCurrentTip(listOf(genesisRaw)).isEmpty())
+    }
+
+    @Test fun overlappingAnnouncementDropsPrefixThroughKnownTip() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val next = ByteArray(80)
+        System.arraycopy(chain.tip().hashInternal, 0, next, 4, 32)
+
+        val extension = chain.trimHeadersThroughCurrentTip(listOf(genesisRaw, next))
+
+        assertEquals(1, extension.size)
+        assertArrayEquals(next, extension.single())
+    }
+
+    @Test fun directExtensionFromCurrentTipIsKept() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val next = ByteArray(80)
+        System.arraycopy(chain.tip().hashInternal, 0, next, 4, 32)
+
+        assertArrayEquals(listOf(next), chain.trimHeadersThroughCurrentTip(listOf(next)))
+    }
+
+    @Test fun competingBranchIsNotSilentlyAccepted() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val forkHeader = ByteArray(80)
+
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            chain.trimHeadersThroughCurrentTip(listOf(forkHeader))
+        }
+    }
+}
