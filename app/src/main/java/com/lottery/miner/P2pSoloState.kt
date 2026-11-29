@@ -14,6 +14,8 @@ object P2pSoloState {
     @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
     @Volatile var hashrate = 0.0
+    @Volatile var currentBlockTarget: java.math.BigInteger? = null
+    @Volatile var currentNetworkDifficulty = 0.0
     @Volatile var totalHashes = 0L
     @Volatile var workerHashes: List<Long> = emptyList()
     @Volatile var bestHashDiff = 0.0
@@ -49,6 +51,8 @@ object P2pSoloState {
         allowedWorkers = 0
         configuredWorkers = workers
         hashrate = 0.0
+        currentBlockTarget = null
+        currentNetworkDifficulty = 0.0
         totalHashes = 0L
         workerHashes = List(workers) { 0L }
         bestHashDiff = 0.0
