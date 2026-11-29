@@ -77,7 +77,7 @@ class BitcoinP2pSoloEngine(
     }
 
     fun stop() {
-        running.set(false)
+        val wasRunning = running.getAndSet(false)
         scannerRef.getAndSet(null)?.cancel()
         peers.forEach { try { it.close() } catch (_: Exception) { } }
         worker?.let { thread ->
@@ -86,7 +86,9 @@ class BitcoinP2pSoloEngine(
             }
         }
         readerThreads.forEach { it.interrupt() }
-        P2pSoloState.stop()
+        // Service teardown may call stop() again after the mining loop already
+        // stopped itself. Preserve the useful failure/quorum/reorg status in that case.
+        P2pSoloState.stop(if (wasRunning) "Stopped" else P2pSoloState.status)
         MinerState.running = false
         MinerState.connected = false
         MinerState.activeThreads = 0
