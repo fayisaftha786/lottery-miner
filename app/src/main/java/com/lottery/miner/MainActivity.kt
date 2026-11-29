@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btn: Button
     private lateinit var btnPoolStats: Button
     private lateinit var btnExportDiagnostics: Button
+    private lateinit var btnVerifyPayout: Button
     private lateinit var btnBenchmark: Button
     private lateinit var tvBenchmark: TextView
     private lateinit var etMiningPower: EditText
@@ -52,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvProfitability: TextView
     @Volatile private var benchmarkRunning = false
     @Volatile private var profitabilityFetchInFlight = false
+    @Volatile private var payoutCheckInFlight = false
     private var lastBenchmarkHps = 0.0
     private lateinit var tvStats: TextView
     private lateinit var tvExternalStats: TextView
@@ -94,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         btn = findViewById(R.id.btnToggle)
         btnPoolStats = findViewById(R.id.btnPoolStats)
         btnExportDiagnostics = findViewById(R.id.btnExportDiagnostics)
+        btnVerifyPayout = findViewById(R.id.btnVerifyPayout)
         btnBenchmark = findViewById(R.id.btnBenchmark)
         tvBenchmark = findViewById(R.id.tvBenchmark)
         etMiningPower = findViewById(R.id.etMiningPower)
@@ -104,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         tvStats = findViewById(R.id.tvStats)
         tvExternalStats = findViewById(R.id.tvExternalStats)
         tvLog = findViewById(R.id.tvLog)
+        PayoutWatchStore.latest(this)?.let(P2pSoloState::applyPayoutRecord)
         pbSyncProgress = findViewById(R.id.pbSyncProgress)
         tvSyncProgress = findViewById(R.id.tvSyncProgress)
 
@@ -129,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         btn.setOnClickListener { if (MinerState.running) stopMining() else startMining() }
         btnPoolStats.setOnClickListener { openPoolStatistics() }
         btnExportDiagnostics.setOnClickListener { exportVerificationReport() }
+        btnVerifyPayout.setOnClickListener { verifyLatestPayout() }
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
@@ -401,6 +406,16 @@ class MainActivity : AppCompatActivity() {
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine("Logical nonce lanes progressed: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
+            appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
+            if (P2pSoloState.payoutTxid.isNotBlank()) {
+                appendLine("Coinbase txid: ${P2pSoloState.payoutTxid}")
+                appendLine("Payout block/height: ${P2pSoloState.payoutBlockHash}/${P2pSoloState.payoutBlockHeight}")
+                appendLine("Payout destination (masked): ${P2pSoloState.payoutAddressMasked}")
+                appendLine("Coinbase amount: ${String.format(Locale.US, "%.8f BTC", P2pSoloState.payoutAmountSats / 100_000_000.0)}")
+                appendLine("Explorer confirmations: ${P2pSoloState.payoutConfirmations}")
+                appendLine("Explorer agreement: ${P2pSoloState.payoutSourceAgreement}")
+                appendLine("Payout detail: ${P2pSoloState.payoutDetail}")
+            }
             appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
             appendLine("Peer header observed: ${P2pSoloState.peerHeaderObserved}; zero confirmations unless separately observed")
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
@@ -606,6 +621,54 @@ class MainActivity : AppCompatActivity() {
         startService(Intent(this, MinerService::class.java).setAction(MinerService.ACTION_STOP))
     }
 
+    /** Read-only dual-explorer payout check; it never signs or broadcasts a transaction. */
+    private fun verifyLatestPayout() {
+        if (payoutCheckInFlight) return
+        val record = PayoutWatchStore.latest(this)
+        if (record == null) {
+            Toast.makeText(this, "ഇതുവരെ local block candidate ഇല്ല; പരിശോധിക്കാൻ payout record ഇല്ല.", Toast.LENGTH_LONG).show()
+            return
+        }
+        payoutCheckInFlight = true
+        btnVerifyPayout.isEnabled = false
+        updateTextIfChanged(tvSyncProgress, "Blockstream + mempool.space: public coinbase transaction verification…")
+        Thread({
+            val result = try {
+                BitcoinPayoutExplorerVerifier.verify(record)
+            } catch (failure: Exception) {
+                PayoutVerification(
+                    MinedPayoutRecord.STATUS_UNAVAILABLE, 0, "", 0L,
+                    "Explorer check failed", failure.message ?: failure.javaClass.simpleName
+                )
+            }
+            val updated = record.copy(
+                status = result.status,
+                confirmations = result.confirmations,
+                verifiedBlockHash = result.blockHash,
+                verifiedBlockHeight = result.blockHeight,
+                sourceAgreement = result.sourceAgreement,
+                lastCheckedAtMillis = result.checkedAtMillis,
+                detail = result.detail
+            )
+            val saved = PayoutWatchStore.update(this, updated)
+            runOnUiThread {
+                P2pSoloState.applyPayoutRecord(updated)
+                payoutCheckInFlight = false
+                btnVerifyPayout.isEnabled = true
+                updateTextIfChanged(
+                    tvSyncProgress,
+                    if (saved) "Payout verification: ${updated.status}" else "Verification finished; local record could not be updated"
+                )
+                refresh()
+                Toast.makeText(this, "Payout status: ${updated.status}", Toast.LENGTH_LONG).show()
+            }
+        }, "lottery-payout-manual-check").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+            start()
+        }
+    }
+
     private fun updateTextIfChanged(view: TextView, value: String) {
         if (view.text.toString() != value) view.text = value
     }
@@ -671,6 +734,20 @@ class MainActivity : AppCompatActivity() {
                 .append(" · Android thermal: ").append(p.thermalStatus).append('\n')
             if (p.pauseReason.isNotEmpty()) sb.append("Safety: ").append(p.pauseReason).append('\n')
             sb.append("Last local block candidate: ").append(p.lastBlockHash.ifBlank { "none" }).append('\n')
+            sb.append("PAYOUT STATUS: ").append(p.payoutStatus).append('\n')
+            if (p.payoutTxid.isNotBlank()) {
+                sb.append("Coinbase txid: ").append(p.payoutTxid).append('\n')
+                sb.append("Payout block: ").append(p.payoutBlockHash).append(" · height ").append(p.payoutBlockHeight).append('\n')
+                sb.append("Payout destination: ").append(p.payoutAddressMasked).append('\n')
+                sb.append("Coinbase amount: ").append(String.format(Locale.US, "%.8f BTC", p.payoutAmountSats / 100_000_000.0)).append('\n')
+                sb.append("Explorer confirmations: ").append(p.payoutConfirmations).append('\n')
+                sb.append("Explorer agreement: ").append(p.payoutSourceAgreement).append('\n')
+                sb.append("Payout details: ").append(p.payoutDetail).append('\n')
+                if (p.payoutLastCheckedAtMillis > 0L) {
+                    sb.append("Payout last checked: ").append(java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
+                        .format(java.util.Date(p.payoutLastCheckedAtMillis))).append('\n')
+                }
+            }
             sb.append("P2P inv announcements: ").append(p.blocksAnnounced).append('\n')
             sb.append("Requested block payloads served: ").append(p.blockRequestsServed).append('\n')
             sb.append("Peer header observed: ").append(if (p.peerHeaderObserved) "yes (zero confirmations)" else "no").append('\n')
