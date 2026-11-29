@@ -30,6 +30,14 @@ class ThermalWorkerPolicyTest {
     @Test fun hotHeadroomPauses() {
         assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.90f).workerCount)
     }
+
+    @Test fun highHeadroomOverridesAStaleNoneThermalStatus() {
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.90f).workerCount)
+    }
+
+    @Test fun elevatedHeadroomCapsWorkersEvenWhenStatusIsNone() {
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.70f).workerCount)
+    }
     @Test fun missingThermalApiIsReported() {
         assertEquals("NOT AVAILABLE", ThermalWorkerPolicy.label(null))
     }
