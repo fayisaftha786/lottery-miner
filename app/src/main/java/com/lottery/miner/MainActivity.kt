@@ -359,6 +359,14 @@ class MainActivity : AppCompatActivity() {
         } catch (failure: Exception) {
             "INTEGRITY ERROR: ${failure.message ?: failure.javaClass.simpleName}"
         }
+        val candidateTarget = P2pSoloState.currentBlockTarget
+        val measuredRate = P2pSoloState.hashrate
+        val expectedBlockSeconds = if (candidateTarget != null && measuredRate > 0.0) {
+            BitcoinMiningProbability.expectedSeconds(candidateTarget, measuredRate)
+        } else null
+        val probability24h = if (candidateTarget != null && measuredRate > 0.0) {
+            BitcoinMiningProbability.probabilityWithinSeconds(candidateTarget, measuredRate, 86_400.0)
+        } else null
         val report = buildString {
             appendLine("LOTTERY MINER — REAL DEVICE VERIFICATION")
             appendLine("Generated: ${df.format(java.util.Date())}")
@@ -372,6 +380,10 @@ class MainActivity : AppCompatActivity() {
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Next-block target difficulty: " + if (P2pSoloState.currentNetworkDifficulty > 0.0) String.format(Locale.US, "%.6g", P2pSoloState.currentNetworkDifficulty) else "N/A")
+            appendLine("Expected block interval at current measured rate: " + (expectedBlockSeconds?.let { BitcoinMiningProbability.formatExpectedInterval(it) } ?: "N/A"))
+            appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
+            appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Active workers: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
@@ -598,6 +610,18 @@ class MainActivity : AppCompatActivity() {
             sb.append("Active workers: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
             sb.append("Total real hashes: ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            p.currentBlockTarget?.let { target ->
+                sb.append("Next-block difficulty: ").append(String.format(Locale.US, "%.6g", p.currentNetworkDifficulty)).append('\n')
+                if (p.hashrate > 0.0) {
+                    val expected = BitcoinMiningProbability.expectedSeconds(target, p.hashrate)
+                    val chance24h = BitcoinMiningProbability.probabilityWithinSeconds(target, p.hashrate, 86_400.0)
+                    sb.append("Expected block interval (statistical): ").append(BitcoinMiningProbability.formatExpectedInterval(expected)).append('\n')
+                    sb.append("24h block probability at current rate: ").append(BitcoinMiningProbability.formatProbabilityPercent(chance24h)).append('\n')
+                } else {
+                    sb.append("Block odds: waiting for a measured hashrate\n")
+                }
+                sb.append("These are statistical estimates, not guarantees.\n")
+            }
             p.workerHashes.forEachIndexed { index, count ->
                 sb.append("W").append(index + 1).append(": ").append(String.format(Locale.US, "%.3e", count.toDouble())).append(" hashes\n")
             }
