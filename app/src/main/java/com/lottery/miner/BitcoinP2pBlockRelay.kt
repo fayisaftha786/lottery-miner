@@ -18,6 +18,21 @@ object BitcoinP2pBlockRelay {
         val failedPeers: List<Int>
     )
 
+    internal data class CoinbaseDetails(
+        val height: Long,
+        val amountSats: Long,
+        val payoutScript: ByteArray,
+        val txidInternal: ByteArray
+    )
+
+    data class VerifiedCandidatePayout(
+        val blockHash: String,
+        val transactionId: String,
+        val height: Long,
+        val amountSats: Long,
+        val payoutScriptHex: String
+    )
+
     fun announce(found: HundredLaneSha256dScanner.FoundBlock, peers: List<BitcoinP2pPeer>): Result {
         require(peers.isNotEmpty()) { "at least one connected Mainnet peer is required" }
         val parsed = validateCandidateBlock(found.blockBytes)
@@ -33,6 +48,59 @@ object BitcoinP2pBlockRelay {
             }
         }
         return Result(parsed.hashDisplay, peers.size, announced, failed)
+    }
+
+    /**
+     * Full local audit for the coinbase-only block this phone constructed.
+     * Confirms the exact candidate header, SHA256d target, BIP34 height, sole
+     * coinbase transaction, Merkle root, expected payout script, and exact
+     * subsidy. This does not replace validation by independent Bitcoin full nodes.
+     */
+    fun verifyCandidatePayout(
+        blockBytes: ByteArray,
+        expectedHeight: Long,
+        expectedHeaderPrefix: ByteArray,
+        payoutAddress: String
+    ): VerifiedCandidatePayout {
+        require(expectedHeight > 0L)
+        require(expectedHeaderPrefix.size == 76) { "candidate header prefix must be 76 bytes" }
+        require(blockBytes.size >= 81) { "candidate block is truncated" }
+        val header = BitcoinHeader.parseAndCheck(blockBytes.copyOfRange(0, 80))
+        require(header.raw.copyOfRange(0, 76).contentEquals(expectedHeaderPrefix)) {
+            "candidate header metadata changed after scanning"
+        }
+        require(header.version >= BitcoinMainnetHeaderRules.minimumBlockVersion(expectedHeight)) {
+            "candidate block version is below the activated Mainnet version floor"
+        }
+
+        val (transactionCount, countBytes) = BitcoinP2pCodec.decodeCompactSize(blockBytes, 80)
+        require(transactionCount == 1L) { "the phone candidate must contain exactly one coinbase transaction" }
+        require(blockBytes.size > 80 + countBytes) { "coinbase transaction is missing" }
+        val transaction = blockBytes.copyOfRange(80 + countBytes, blockBytes.size)
+        val coinbase = inspectCoinbaseOnlyTransaction(transaction)
+        require(coinbase.height == expectedHeight) {
+            "coinbase BIP34 height differs from the candidate block height"
+        }
+        val expectedScript = BitcoinCoinbaseTemplate.payoutScriptForAddress(payoutAddress)
+        require(coinbase.payoutScript.contentEquals(expectedScript)) {
+            "coinbase output does not pay the configured Bitcoin address"
+        }
+        val expectedSubsidy = BitcoinCoinbaseTemplate.subsidyForHeight(expectedHeight)
+        require(coinbase.amountSats == expectedSubsidy) {
+            "coinbase output amount differs from the exact no-fee block subsidy"
+        }
+        require(coinbase.txidInternal.contentEquals(header.merkleRoot)) {
+            "coinbase transaction ID does not match the block header Merkle root"
+        }
+        return VerifiedCandidatePayout(
+            blockHash = header.hashDisplay,
+            transactionId = coinbase.txidInternal.reversedArray().joinToString("") {
+                "%02x".format(it.toInt() and 0xff)
+            },
+            height = expectedHeight,
+            amountSats = coinbase.amountSats,
+            payoutScriptHex = coinbase.payoutScript.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        )
     }
 
     fun serveGetData(peer: BitcoinP2pPeer, payload: ByteArray, blockBytes: ByteArray): Boolean {
@@ -99,7 +167,10 @@ object BitcoinP2pBlockRelay {
      *
      * Returns the txid in Bitcoin internal/wire byte order.
      */
-    internal fun validateCoinbaseOnlyTransaction(transaction: ByteArray): ByteArray {
+    internal fun validateCoinbaseOnlyTransaction(transaction: ByteArray): ByteArray =
+        inspectCoinbaseOnlyTransaction(transaction).txidInternal
+
+    internal fun inspectCoinbaseOnlyTransaction(transaction: ByteArray): CoinbaseDetails {
         require(transaction.size in 10..100_000) { "coinbase transaction size is outside safe bounds" }
         var offset = 0
         require(transaction.size - offset >= 4) { "coinbase transaction version is truncated" }
@@ -160,7 +231,12 @@ object BitcoinP2pBlockRelay {
         require(readUint32LE(transaction, offset) == 0L) { "coinbase-only candidate locktime must be zero" }
         offset += 4
         require(offset == transaction.size)
-        return sha256d(transaction)
+        return CoinbaseDetails(
+            height = candidateHeight,
+            amountSats = valueSats,
+            payoutScript = payoutScript,
+            txidInternal = sha256d(transaction)
+        )
     }
 
     private fun validateBip34HeightPrefix(scriptSig: ByteArray): Long {
