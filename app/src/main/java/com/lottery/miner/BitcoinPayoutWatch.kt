@@ -27,6 +27,7 @@ internal data class MinedPayoutRecord(
     companion object {
         const val STATUS_LOCAL_CANDIDATE = "LOCAL_CANDIDATE"
         const val STATUS_NOT_INDEXED = "NOT_INDEXED"
+        const val STATUS_UNCONFIRMED = "UNCONFIRMED"
         const val STATUS_ONE_SOURCE = "ONE_SOURCE"
         const val STATUS_DISAGREEMENT = "SOURCE_DISAGREEMENT"
         const val STATUS_PAYOUT_MISMATCH = "PAYOUT_MISMATCH"
