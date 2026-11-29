@@ -349,8 +349,10 @@ class MainActivity : AppCompatActivity() {
         val headerJournalReport = try {
             val journal = java.io.File(filesDir, "bitcoin-mainnet-headers.dat")
             if (journal.exists()) {
-                val recordCount = BitcoinHeaderStore(journal).storedHeight()
-                "$recordCount stored 80-byte header records · ${journal.length()} bytes"
+                val bytes = journal.length()
+                val completeRecords = bytes / BitcoinHeaderStore.HEADER_BYTES
+                val trailingBytes = bytes % BitcoinHeaderStore.HEADER_BYTES
+                "$completeRecords complete 80-byte records · $trailingBytes trailing/in-progress bytes · $bytes bytes"
             } else {
                 "not created yet; no durable header batch has been saved"
             }
