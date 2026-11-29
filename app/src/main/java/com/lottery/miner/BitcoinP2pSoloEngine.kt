@@ -553,7 +553,13 @@ class BitcoinP2pSoloEngine(
                 pm.getThermalHeadroom(10)
             }
         } else Float.NaN
-        val decision = ThermalWorkerPolicy.evaluate(configuredWorkers, requested, thermal, headroom)
+        // API 35 exposes OEM-calibrated forecast thresholds for each thermal status.
+        val thermalThresholds = if (Build.VERSION.SDK_INT >= 35) {
+            try { pm.getThermalHeadroomThresholds() } catch (_: Exception) { emptyMap() }
+        } else emptyMap()
+        val decision = ThermalWorkerPolicy.evaluate(
+            configuredWorkers, requested, thermal, headroom, thermalThresholds
+        )
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
             onlyCharging && !plugged -> "Waiting for charger"
