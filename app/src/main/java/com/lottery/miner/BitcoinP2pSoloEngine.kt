@@ -225,7 +225,11 @@ class BitcoinP2pSoloEngine(
             MinerState.connected = false
             MinerState.activeThreads = 0
             MinerState.hashrate = 0.0
-            val finalStatus = if (P2pSoloState.status.startsWith("P2P miner stopped")) P2pSoloState.status else "Stopped"
+            val finalStatus = if (
+                P2pSoloState.status.startsWith("P2P miner stopped") ||
+                P2pSoloState.status.contains("reorganization", ignoreCase = true) ||
+                P2pSoloState.status.contains("reorg", ignoreCase = true)
+            ) P2pSoloState.status else "Stopped"
             P2pSoloState.stop(finalStatus)
         }
     }
@@ -426,6 +430,16 @@ class BitcoinP2pSoloEngine(
         return bestChain
     }
 
+    /** Keep peer-agreement telemetry aligned with the peers still connected. */
+    private fun refreshPeerAgreementAfterDisconnect() {
+        val count = peers.size
+        P2pSoloState.peerAgreement = if (count >= MIN_INDEPENDENT_PEERS) {
+            "$count network-prefix-diverse peer(s) remain from the verified startup ancestry check"
+        } else {
+            "only $count verified network-prefix-diverse peer(s) remain; quorum unavailable"
+        }
+    }
+
     private fun startPeerReaders() {
         peers.forEachIndexed { index, peer ->
             val thread = Thread({ peerReadLoop(index, peer) }, "bitcoin-p2p-peer-" + index)
@@ -475,8 +489,16 @@ class BitcoinP2pSoloEngine(
                 peer.close()
                 peers.remove(peer)
                 P2pSoloState.peerCount = peers.size
-                if (peers.size < MIN_INDEPENDENT_PEERS && running.get()) {
+                refreshPeerAgreementAfterDisconnect()
+                if (e.message?.contains("competing or stale header branch", ignoreCase = true) == true) {
+                    P2pSoloState.peerAgreement = "possible competing Mainnet branch detected; selected-chain quorum invalidated"
+                    P2pSoloState.status = "Stopped: possible Mainnet reorganization; resync required"
+                    P2pSoloState.log("Competing header branch observed; stale-tip mining stopped fail-closed")
+                    scannerRef.get()?.cancel()
+                    running.set(false)
+                } else if (peers.size < MIN_INDEPENDENT_PEERS && running.get()) {
                     P2pSoloState.status = "Peer quorum lost; mining stopped"
+                    P2pSoloState.peerAgreement = "only " + peers.size + " verified network-prefix-diverse peer(s) remain"
                     scannerRef.get()?.cancel()
                     running.set(false)
                 }
