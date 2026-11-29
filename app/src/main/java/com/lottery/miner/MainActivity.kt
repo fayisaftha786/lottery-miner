@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -55,6 +56,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStats: TextView
     private lateinit var tvExternalStats: TextView
     private lateinit var tvLog: TextView
+    private lateinit var pbSyncProgress: ProgressBar
+    private lateinit var tvSyncProgress: TextView
+    private var lastP2pLogVersion = Long.MIN_VALUE
     @Volatile private var externalPollInFlight = false
     private var lastExternalPollAt = 0L
     private var externalSnapshot: ExternalMiningSnapshot? = null
@@ -63,8 +67,16 @@ class MainActivity : AppCompatActivity() {
 
     private val refresher = object : Runnable {
         override fun run() {
-            refresh()
-            handler.postDelayed(this, 1000)
+            try {
+                refresh()
+            } catch (failure: Exception) {
+                updateTextIfChanged(
+                    tvStats,
+                    "Dashboard refresh error: ${failure.message ?: failure.javaClass.simpleName}"
+                )
+            } finally {
+                handler.postDelayed(this, 1_000L)
+            }
         }
     }
 
@@ -92,6 +104,8 @@ class MainActivity : AppCompatActivity() {
         tvStats = findViewById(R.id.tvStats)
         tvExternalStats = findViewById(R.id.tvExternalStats)
         tvLog = findViewById(R.id.tvLog)
+        pbSyncProgress = findViewById(R.id.pbSyncProgress)
+        tvSyncProgress = findViewById(R.id.tvSyncProgress)
 
         val cores = Runtime.getRuntime().availableProcessors()
         val p = getSharedPreferences("cfg", Context.MODE_PRIVATE)
@@ -592,10 +606,30 @@ class MainActivity : AppCompatActivity() {
         startService(Intent(this, MinerService::class.java).setAction(MinerService.ACTION_STOP))
     }
 
+    private fun updateTextIfChanged(view: TextView, value: String) {
+        if (view.text.toString() != value) view.text = value
+    }
+
+    private fun renderP2pLoading(running: Boolean, status: String, hashrate: Double, pauseReason: String) {
+        val normalized = status.lowercase(Locale.US)
+        val syncing = running && hashrate <= 0.0 && listOf(
+            "discover", "connect", "sync", "revalidat", "validat", "verif", "start"
+        ).any(normalized::contains)
+        val paused = running && pauseReason.isNotBlank()
+        pbSyncProgress.visibility = if (syncing) View.VISIBLE else View.GONE
+        tvSyncProgress.visibility = if (syncing || paused) View.VISIBLE else View.GONE
+        val message = if (paused) "Safety pause: $pauseReason" else status
+        updateTextIfChanged(tvSyncProgress, message)
+    }
+
     private fun refresh() {
         val s = MinerState
         if (P2pSoloState.modeSelected) {
-            btn.text = if (s.running) "Stop direct P2P mining" else "Start direct P2P mining"
+            updateTextIfChanged(
+                btn,
+                if (s.running) "Stop direct P2P mining" else "Start direct P2P mining"
+            )
+            renderP2pLoading(s.running, P2pSoloState.status, P2pSoloState.hashrate, P2pSoloState.pauseReason)
             val p = P2pSoloState
             val sb = StringBuilder()
             sb.append("MODE: DIRECT BITCOIN MAINNET P2P ONLY\n")
@@ -641,12 +675,16 @@ class MainActivity : AppCompatActivity() {
             sb.append("Requested block payloads served: ").append(p.blockRequestsServed).append('\n')
             sb.append("Peer header observed: ").append(if (p.peerHeaderObserved) "yes (zero confirmations)" else "no").append('\n')
             sb.append("IMPORTANT: header-only verification, not a full validating node. A socket write or getdata is not acceptance or payout.")
-            tvStats.text = sb.toString()
-            tvLog.text = p.logText()
+            updateTextIfChanged(tvStats, sb.toString())
+            if (p.logVersion != lastP2pLogVersion) {
+                updateTextIfChanged(tvLog, p.logText(16))
+                lastP2pLogVersion = p.logVersion
+            }
             return
         }
         pollExternalStatsIfNeeded()
-        btn.text = if (s.running) "സ്റ്റോപ്പ്" else "സ്റ്റാർട്ട്"
+        renderP2pLoading(false, "", 0.0, "")
+        updateTextIfChanged(btn, if (s.running) "സ്റ്റോപ്പ്" else "സ്റ്റാർട്ട്")
         val sb = StringBuilder()
         if (s.blockCandidateDetected) sb.append("പ്രാദേശിക block candidate കണ്ടെത്തി — pool സ്ഥിരീകരിച്ചിട്ടില്ല\n")
         sb.append("PHONE MINING: ").append(Util.fmtRate(s.hashrate))
@@ -673,8 +711,8 @@ class MainActivity : AppCompatActivity() {
         sb.append("Android thermal: ").append(s.androidThermalStatus).append('\n')
         if (s.pauseReason.isNotEmpty()) sb.append("താൽക്കാലികം: ").append(s.pauseReason).append('\n')
         sb.append("കുറിപ്പ്: accepted share എന്നത് block കണ്ടെത്തലോ payout-ഓ അല്ല.\n")
-        tvStats.text = sb.toString()
+        updateTextIfChanged(tvStats, sb.toString())
         renderExternalStats()
-        tvLog.text = s.logText()
+        updateTextIfChanged(tvLog, s.logText())
     }
 }
