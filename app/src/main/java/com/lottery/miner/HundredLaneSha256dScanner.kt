@@ -117,23 +117,19 @@ class HundredLaneSha256dScanner(
                         val batch = batchPlan.batchForTicket(ticket) ?: continue
                         var countFound = 0
                         var foundNonce: Long? = null
-                        try {
-                            val foundNonces = IntArray(8)
-                            val best = DoubleArray(3)
-                            countFound = Native.scanStrided(
-                                header, batch.startNonce, batch.stride, batch.count,
-                                target, foundNonces, best
-                            )
-                            check(countFound in 0..foundNonces.size) {
-                                "native strided scan failed: $countFound"
-                            }
-                            total.addAndGet(batch.count.toLong())
-                            laneHashes.addAndGet(batch.laneId, batch.count.toLong())
-                            if (countFound > 0) {
-                                foundNonce = foundNonces[0].toLong() and 0xffffffffL
-                            }
-                        } finally {
-                            // Batch tickets are unique; no shared lane reservation lock is needed.
+                        val foundNonces = IntArray(8)
+                        val best = DoubleArray(3)
+                        countFound = Native.scanStrided(
+                            header, batch.startNonce, batch.stride, batch.count,
+                            target, foundNonces, best
+                        )
+                        check(countFound in 0..foundNonces.size) {
+                            "native strided scan failed: $countFound"
+                        }
+                        total.addAndGet(batch.count.toLong())
+                        laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                        if (countFound > 0) {
+                            foundNonce = foundNonces[0].toLong() and 0xffffffffL
                         }
 
                         if (countFound > 0) {
