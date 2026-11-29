@@ -254,6 +254,7 @@ class BitcoinP2pSoloEngine(
                         blockBytes = foundBlock.blockBytes,
                         expectedHeight = candidate.height,
                         expectedHeaderPrefix = candidate.headerWithoutNonce.copyOfRange(0, 76),
+                        expectedCoinbaseTransaction = candidate.coinbaseTransaction,
                         payoutAddress = payoutAddress
                     )
                     val payoutRecord = MinedPayoutRecord(
