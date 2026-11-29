@@ -68,6 +68,41 @@ internal class BitcoinHeaderStore(private val file: File) {
         return chain
     }
 
+    /** True only when every exact 80-byte header in this journal is a prefix of other. */
+    @Synchronized
+    fun isPrefixOf(other: BitcoinHeaderStore): Boolean {
+        if (!file.exists()) return true
+        if (!other.file.exists() || file.length() > other.file.length()) return false
+        val length = file.length()
+        if (length % HEADER_BYTES != 0L || other.file.length() % HEADER_BYTES != 0L) return false
+        FileInputStream(file).use { left ->
+            FileInputStream(other.file).use { right ->
+                val leftBuffer = ByteArray(64 * 1024)
+                val rightBuffer = ByteArray(64 * 1024)
+                var remaining = length
+                while (remaining > 0L) {
+                    val wanted = minOf(leftBuffer.size.toLong(), remaining).toInt()
+                    readFully(left, leftBuffer, wanted)
+                    readFully(right, rightBuffer, wanted)
+                    for (index in 0 until wanted) {
+                        if (leftBuffer[index] != rightBuffer[index]) return false
+                    }
+                    remaining -= wanted
+                }
+            }
+        }
+        return true
+    }
+
+    private fun readFully(input: FileInputStream, buffer: ByteArray, length: Int) {
+        var offset = 0
+        while (offset < length) {
+            val count = input.read(buffer, offset, length - offset)
+            if (count < 0) throw java.io.EOFException("header journal ended during prefix comparison")
+            if (count > 0) offset += count
+        }
+    }
+
     /**
      * Atomically replace this journal with a separately validated higher-work chain.
      * Both files must be in the same app-private directory so AtomicFile can preserve
