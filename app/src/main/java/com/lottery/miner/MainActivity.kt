@@ -409,7 +409,8 @@ class MainActivity : AppCompatActivity() {
             appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
             if (P2pSoloState.payoutTxid.isNotBlank()) {
                 appendLine("Coinbase txid: ${P2pSoloState.payoutTxid}")
-                appendLine("Payout block/height: ${P2pSoloState.payoutBlockHash}/${P2pSoloState.payoutBlockHeight}")
+                appendLine("Local candidate block/height: ${P2pSoloState.payoutBlockHash}/${P2pSoloState.payoutBlockHeight}")
+                appendLine("Explorer-confirmed block: ${P2pSoloState.payoutExplorerBlockHash.ifBlank { "not yet verified" }}")
                 appendLine("Payout destination (masked): ${P2pSoloState.payoutAddressMasked}")
                 appendLine("Coinbase amount: ${String.format(Locale.US, "%.8f BTC", P2pSoloState.payoutAmountSats / 100_000_000.0)}")
                 appendLine("Explorer confirmations: ${P2pSoloState.payoutConfirmations}")
@@ -737,7 +738,10 @@ class MainActivity : AppCompatActivity() {
             sb.append("PAYOUT STATUS: ").append(p.payoutStatus).append('\n')
             if (p.payoutTxid.isNotBlank()) {
                 sb.append("Coinbase txid: ").append(p.payoutTxid).append('\n')
-                sb.append("Payout block: ").append(p.payoutBlockHash).append(" · height ").append(p.payoutBlockHeight).append('\n')
+                sb.append("Local candidate block: ").append(p.payoutBlockHash).append(" · height ").append(p.payoutBlockHeight).append('\n')
+                if (p.payoutExplorerBlockHash.isNotBlank()) {
+                    sb.append("Explorer-confirmed block: ").append(p.payoutExplorerBlockHash).append('\n')
+                }
                 sb.append("Payout destination: ").append(p.payoutAddressMasked).append('\n')
                 sb.append("Coinbase amount: ").append(String.format(Locale.US, "%.8f BTC", p.payoutAmountSats / 100_000_000.0)).append('\n')
                 sb.append("Explorer confirmations: ").append(p.payoutConfirmations).append('\n')
