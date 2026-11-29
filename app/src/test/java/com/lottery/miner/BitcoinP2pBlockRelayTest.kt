@@ -82,6 +82,24 @@ class BitcoinCoinbaseRelayValidationTest {
         }
     }
 
+    @Test fun rejectsCoinbasePayoutAboveTheBip34HeightSubsidy() {
+        val transaction = validCoinbase()
+        val scriptLength = transaction[41].toInt() and 0xff
+        val outputValueOffset = 42 + scriptLength + 4 + 1
+        transaction[outputValueOffset + 3] = 0x7f
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
+    @Test fun rejectsNonzeroCandidateLocktime() {
+        val transaction = validCoinbase()
+        transaction[transaction.size - 1] = 1
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
     @Test fun rejectsCoinbaseWithoutBip34HeightPrefix() {
         val transaction = validCoinbase()
         // version(4), input count(1), prevout(36), script length at 41, script starts at 42
