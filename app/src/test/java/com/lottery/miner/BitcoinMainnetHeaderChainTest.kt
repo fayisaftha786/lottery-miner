@@ -68,7 +68,9 @@ class BitcoinMainnetHeaderAnnouncementMergeTest {
         val next = ByteArray(80)
         System.arraycopy(chain.tip().hashInternal, 0, next, 4, 32)
 
-        assertArrayEquals(listOf(next), chain.trimHeadersThroughCurrentTip(listOf(next)))
+        val extension = chain.trimHeadersThroughCurrentTip(listOf(next))
+        assertEquals(1, extension.size)
+        assertArrayEquals(next, extension.single())
     }
 
     @Test fun competingBranchIsNotSilentlyAccepted() {
