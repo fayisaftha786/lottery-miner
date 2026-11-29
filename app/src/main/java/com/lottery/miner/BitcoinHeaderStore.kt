@@ -1,0 +1,111 @@
+package com.lottery.miner
+
+import java.io.File
+import java.io.RandomAccessFile
+
+/**
+ * Append-only store of consensus-validated Mainnet block headers.
+ *
+ * Each record is the exact 80-byte wire header. Data is written only after a complete
+ * batch passes BitcoinMainnetHeaderChain validation. The file is replayed from genesis
+ * on process start; a partial final record is safely discarded, but a complete invalid
+ * record is never silently trusted or erased.
+ */
+internal class BitcoinHeaderStore(private val file: File) {
+    companion object {
+        const val HEADER_BYTES = 80
+        const val MAX_STORED_HEADERS = 1_500_000L
+    }
+
+    @Synchronized
+    fun storedHeight(): Long {
+        if (!file.exists()) return 0L
+        val length = file.length()
+        require(length % HEADER_BYTES == 0L) { "header store contains an incomplete record" }
+        return length / HEADER_BYTES
+    }
+
+    /** Rebuild consensus state by replaying every stored header from the compiled genesis. */
+    @Synchronized
+    fun loadChain(
+        nowSeconds: Long,
+        onProgress: (Long) -> Unit = {}
+    ): BitcoinMainnetHeaderChain {
+        require(nowSeconds >= 0L)
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        if (!file.exists()) return chain
+
+        RandomAccessFile(file, "rw").use { input ->
+            val originalLength = input.length()
+            val completeLength = originalLength - (originalLength % HEADER_BYTES)
+            if (completeLength != originalLength) {
+                input.setLength(completeLength)
+                input.fd.sync()
+            }
+            val recordCount = completeLength / HEADER_BYTES
+            require(recordCount <= MAX_STORED_HEADERS) { "header store exceeds the configured safety limit" }
+            input.seek(0L)
+
+            var loaded = 0L
+            while (loaded < recordCount) {
+                val batchSize = minOf(
+                    BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE.toLong(),
+                    recordCount - loaded
+                ).toInt()
+                val batch = ArrayList<ByteArray>(batchSize)
+                repeat(batchSize) {
+                    val header = ByteArray(HEADER_BYTES)
+                    input.readFully(header)
+                    batch.add(header)
+                }
+                chain.appendHeaders(batch, nowSeconds)
+                loaded += batchSize
+                onProgress(chain.tip().height)
+            }
+        }
+        return chain
+    }
+
+    /**
+     * Persist one batch after its full contextual validation. fsync makes an acknowledged
+     * progress update durable before the synchronizer requests the next batch.
+     */
+    @Synchronized
+    fun appendValidatedBatch(headers: List<ByteArray>) {
+        if (headers.isEmpty()) return
+        require(headers.size <= BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE) {
+            "cannot persist more than 2,000 headers in one batch"
+        }
+        require(headers.all { it.size == HEADER_BYTES }) {
+            "every persisted block header must be exactly 80 bytes"
+        }
+        file.parentFile?.let { parent ->
+            if (!parent.exists() && !parent.mkdirs()) {
+                throw IllegalStateException("cannot create private header-store directory")
+            }
+        }
+
+        RandomAccessFile(file, "rw").use { output ->
+            val originalLength = output.length()
+            require(originalLength % HEADER_BYTES == 0L) {
+                "header store has a partial record; reload and repair it before appending"
+            }
+            require(originalLength / HEADER_BYTES + headers.size <= MAX_STORED_HEADERS) {
+                "header store exceeds the configured safety limit"
+            }
+            try {
+                output.seek(originalLength)
+                headers.forEach { output.write(it) }
+                output.fd.sync()
+            } catch (failure: Throwable) {
+                try {
+                    output.setLength(originalLength)
+                    output.fd.sync()
+                } catch (_: Exception) {
+                    // Preserve the original write failure; loadChain will detect any damage.
+                }
+                throw failure
+            }
+        }
+    }
+}
