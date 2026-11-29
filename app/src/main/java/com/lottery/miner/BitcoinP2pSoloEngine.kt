@@ -227,6 +227,39 @@ class BitcoinP2pSoloEngine(
         }
     }
 
+    /**
+     * Keep the phone's battery and thermal safeguards active during potentially
+     * long header download/revalidation. No mining workers are reported as active
+     * here; a pause preserves every already-fsynced 2,000-header batch.
+     */
+    private fun waitForSyncSafety(stage: String) {
+        var pauseLogged = false
+        while (running.get()) {
+            val safety = readSafety()
+            P2pSoloState.batteryPercent = safety.battery
+            P2pSoloState.batteryTemperatureC = safety.temperatureC
+            P2pSoloState.thermalStatus = safety.thermalLabel
+
+            if (safety.workers > 0) {
+                if (pauseLogged) {
+                    P2pSoloState.log("Safety pause cleared; resuming $stage from the validated checkpoint")
+                }
+                P2pSoloState.pauseReason = ""
+                return
+            }
+
+            val reason = safety.reason.ifBlank { "Device safety policy requested a pause" }
+            P2pSoloState.pauseReason = reason
+            P2pSoloState.status = "$stage paused: $reason"
+            if (!pauseLogged) {
+                P2pSoloState.log("$stage paused without discarding saved validated headers: $reason")
+                pauseLogged = true
+            }
+            Thread.sleep(5_000L)
+        }
+        error("Stopped during $stage")
+    }
+
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
         P2pSoloState.log("Resolving Bitcoin Mainnet DNS seeds directly from the phone")
@@ -279,10 +312,12 @@ class BitcoinP2pSoloEngine(
         // next peer from genesis discards hours of verified work and can loop forever.
         // Each batch is transactionally validated before append, so a failed peer
         // cannot leave a partially-applied batch in this resume chain.
+        waitForSyncSafety("Saved header revalidation")
         P2pSoloState.status = "Revalidating saved Mainnet headers from private storage"
         val resumeChain = headerStore.loadChain(
             nowSeconds = System.currentTimeMillis() / 1000L
         ) { loadedHeight ->
+            waitForSyncSafety("Saved header revalidation")
             P2pSoloState.headerHeight = loadedHeight
             P2pSoloState.status = "Revalidating saved Mainnet headers: height " + loadedHeight
         }
@@ -301,6 +336,7 @@ class BitcoinP2pSoloEngine(
                     peer = peer,
                     chain = resumeChain,
                     onProgress = { tip, count ->
+                        waitForSyncSafety("Bitcoin Mainnet header sync")
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
                         P2pSoloState.status = "Validated and saved Mainnet headers: height " +
@@ -342,6 +378,7 @@ class BitcoinP2pSoloEngine(
                     peer = peer,
                     chain = bestChain.forkCopy(),
                     onProgress = { tip, count ->
+                        waitForSyncSafety("Independent peer verification")
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
                     },
