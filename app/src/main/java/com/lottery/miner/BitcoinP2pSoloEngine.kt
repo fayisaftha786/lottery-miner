@@ -685,9 +685,9 @@ class BitcoinP2pSoloEngine(
         if (payoutMonitorThread?.isAlive == true) return
         payoutMonitorThread = Thread({
             while (running.get()) {
-                val records = PayoutWatchStore.all(context)
-                    .filter { it.status != MinedPayoutRecord.STATUS_MATURE }
-                    .take(3)
+                // Keep checking mature outputs too: deep confirmations reduce reorg
+                // risk but never make the record immune to a later chain reorganization.
+                val records = PayoutWatchStore.all(context).take(3)
                 for (record in records) {
                     if (!running.get()) break
                     try {
