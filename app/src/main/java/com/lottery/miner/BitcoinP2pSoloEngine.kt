@@ -672,7 +672,6 @@ class BitcoinP2pSoloEngine(
             } catch (e: Exception) {
                 if (running.get()) P2pSoloState.log("Peer " + index + " disconnected/invalid: " + e.message)
                 removePeer(peer)
-                refreshPeerAgreementAfterDisconnect()
                 if (e.message?.contains("competing or stale header branch", ignoreCase = true) == true) {
                     P2pSoloState.peerAgreement = "possible competing Mainnet branch detected; selected-chain quorum invalidated"
                     P2pSoloState.status = "Stopped: possible Mainnet reorganization; resync required"
