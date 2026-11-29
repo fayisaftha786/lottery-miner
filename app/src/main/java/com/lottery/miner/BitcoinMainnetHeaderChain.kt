@@ -83,6 +83,30 @@ class BitcoinMainnetHeaderChain private constructor(
         }
     }
 
+    /**
+     * Removes headers already applied to this exact linear tip before validating a
+     * peer's announcement. This handles the normal race where two peers announce
+     * the same new block, or a peer repeats an overlapping announcement batch.
+     *
+     * It does not accept a fork: if the current tip is neither present in the batch
+     * nor the parent of its first header, the caller must treat it as a reorg candidate.
+     */
+    @Synchronized
+    fun trimHeadersThroughCurrentTip(headers: List<ByteArray>): List<ByteArray> {
+        require(headers.all { it.size == 80 }) { "announced headers must be exactly 80 bytes" }
+        if (headers.isEmpty()) return emptyList()
+
+        val currentTip = tip
+        val lastKnownIndex = headers.indexOfLast { it.contentEquals(currentTip.raw) }
+        if (lastKnownIndex >= 0) return headers.drop(lastKnownIndex + 1)
+
+        val firstPreviousHash = headers.first().copyOfRange(4, 36)
+        require(firstPreviousHash.contentEquals(currentTip.hashInternal)) {
+            "peer announced a competing or stale header branch; current tip is not in its ancestry batch"
+        }
+        return headers
+    }
+
     @Synchronized
     fun tip(): Tip {
         val mtp = BitcoinMainnetHeaderRules.medianTimePast(recentTimestamps)
