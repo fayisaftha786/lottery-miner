@@ -130,6 +130,9 @@ class BitcoinP2pSoloEngine(
                     extraNonce = encodeExtraNonce(extraNonce),
                     nowSeconds = System.currentTimeMillis() / 1000L
                 )
+                P2pSoloState.currentBlockTarget = candidate.target
+                P2pSoloState.currentNetworkDifficulty =
+                    Util.DIFF1.toDouble() / candidate.target.toDouble()
                 tipChanged.set(false)
                 P2pSoloState.status = "Mining candidate at Mainnet height " + candidate.height
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
@@ -142,9 +145,11 @@ class BitcoinP2pSoloEngine(
                 scannerRef.set(scanner)
                 val lastProgressHashes = AtomicLong(0L)
                 val lastPolicyCheck = AtomicLong(0L)
+                val nonceSpaceCompleted = AtomicBoolean(false)
                 val found = try {
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
+                        nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
                         if (tipChanged.get() || !running.get()) {
                             scanner.cancel()
                         } else {
@@ -155,7 +160,7 @@ class BitcoinP2pSoloEngine(
                             ) {
                                 val nextSafety = readSafety()
                                 applySafety(nextSafety)
-                                if (nextSafety.workers == 0 || nextSafety.workers < safety.workers) scanner.cancel()
+                                if (nextSafety.workers != safety.workers) scanner.cancel()
                             }
                             MinerState.hashrate = progress.hashesPerSecond
                             MinerState.activeThreads = safety.workers
@@ -194,11 +199,23 @@ class BitcoinP2pSoloEngine(
                     P2pSoloState.log("New Mainnet tip received; stale candidate discarded")
                     continue
                 }
-                if (P2pSoloState.pauseReason.isNotEmpty()) {
-                    P2pSoloState.status = P2pSoloState.pauseReason
+                if (found == null) {
+                    val scanReason = P2pSoloState.pauseReason.ifBlank { "worker-policy change" }
+                    if (nonceSpaceCompleted.get()) {
+                        P2pSoloState.log("Full uint32 nonce space exhausted without a block; rotating ExtraNonce")
+                    } else {
+                        P2pSoloState.log("Candidate scan interrupted before full uint32 nonce-space exhaustion ($scanReason); rotating ExtraNonce")
+                    }
+                    if (extraNonce == Long.MAX_VALUE) error("coinbase ExtraNonce counter exhausted")
+                    extraNonce++
+                    if (P2pSoloState.pauseReason.isNotEmpty()) {
+                        P2pSoloState.status = P2pSoloState.pauseReason
+                    }
                     continue
                 }
 
+                // A valid block hit must still be relayed when thermal/battery policy
+                // pauses further hashing. Relay is not another mining scan.
                 if (found != null) {
                     // A new peer tip may arrive in the narrow interval after the
                     // scanner's last progress callback. Never announce a candidate
@@ -227,8 +244,6 @@ class BitcoinP2pSoloEngine(
                     P2pSoloState.log("Network-target block candidate " + relay.blockHash +
                         "; full block will be sent only after peer getdata")
                     MinerState.status = P2pSoloState.status
-                } else {
-                    P2pSoloState.log("Full uint32 nonce space exhausted without a block; rotating ExtraNonce")
                 }
 
                 if (extraNonce == Long.MAX_VALUE) error("coinbase ExtraNonce counter exhausted")
