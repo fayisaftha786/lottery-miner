@@ -124,7 +124,7 @@ object BitcoinP2pBlockRelay {
             "coinbase scriptSig must be 2..100 bytes and fully present"
         }
         val scriptSig = transaction.copyOfRange(offset, offset + scriptLength.toInt())
-        validateBip34HeightPrefix(scriptSig)
+        val candidateHeight = validateBip34HeightPrefix(scriptSig)
         offset += scriptLength.toInt()
 
         require(transaction.size - offset >= 4) { "coinbase sequence is truncated" }
@@ -138,8 +138,9 @@ object BitcoinP2pBlockRelay {
         require(outputCount == 1L) { "coinbase-only candidate must contain exactly one payout output" }
         require(transaction.size - offset >= 8) { "coinbase output value is truncated" }
         val valueSats = readUint64LE(transaction, offset)
-        require(valueSats in 0L..5_000_000_000L) {
-            "coinbase-only output exceeds the maximum possible Bitcoin subsidy"
+        val allowedSubsidy = BitcoinCoinbaseTemplate.subsidyForHeight(candidateHeight)
+        require(valueSats in 0L..allowedSubsidy) {
+            "coinbase-only output exceeds the subsidy for its BIP34 height"
         }
         offset += 8
 
@@ -156,12 +157,13 @@ object BitcoinP2pBlockRelay {
         offset += scriptPubKeyLength.toInt()
 
         require(transaction.size - offset == 4) { "coinbase locktime is missing or transaction has trailing data" }
+        require(readUint32LE(transaction, offset) == 0L) { "coinbase-only candidate locktime must be zero" }
         offset += 4
         require(offset == transaction.size)
         return sha256d(transaction)
     }
 
-    private fun validateBip34HeightPrefix(scriptSig: ByteArray) {
+    private fun validateBip34HeightPrefix(scriptSig: ByteArray): Long {
         val pushLength = scriptSig[0].toInt() and 0xff
         require(pushLength in 1..5 && pushLength + 1 <= scriptSig.size) {
             "coinbase scriptSig does not start with a BIP34 height push"
@@ -176,6 +178,7 @@ object BitcoinP2pBlockRelay {
             (acc shl 8) or (byte.toLong() and 0xffL)
         }
         require(height > 0L && height <= 0xffffffffL) { "BIP34 block height is invalid" }
+        return height
     }
 
     private fun isSupportedMainnetPayoutScript(script: ByteArray): Boolean {
