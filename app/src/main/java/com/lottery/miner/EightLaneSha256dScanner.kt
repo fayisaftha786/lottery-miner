@@ -5,6 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -47,7 +48,7 @@ class EightLaneSha256dScanner(
         stopRequested.set(false)
         val lanes = NonceLanes(workerCount)
         val total = AtomicLong(0L)
-        val workerHashes = LongArray(workerCount)
+        val workerHashes = AtomicLongArray(workerCount)
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
         val done = CountDownLatch(workerCount)
@@ -67,8 +68,7 @@ class EightLaneSha256dScanner(
                     var ordinal = 0L
                     val foundNonces = IntArray(8)
                     val best = DoubleArray(3)
-                    var lastReportOrdinal = -16L
-                    while (!stopRequested.get() && found.get() == null) {
+                                        while (!stopRequested.get() && found.get() == null) {
                         val batch = lanes.nextBatch(workerId, ordinal, batchSize) ?: break
                         val countFound = Native.scanStrided(
                             header, batch.startNonce, batch.stride, batch.count,
@@ -76,7 +76,7 @@ class EightLaneSha256dScanner(
                         )
                         check(countFound in 0..foundNonces.size) { "native strided scan failed: " + countFound }
                         val doneHashes = total.addAndGet(batch.count.toLong())
-                        workerHashes[workerId] += batch.count.toLong()
+                        workerHashes.addAndGet(workerId, batch.count.toLong())
                         ordinal += batch.count.toLong()
 
                         if (countFound > 0) {
@@ -89,19 +89,19 @@ class EightLaneSha256dScanner(
                             break
                         }
 
-                        if (ordinal - lastReportOrdinal >= batchSize.toLong() * 16L) {
-                            lastReportOrdinal = ordinal
-                            val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
-                            try {
-                                onProgress(Progress(
-                                    doneHashes,
-                                    if (elapsed > 0.0) doneHashes / elapsed else 0.0,
-                                    elapsed,
-                                    workerHashes.toList(),
-                                    false
-                                ))
-                            } catch (_: Exception) { }
-                        }
+                        // Publish after every completed batch. The old 16-batch gate
+                        // hid live workers and left the UI at 0/8 for long periods.
+                        // Atomic per-lane counters keep concurrent snapshots coherent.
+                        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
+                        try {
+                            onProgress(Progress(
+                                total.get(),
+                                if (elapsed > 0.0) total.get() / elapsed else 0.0,
+                                elapsed,
+                                List(workerCount) { workerHashes.get(it) },
+                                false
+                            ))
+                        } catch (_: Exception) { }
                     }
                 } catch (t: Throwable) {
                     failed.compareAndSet(null, t)
@@ -133,7 +133,7 @@ class EightLaneSha256dScanner(
                 count,
                 if (elapsed > 0.0) count / elapsed else 0.0,
                 elapsed,
-                workerHashes.toList(),
+                List(workerCount) { workerHashes.get(it) },
                 !stopRequested.get()
             ))
         } catch (_: Exception) { }
