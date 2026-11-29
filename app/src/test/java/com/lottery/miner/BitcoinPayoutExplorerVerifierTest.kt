@@ -85,4 +85,23 @@ class BitcoinPayoutExplorerVerifierTest {
         )
         assertEquals(MinedPayoutRecord.STATUS_NOT_INDEXED, result.status)
     }
+
+    @Test fun twoIndexedButUnconfirmedExplorersUseDistinctUnconfirmedStatus() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", confirmed = false),
+            source("mempool.space", confirmed = false)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_UNCONFIRMED, result.status)
+        assertEquals(0, result.confirmations)
+    }
+
+    @Test fun confirmationAtWrongCoinbaseHeightIsRejected() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", height = 900_001L),
+            source("mempool.space", height = 900_001L),
+            expectedBlockHeight = 900_000L
+        )
+        assertEquals(MinedPayoutRecord.STATUS_DISAGREEMENT, result.status)
+        assertEquals(0, result.confirmations)
+    }
 }
