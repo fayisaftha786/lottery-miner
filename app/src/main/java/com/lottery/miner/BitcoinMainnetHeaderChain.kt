@@ -94,7 +94,11 @@ class BitcoinMainnetHeaderChain private constructor(
 
     /** Adds one peer headers batch after full contextual header validation. */
     @Synchronized
-    fun appendHeaders(headers: List<ByteArray>, nowSeconds: Long): Tip {
+    fun appendHeaders(
+        headers: List<ByteArray>,
+        nowSeconds: Long,
+        beforeCommit: (List<ByteArray>) -> Unit = {}
+    ): Tip {
         require(headers.size <= BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE) {
             "peer sent more than 2,000 headers in one batch"
         }
@@ -131,6 +135,10 @@ class BitcoinMainnetHeaderChain private constructor(
                 stagedPeriodStart = checked.timestamp
             }
         }
+
+        // Persist only after the entire batch has passed consensus checks, but before
+        // publishing the new in-memory tip. A failed disk write cannot advance the chain.
+        beforeCommit(headers.map { it.copyOf() })
 
         height = stagedHeight
         tip = stagedTip
