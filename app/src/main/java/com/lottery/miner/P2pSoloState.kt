@@ -31,6 +31,19 @@ object P2pSoloState {
     @Volatile var batteryTemperatureC: Double? = null
     @Volatile var thermalStatus = "N/A"
     @Volatile var pauseReason = ""
+
+    // Persisted payout watch: candidate metadata is public; no wallet keys are stored.
+    @Volatile var payoutStatus = "No locally found block candidate"
+    @Volatile var payoutTxid = ""
+    @Volatile var payoutBlockHash = ""
+    @Volatile var payoutBlockHeight = 0L
+    @Volatile var payoutAmountSats = 0L
+    @Volatile var payoutAddressMasked = ""
+    @Volatile var payoutConfirmations = 0
+    @Volatile var payoutSourceAgreement = "Not yet checked"
+    @Volatile var payoutLastCheckedAtMillis = 0L
+    @Volatile var payoutDetail = "A local candidate is not a confirmed or spendable payout."
+
     private val logs = ArrayDeque<String>()
 
     /** Monotonic revision lets the UI skip rebuilding an unchanged log view. */
@@ -79,8 +92,31 @@ object P2pSoloState {
         batteryTemperatureC = null
         thermalStatus = "N/A"
         pauseReason = ""
+        payoutStatus = "No locally found block candidate"
+        payoutTxid = ""
+        payoutBlockHash = ""
+        payoutBlockHeight = 0L
+        payoutAmountSats = 0L
+        payoutAddressMasked = ""
+        payoutConfirmations = 0
+        payoutSourceAgreement = "Not yet checked"
+        payoutLastCheckedAtMillis = 0L
+        payoutDetail = "A local candidate is not a confirmed or spendable payout."
         logs.clear()
         logVersion++
+    }
+
+    @Synchronized fun applyPayoutRecord(record: MinedPayoutRecord) {
+        payoutStatus = record.status
+        payoutTxid = record.transactionId
+        payoutBlockHash = record.blockHash
+        payoutBlockHeight = record.blockHeight
+        payoutAmountSats = record.amountSats
+        payoutAddressMasked = record.payoutAddressMasked
+        payoutConfirmations = record.confirmations
+        payoutSourceAgreement = record.sourceAgreement
+        payoutLastCheckedAtMillis = record.lastCheckedAtMillis
+        payoutDetail = record.detail
     }
 
     @Synchronized fun stop(message: String = "Stopped") {
