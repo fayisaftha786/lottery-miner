@@ -241,7 +241,8 @@ class BitcoinP2pSoloEngine(
             val finalStatus = if (
                 P2pSoloState.status.startsWith("P2P miner stopped") ||
                 P2pSoloState.status.contains("reorganization", ignoreCase = true) ||
-                P2pSoloState.status.contains("reorg", ignoreCase = true)
+                P2pSoloState.status.contains("reorg", ignoreCase = true) ||
+                P2pSoloState.status.contains("quorum lost", ignoreCase = true)
             ) P2pSoloState.status else "Stopped"
             P2pSoloState.stop(finalStatus)
         }
