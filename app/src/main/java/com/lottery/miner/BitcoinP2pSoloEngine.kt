@@ -56,6 +56,7 @@ class BitcoinP2pSoloEngine(
     private val thermalHeadroomSampler = ThermalHeadroomSampler()
     private val running = AtomicBoolean(false)
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
+    private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
     private val blockCache = ConcurrentHashMap<String, ByteArray>()
     private val totalHashes = AtomicLong(0L)
@@ -306,9 +307,10 @@ class BitcoinP2pSoloEngine(
             try {
                 val handshake = peer.connectAndHandshake(address)
                 peers.add(peer)
+                peerAddressByConnection[peer] = handshake.peerAddress
                 successfulAddresses.add(handshake.peerAddress)
                 P2pSoloState.peerCount = peers.size
-                P2pSoloState.peerAddresses = successfulAddresses.joinToString()
+                P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
                 P2pSoloState.status = "Connected to " + peers.size + " direct Mainnet peer(s)"
                 P2pSoloState.log("P2P handshake " + handshake.peerAddress +
                     ":" + BitcoinP2pPeer.MAINNET_PORT + " protocol " + handshake.peerVersion)
@@ -415,9 +417,7 @@ class BitcoinP2pSoloEngine(
                         break
                     }
                 }
-                peer.close()
-                peers.remove(peer)
-                P2pSoloState.peerCount = peers.size
+                removePeer(peer)
                 P2pSoloState.headerHeight = resumeChain.tip().height
                 P2pSoloState.headerHash = resumeChain.tip().hashDisplay
                 P2pSoloState.log("Peer sync interrupted; retained " + resumeChain.tip().height +
@@ -469,9 +469,7 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.log("Independent peer verified selected chain ancestry at height " +
                     checkedTip.height)
             } catch (e: Exception) {
-                peer.close()
-                peers.remove(peer)
-                P2pSoloState.peerCount = peers.size
+                removePeer(peer)
                 P2pSoloState.log("Independent peer verification failed; peer removed: " +
                     (e.message ?: e.javaClass.simpleName))
             }
@@ -565,9 +563,7 @@ class BitcoinP2pSoloEngine(
                     )
                     return ReorgRecoveryResult(chosenChain, verifier, 2)
                 } catch (verificationFailure: Exception) {
-                    verifier.close()
-                    peers.remove(verifier)
-                    P2pSoloState.peerCount = peers.size
+                    removePeer(verifier)
                     P2pSoloState.log(
                         "Reorg verifier did not confirm the same higher-work ancestry: " +
                             (verificationFailure.message ?: verificationFailure.javaClass.simpleName)
@@ -607,6 +603,16 @@ class BitcoinP2pSoloEngine(
             "Genesis sync finished but persisted candidate journal height differs from validated tip"
         }
         return synced
+    }
+
+    /** Remove one socket and refresh connection-derived diagnostics atomically enough for UI snapshots. */
+    private fun removePeer(peer: BitcoinP2pPeer) {
+        try { peer.close() } catch (_: Exception) { }
+        peers.remove(peer)
+        peerAddressByConnection.remove(peer)
+        P2pSoloState.peerCount = peers.size
+        P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
+        refreshPeerAgreementAfterDisconnect()
     }
 
     /** Keep peer-agreement telemetry aligned with the peers still connected. */
@@ -665,9 +671,7 @@ class BitcoinP2pSoloEngine(
                 // Quiet peers are not automatically disconnected.
             } catch (e: Exception) {
                 if (running.get()) P2pSoloState.log("Peer " + index + " disconnected/invalid: " + e.message)
-                peer.close()
-                peers.remove(peer)
-                P2pSoloState.peerCount = peers.size
+                removePeer(peer)
                 refreshPeerAgreementAfterDisconnect()
                 if (e.message?.contains("competing or stale header branch", ignoreCase = true) == true) {
                     P2pSoloState.peerAgreement = "possible competing Mainnet branch detected; selected-chain quorum invalidated"
