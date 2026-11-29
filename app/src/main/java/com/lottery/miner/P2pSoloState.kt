@@ -10,9 +10,13 @@ object P2pSoloState {
     @Volatile var headerHeight = 0L
     @Volatile var headerHash = ""
     @Volatile var peerAgreement = "not checked"
+    /** Physical CPU execution threads (normally limited to the phone's available cores). */
     @Volatile var activeWorkers = 0
     @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
+    /** Logical nonce partitions, independent of the physical CPU thread count. */
+    @Volatile var activeLanes = 0
+    @Volatile var configuredLanes = NonceLanes.DEFAULT_LANES
     @Volatile var hashrate = 0.0
     @Volatile var currentBlockTarget: java.math.BigInteger? = null
     @Volatile var currentNetworkDifficulty = 0.0
@@ -50,11 +54,13 @@ object P2pSoloState {
         activeWorkers = 0
         allowedWorkers = 0
         configuredWorkers = workers
+        activeLanes = 0
+        configuredLanes = NonceLanes.DEFAULT_LANES
         hashrate = 0.0
         currentBlockTarget = null
         currentNetworkDifficulty = 0.0
         totalHashes = 0L
-        workerHashes = List(workers) { 0L }
+        workerHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
         bestHashDiff = 0.0
         lastBlockHash = ""
         blocksAnnounced = 0
