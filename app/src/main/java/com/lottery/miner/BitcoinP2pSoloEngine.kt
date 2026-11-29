@@ -126,6 +126,9 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
                     " with " + safety.workers + " independent nonce lanes")
 
+                P2pSoloState.allowedWorkers = safety.workers
+                P2pSoloState.activeWorkers = 0
+                P2pSoloState.workerHashes = List(configuredWorkers) { 0L }
                 val scanner = EightLaneSha256dScanner(safety.workers, NONCE_BATCH)
                 scannerRef.set(scanner)
                 val lastProgressHashes = AtomicLong(0L)
@@ -585,8 +588,9 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.batteryTemperatureC = safety.temperatureC
         P2pSoloState.thermalStatus = safety.thermalLabel
         P2pSoloState.pauseReason = if (safety.workers == 0) safety.reason else ""
-        P2pSoloState.activeWorkers = safety.workers
+        P2pSoloState.allowedWorkers = safety.workers
         if (safety.workers == 0) {
+            P2pSoloState.activeWorkers = 0
             P2pSoloState.hashrate = 0.0
             MinerState.hashrate = 0.0
         }
