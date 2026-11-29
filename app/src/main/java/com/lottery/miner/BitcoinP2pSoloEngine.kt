@@ -216,12 +216,14 @@ class BitcoinP2pSoloEngine(
 
                 // A valid block hit must still be relayed when thermal/battery policy
                 // pauses further hashing. Relay is not another mining scan.
-                if (found != null) {
-                    // A new peer tip may arrive in the narrow interval after the
+                val foundBlock = requireNotNull(found) {
+                    "scanner returned neither a block nor an exhausted/interrupted scan"
+                }
+                // A new peer tip may arrive in the narrow interval after the
                     // scanner's last progress callback. Never announce a candidate
                     // whose previous-hash field no longer matches the active chain.
                     val currentTip = chain?.tip()
-                    val candidatePreviousHash = found.blockBytes.copyOfRange(4, 36)
+                    val candidatePreviousHash = foundBlock.blockBytes.copyOfRange(4, 36)
                     if (tipChanged.get() || currentTip == null ||
                         candidate.height != currentTip.height + 1L ||
                         !candidatePreviousHash.contentEquals(currentTip.hashInternal)
@@ -231,20 +233,19 @@ class BitcoinP2pSoloEngine(
                         continue
                     }
                     MinerState.blockCandidateDetected = true
-                    val parsed = BitcoinHeader.parseAndCheck(found.blockBytes.copyOfRange(0, 80))
+                    val parsed = BitcoinHeader.parseAndCheck(foundBlock.blockBytes.copyOfRange(0, 80))
                     P2pSoloState.lastBlockHash = parsed.hashDisplay
-                    blockCache[parsed.hashDisplay] = found.blockBytes
+                    blockCache[parsed.hashDisplay] = foundBlock.blockBytes
                     while (blockCache.size > MAX_CACHED_BLOCKS) {
                         blockCache.keys.firstOrNull()?.let { blockCache.remove(it) } ?: break
                     }
-                    val relay = BitcoinP2pBlockRelay.announce(found, peers)
+                    val relay = BitcoinP2pBlockRelay.announce(foundBlock, peers)
                     P2pSoloState.blocksAnnounced += relay.announcedPeers
                     P2pSoloState.status = "Local PoW found; inv announced to " +
                         relay.announcedPeers + "/" + relay.attemptedPeers + " peers; acceptance pending"
                     P2pSoloState.log("Network-target block candidate " + relay.blockHash +
                         "; full block will be sent only after peer getdata")
-                    MinerState.status = P2pSoloState.status
-                }
+                MinerState.status = P2pSoloState.status
 
                 if (extraNonce == Long.MAX_VALUE) error("coinbase ExtraNonce counter exhausted")
                 extraNonce++
