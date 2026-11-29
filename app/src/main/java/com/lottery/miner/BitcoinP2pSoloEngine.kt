@@ -336,13 +336,15 @@ class BitcoinP2pSoloEngine(
                     peer = peer,
                     chain = resumeChain,
                     onProgress = { tip, count ->
-                        waitForSyncSafety("Bitcoin Mainnet header sync")
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
                         P2pSoloState.status = "Validated and saved Mainnet headers: height " +
                             tip.height + " (" + count + " this connection)"
                     },
-                    onValidatedHeaders = { batch -> headerStore.appendValidatedBatch(batch) }
+                    onValidatedHeaders = { batch ->
+                        waitForSyncSafety("Bitcoin Mainnet header sync")
+                        headerStore.appendValidatedBatch(batch)
+                    }
                 )
                 sourcePeer = peer
                 selectedChain = synced
@@ -378,11 +380,13 @@ class BitcoinP2pSoloEngine(
                     peer = peer,
                     chain = bestChain.forkCopy(),
                     onProgress = { tip, count ->
-                        waitForSyncSafety("Independent peer verification")
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
                     },
-                    onValidatedHeaders = { batch -> headerStore.appendValidatedBatch(batch) }
+                    onValidatedHeaders = { batch ->
+                        waitForSyncSafety("Independent peer verification")
+                        headerStore.appendValidatedBatch(batch)
+                    }
                 )
                 val checkedTip = continued.tip()
                 val currentTip = bestChain.tip()
