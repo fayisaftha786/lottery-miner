@@ -189,6 +189,19 @@ class BitcoinP2pSoloEngine(
                 }
 
                 if (found != null) {
+                    // A new peer tip may arrive in the narrow interval after the
+                    // scanner's last progress callback. Never announce a candidate
+                    // whose previous-hash field no longer matches the active chain.
+                    val currentTip = chain?.tip()
+                    val candidatePreviousHash = found.blockBytes.copyOfRange(4, 36)
+                    if (tipChanged.get() || currentTip == null ||
+                        candidate.height != currentTip.height + 1L ||
+                        !candidatePreviousHash.contentEquals(currentTip.hashInternal)
+                    ) {
+                        extraNonce = 1L
+                        P2pSoloState.log("Stale candidate discarded before relay; active Mainnet tip changed")
+                        continue
+                    }
                     MinerState.blockCandidateDetected = true
                     val parsed = BitcoinHeader.parseAndCheck(found.blockBytes.copyOfRange(0, 80))
                     P2pSoloState.lastBlockHash = parsed.hashDisplay
