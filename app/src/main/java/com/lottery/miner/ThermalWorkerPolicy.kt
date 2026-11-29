@@ -50,28 +50,29 @@ internal object ThermalWorkerPolicy {
         }
         val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f && thermalHeadroom <= 1.5f
         val statusLabel = label(thermalStatus) +
-            if (thermalStatus == UNKNOWN && validHeadroom) " · headroom %.2f".format(java.util.Locale.US, thermalHeadroom) else ""
+            if (validHeadroom) " · headroom %.2f".format(java.util.Locale.US, thermalHeadroom) else ""
+        // Headroom must also override a stale NONE status: some device implementations
+        // do not advance the categorical status while the forecast is already high.
         val maximumAllowed = when {
             thermalStatus >= SEVERE && thermalStatus != UNKNOWN -> 0
+            validHeadroom && thermalHeadroom >= 0.80f -> 0
             thermalStatus == MODERATE -> maxOf(1, configuredWorkers / 2)
-            thermalStatus == UNKNOWN && validHeadroom && thermalHeadroom >= 0.80f -> 0
-            thermalStatus == UNKNOWN && validHeadroom && thermalHeadroom >= 0.65f -> maxOf(1, configuredWorkers / 2)
-            thermalStatus == UNKNOWN && validHeadroom -> configuredWorkers
-            thermalStatus == UNKNOWN -> 1
+            validHeadroom && thermalHeadroom >= 0.65f -> maxOf(1, configuredWorkers / 2)
+            thermalStatus == UNKNOWN && !validHeadroom -> 1
             else -> configuredWorkers
         }
         val effective = minOf(requestedWorkers, maximumAllowed)
         val reason = when {
             thermalStatus >= SEVERE && thermalStatus != UNKNOWN ->
                 "Android thermal $statusLabel; mining paused for device protection"
+            validHeadroom && thermalHeadroom >= 0.80f ->
+                "Thermal headroom high ($statusLabel); mining paused for device protection"
             thermalStatus == MODERATE ->
                 "Android thermal MODERATE; worker cap $maximumAllowed/$configuredWorkers"
             thermalStatus == UNKNOWN && !validHeadroom ->
                 "Thermal status/headroom unavailable; safe worker cap 1/$configuredWorkers"
-            thermalStatus == UNKNOWN && maximumAllowed == 0 ->
-                "Thermal headroom high; mining paused for device protection"
-            thermalStatus == UNKNOWN && maximumAllowed < configuredWorkers ->
-                "Thermal headroom elevated; worker cap $maximumAllowed/$configuredWorkers"
+            validHeadroom && thermalHeadroom >= 0.65f ->
+                "Thermal headroom elevated ($statusLabel); worker cap $maximumAllowed/$configuredWorkers"
             else -> ""
         }
         return ThermalWorkerDecision(effective, maximumAllowed, statusLabel, reason)
