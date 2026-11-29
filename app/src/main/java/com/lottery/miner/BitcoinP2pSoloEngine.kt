@@ -148,7 +148,9 @@ class BitcoinP2pSoloEngine(
                             MinerState.totalHashes = totalHashes.get() + progress.totalHashes
                             P2pSoloState.hashrate = progress.hashesPerSecond
                             P2pSoloState.totalHashes = totalHashes.get() + progress.totalHashes
-                            P2pSoloState.activeWorkers = safety.workers
+                            // Count lanes that have actually completed work, not merely
+                            // the configured pool size. This makes 0/8, 1/8 ... 8/8 truthful.
+                            P2pSoloState.activeWorkers = progress.workerHashes.count { it > 0L }
                             P2pSoloState.workerHashes = progress.workerHashes
                             P2pSoloState.status = if (progress.nonceSpaceCompleted) {
                                 "Nonce space completed; rotating ExtraNonce"
@@ -269,27 +271,36 @@ class BitcoinP2pSoloEngine(
         var sourcePeer: BitcoinP2pPeer? = null
         var selectedChain: BitcoinMainnetHeaderChain? = null
 
-        // Try connected peers until one completes a fully validated sync from genesis.
+        // Keep one validated in-memory chain across peer attempts. A mobile peer
+        // may disconnect after sending many 2,000-header batches; restarting the
+        // next peer from genesis discards hours of verified work and can loop forever.
+        // Each batch is transactionally validated before append, so a failed peer
+        // cannot leave a partially-applied batch in this resume chain.
+        val resumeChain = BitcoinMainnetHeaderChain.fromGenesis()
         for ((index, peer) in peers.toList().withIndex()) {
             if (!running.get()) error("Mining stopped during header synchronization")
             try {
-                P2pSoloState.status = "Syncing full Mainnet headers from peer " + (index + 1)
-                val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer) { tip, count ->
+                P2pSoloState.status = "Syncing Mainnet headers from peer " + (index + 1) +
+                    " · resume height " + resumeChain.tip().height
+                val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer, resumeChain) { tip, count ->
                     P2pSoloState.headerHeight = tip.height
                     P2pSoloState.headerHash = tip.hashDisplay
                     P2pSoloState.status = "Downloading validated headers: height " +
-                        tip.height + " (" + count + " received)"
+                        tip.height + " (" + count + " received this connection)"
                 }
                 sourcePeer = peer
                 selectedChain = synced
-                P2pSoloState.log("Full header sync completed from one peer at height " +
+                P2pSoloState.log("Full header sync completed at height " +
                     synced.tip().height + "; checking independent peers against this tip")
                 break
             } catch (e: Exception) {
                 peer.close()
                 peers.remove(peer)
                 P2pSoloState.peerCount = peers.size
-                P2pSoloState.log("Full header sync failed; peer removed: " +
+                P2pSoloState.headerHeight = resumeChain.tip().height
+                P2pSoloState.headerHash = resumeChain.tip().hashDisplay
+                P2pSoloState.log("Peer sync interrupted; retained " + resumeChain.tip().height +
+                    " validated headers and will resume with another peer: " +
                     (e.message ?: e.javaClass.simpleName))
             }
         }
