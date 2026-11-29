@@ -38,6 +38,17 @@ class ThermalWorkerPolicyTest {
     @Test fun elevatedHeadroomCapsWorkersEvenWhenStatusIsNone() {
         assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.70f).workerCount)
     }
+
+    @Test fun manufacturerThresholdsOverrideGenericHeadroomFallbacks() {
+        val thresholds = mapOf(2 to 0.55f, 3 to 0.75f)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.60f, thresholds).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.76f, thresholds).workerCount)
+    }
+
+    @Test fun malformedManufacturerThresholdsAreIgnored() {
+        val thresholds = mapOf(2 to Float.NaN, 3 to -0.5f)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.70f, thresholds).workerCount)
+    }
     @Test fun missingThermalApiIsReported() {
         assertEquals("NOT AVAILABLE", ThermalWorkerPolicy.label(null))
     }
