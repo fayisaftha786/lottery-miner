@@ -77,3 +77,36 @@ internal object ThermalWorkerPolicy {
         return ThermalWorkerDecision(effective, maximumAllowed, statusLabel, reason)
     }
 }
+
+
+/**
+ * Rate-limits PowerManager.getThermalHeadroom calls. Android devices may return
+ * NaN when this slow-moving thermal sensor is polled more often than once per
+ * 10 seconds. A NaN sample is cached for the same interval before retrying.
+ */
+internal class ThermalHeadroomSampler(
+    private val minimumIntervalMs: Long = 10_000L
+) {
+    private var lastSampleAtMs = Long.MIN_VALUE
+    private var cachedHeadroom = Float.NaN
+
+    init {
+        require(minimumIntervalMs > 0L) { "minimum sample interval must be positive" }
+    }
+
+    @Synchronized
+    fun sample(nowElapsedRealtimeMs: Long, readHeadroom: () -> Float): Float {
+        require(nowElapsedRealtimeMs >= 0L) { "elapsed realtime must be non-negative" }
+        if (lastSampleAtMs == Long.MIN_VALUE ||
+            nowElapsedRealtimeMs - lastSampleAtMs >= minimumIntervalMs
+        ) {
+            cachedHeadroom = try {
+                readHeadroom()
+            } catch (_: Exception) {
+                Float.NaN
+            }
+            lastSampleAtMs = nowElapsedRealtimeMs
+        }
+        return cachedHeadroom
+    }
+}
