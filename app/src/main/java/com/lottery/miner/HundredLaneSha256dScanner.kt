@@ -64,7 +64,8 @@ class HundredLaneSha256dScanner(
         check(Native.initCore() >= 0) { "native SHA256d self-test failed" }
 
         val lanes = NonceLanes(laneCount)
-        val scheduler = NonceLaneScheduler(lanes, batchSize)
+        val batchPlan = NonceBatchTicketPlan(lanes, batchSize)
+        val nextBatchTicket = AtomicLong(0L)
         val total = AtomicLong(0L)
         val laneHashes = AtomicLongArray(laneCount)
         val activeExecutionWorkers = AtomicInteger(0)
@@ -111,7 +112,9 @@ class HundredLaneSha256dScanner(
                 activeExecutionWorkers.incrementAndGet()
                 try {
                     while (!stopRequested.get() && found.get() == null) {
-                        val batch = scheduler.reserveNextBatch { stopRequested.get() } ?: break
+                        val ticket = nextBatchTicket.getAndIncrement()
+                        if (ticket >= batchPlan.totalTickets) break
+                        val batch = batchPlan.batchForTicket(ticket) ?: continue
                         var countFound = 0
                         var foundNonce: Long? = null
                         try {
@@ -130,7 +133,7 @@ class HundredLaneSha256dScanner(
                                 foundNonce = foundNonces[0].toLong() and 0xffffffffL
                             }
                         } finally {
-                            scheduler.completeBatch(batch)
+                            // Batch tickets are unique; no shared lane reservation lock is needed.
                         }
 
                         if (countFound > 0) {
