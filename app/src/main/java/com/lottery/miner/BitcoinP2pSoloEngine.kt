@@ -46,6 +46,12 @@ class BitcoinP2pSoloEngine(
         val thermalLabel: String
     )
 
+    private data class ReorgRecoveryResult(
+        val chain: BitcoinMainnetHeaderChain,
+        val confirmingPeer: BitcoinP2pPeer,
+        val agreeingPeers: Int
+    )
+
     private val headerStore = BitcoinHeaderStore(File(context.filesDir, "bitcoin-mainnet-headers.dat"))
     private val thermalHeadroomSampler = ThermalHeadroomSampler()
     private val running = AtomicBoolean(false)
@@ -378,6 +384,35 @@ class BitcoinP2pSoloEngine(
                     synced.tip().height + "; checking independent peers against this tip")
                 break
             } catch (e: Exception) {
+                val isNonLinkingCheckpoint = resumeChain.tip().height > 0L &&
+                    e.message?.contains("header does not link to the selected previous block", ignoreCase = true) == true
+                if (isNonLinkingCheckpoint) {
+                    P2pSoloState.log(
+                        "Saved checkpoint does not match this peer's active ancestry; " +
+                            "checking an independently verified higher-work chain from genesis"
+                    )
+                    val recovery = try {
+                        attemptHigherWorkReorgRecovery(peer, resumeChain)
+                    } catch (recoveryFailure: Exception) {
+                        P2pSoloState.log(
+                            "Higher-work reorganization recovery rejected; old journal retained: " +
+                                (recoveryFailure.message ?: recoveryFailure.javaClass.simpleName)
+                        )
+                        null
+                    }
+                    if (recovery != null) {
+                        sourcePeer = peer
+                        selectedChain = recovery.chain
+                        P2pSoloState.peerAgreement =
+                            recovery.agreeingPeers.toString() +
+                                " network-prefix-diverse peers independently confirmed the promoted higher-work ancestry"
+                        P2pSoloState.log(
+                            "Higher-work header chain atomically promoted at height " +
+                                recovery.chain.tip().height
+                        )
+                        break
+                    }
+                }
                 peer.close()
                 peers.remove(peer)
                 P2pSoloState.peerCount = peers.size
@@ -446,6 +481,123 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.log("Mobile sync quorum passed: " + agreeingPeers +
             " network-prefix-diverse peers; selected height " + tip.height)
         return bestChain
+    }
+
+    /**
+     * Rebuild a conflicting saved-checkpoint chain from Mainnet genesis using two
+     * network-prefix-diverse peers. The candidate journal is never promoted unless
+     * a second peer independently produces a linear header journal that is an exact
+     * prefix/extension of the first and the selected chain has strictly greater
+     * cumulative chainwork than the previously saved chain.
+     */
+    private fun attemptHigherWorkReorgRecovery(
+        sourcePeer: BitcoinP2pPeer,
+        savedChain: BitcoinMainnetHeaderChain
+    ): ReorgRecoveryResult? {
+        val savedWork = savedChain.tip().cumulativeChainWork
+        val sourceFile = File.createTempFile(
+            "lottery-mainnet-reorg-source-", ".dat", context.filesDir
+        )
+        val sourceStore = BitcoinHeaderStore(sourceFile)
+        try {
+            P2pSoloState.status = "Rebuilding alternate Mainnet ancestry from genesis"
+            val sourceChain = synchronizeFromGenesis(
+                sourcePeer, sourceStore, "Reorg candidate source peer"
+            )
+            require(sourceChain.tip().cumulativeChainWork > savedWork) {
+                "candidate source peer does not have greater chainwork than the saved checkpoint"
+            }
+
+            for (verifier in peers.toList()) {
+                if (verifier === sourcePeer) continue
+                if (!running.get()) error("Mining stopped during independent reorganization verification")
+                val verifierFile = File.createTempFile(
+                    "lottery-mainnet-reorg-verifier-", ".dat", context.filesDir
+                )
+                val verifierStore = BitcoinHeaderStore(verifierFile)
+                try {
+                    P2pSoloState.status = "Independently rebuilding candidate ancestry from genesis"
+                    val verifierChain = synchronizeFromGenesis(
+                        verifier, verifierStore, "Reorg candidate verifier peer"
+                    )
+                    val sourcePrefix = sourceStore.isPrefixOf(verifierStore)
+                    val verifierPrefix = verifierStore.isPrefixOf(sourceStore)
+                    require(sourcePrefix || verifierPrefix) {
+                        "independent peers returned different header branches; no atomic promotion"
+                    }
+
+                    val sourceTip = sourceChain.tip()
+                    val verifierTip = verifierChain.tip()
+                    val chosenStore: BitcoinHeaderStore
+                    val chosenChain: BitcoinMainnetHeaderChain
+                    if (sourceTip.cumulativeChainWork >= verifierTip.cumulativeChainWork) {
+                        chosenStore = sourceStore
+                        chosenChain = sourceChain
+                    } else {
+                        chosenStore = verifierStore
+                        chosenChain = verifierChain
+                    }
+                    require(chosenChain.tip().cumulativeChainWork > savedWork) {
+                        "independently verified chain does not exceed saved cumulative chainwork"
+                    }
+                    require(chosenStore.storedHeight() == chosenChain.tip().height) {
+                        "candidate journal height does not match its independently validated chain state"
+                    }
+
+                    // Keep the old journal intact unless both peers agreed on one
+                    // exact linear ancestry and the candidate has strictly more work.
+                    headerStore.promoteFrom(chosenStore)
+                    updateTipState(chosenChain)
+                    P2pSoloState.headerHeight = chosenChain.tip().height
+                    P2pSoloState.headerHash = chosenChain.tip().hashDisplay
+                    P2pSoloState.log(
+                        "Reorg recovery verified by two network-prefix-diverse peers; " +
+                            "higher-work journal promoted atomically"
+                    )
+                    return ReorgRecoveryResult(chosenChain, verifier, 2)
+                } catch (verificationFailure: Exception) {
+                    verifier.close()
+                    peers.remove(verifier)
+                    P2pSoloState.peerCount = peers.size
+                    P2pSoloState.log(
+                        "Reorg verifier did not confirm the same higher-work ancestry: " +
+                            (verificationFailure.message ?: verificationFailure.javaClass.simpleName)
+                    )
+                } finally {
+                    if (verifierFile.exists()) verifierFile.delete()
+                }
+            }
+            return null
+        } finally {
+            if (sourceFile.exists()) sourceFile.delete()
+        }
+    }
+
+    /** Full, independently validated Genesis-to-tip sync into the specified journal. */
+    private fun synchronizeFromGenesis(
+        peer: BitcoinP2pPeer,
+        destinationStore: BitcoinHeaderStore,
+        stage: String
+    ): BitcoinMainnetHeaderChain {
+        val genesisChain = BitcoinMainnetHeaderChain.fromGenesis()
+        val synced = BitcoinP2pHeaderSynchronizer.synchronize(
+            peer = peer,
+            chain = genesisChain,
+            onProgress = { tip, count ->
+                P2pSoloState.headerHeight = tip.height
+                P2pSoloState.headerHash = tip.hashDisplay
+                P2pSoloState.status =
+                    "$stage: validated height ${tip.height} ($count headers received)"
+            },
+            onValidatedHeaders = { batch ->
+                waitForSyncSafety(stage)
+                destinationStore.appendValidatedBatch(batch)
+            }
+        )
+        require(destinationStore.storedHeight() == synced.tip().height) {
+            "Genesis sync finished but persisted candidate journal height differs from validated tip"
+        }
+        return synced
     }
 
     /** Keep peer-agreement telemetry aligned with the peers still connected. */
