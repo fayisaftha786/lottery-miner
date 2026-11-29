@@ -24,8 +24,11 @@ class BitcoinP2pCodecTest {
         val trailing = BitcoinP2pCodec.encode("verack", byteArrayOf()) + byteArrayOf(1)
         assertThrows(IllegalArgumentException::class.java) { BitcoinP2pCodec.decode(trailing) }
         val oversized = BitcoinP2pCodec.encode("verack", byteArrayOf())
-        oversized[16] = 1; oversized[17] = 0; oversized[18] = 0x40; oversized[19] = 0
+        oversized[16] = 1; oversized[17] = 0; oversized[18] = 0; oversized[19] = 2
         assertThrows(IllegalArgumentException::class.java) { BitcoinP2pCodec.decode(oversized) }
+    }
+    @Test fun acceptsProtocolMaximumPayloadLimit() {
+        assertEquals(32 * 1024 * 1024, BitcoinP2pCodec.MAX_PAYLOAD_BYTES)
     }
     @Test fun compactSizeUsesCanonicalBoundaries() {
         val values = listOf(0L, 252L, 253L, 65535L, 65536L, 0xffffffffL, 0x1_0000_0000L)

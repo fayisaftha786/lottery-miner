@@ -34,7 +34,7 @@ class BitcoinP2pSoloEngine(
 ) {
     companion object {
         private const val MIN_INDEPENDENT_PEERS = 2
-        private const val MAX_PEERS = 3
+        private const val MAX_PEERS = 5
         private const val NONCE_BATCH = 32_768
         private const val MAX_CACHED_BLOCKS = 8
     }
@@ -228,7 +228,7 @@ class BitcoinP2pSoloEngine(
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
         P2pSoloState.log("Resolving Bitcoin Mainnet DNS seeds directly from the phone")
-        val candidates = BitcoinP2pPeer.discoverCandidates(96)
+        val candidates = BitcoinP2pPeer.discoverCandidates(128)
         check(candidates.isNotEmpty()) { "Bitcoin DNS seeds returned no peer candidates" }
         val successfulAddresses = ArrayList<String>()
         val usedNetworkGroups = HashSet<String>()
