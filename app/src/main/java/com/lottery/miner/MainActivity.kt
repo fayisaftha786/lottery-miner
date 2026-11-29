@@ -106,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         etThreads.setText(p.getInt("threads", minOf(8, maxOf(1, cores))).coerceIn(1, 8).toString())
         etTemp.setText(p.getFloat("maxTemp", 40f).toString())
         etBatt.setText(p.getInt("maxBatt", 100).toString())
-        cbCharging.isChecked = p.getBoolean("onlyCharging", true)
+        cbCharging.isChecked = p.getBoolean("onlyCharging", false)
         lastBenchmarkHps = p.getString("lastBenchmarkHps", "0.0")?.toDoubleOrNull() ?: 0.0
         etMiningPower.setText(p.getString("miningPowerWatts", ""))
         etElectricityTariff.setText(p.getString("electricityTariff", ""))
