@@ -15,13 +15,13 @@ object P2pSoloState {
     @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
     /** Logical nonce partitions, independent of the physical CPU thread count. */
-    @Volatile var activeLanes = 0
+    @Volatile var progressedLanes = 0
     @Volatile var configuredLanes = NonceLanes.DEFAULT_LANES
     @Volatile var hashrate = 0.0
     @Volatile var currentBlockTarget: java.math.BigInteger? = null
     @Volatile var currentNetworkDifficulty = 0.0
     @Volatile var totalHashes = 0L
-    @Volatile var workerHashes: List<Long> = emptyList()
+    @Volatile var laneHashes: List<Long> = emptyList()
     @Volatile var bestHashDiff = 0.0
     @Volatile var lastBlockHash = ""
     @Volatile var blocksAnnounced = 0
@@ -54,13 +54,13 @@ object P2pSoloState {
         activeWorkers = 0
         allowedWorkers = 0
         configuredWorkers = workers
-        activeLanes = 0
+        progressedLanes = 0
         configuredLanes = NonceLanes.DEFAULT_LANES
         hashrate = 0.0
         currentBlockTarget = null
         currentNetworkDifficulty = 0.0
         totalHashes = 0L
-        workerHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
         bestHashDiff = 0.0
         lastBlockHash = ""
         blocksAnnounced = 0
@@ -78,6 +78,7 @@ object P2pSoloState {
         status = message
         activeWorkers = 0
         allowedWorkers = 0
+        progressedLanes = 0
         hashrate = 0.0
         pauseReason = ""
     }
