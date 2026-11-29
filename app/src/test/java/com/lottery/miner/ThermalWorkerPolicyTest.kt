@@ -31,6 +31,10 @@ class ThermalWorkerPolicyTest {
         assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.90f).workerCount)
     }
 
+    @Test fun headroomAboveOnePointFiveStillPauses() {
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 1.80f).workerCount)
+    }
+
     @Test fun highHeadroomOverridesAStaleNoneThermalStatus() {
         assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.90f).workerCount)
     }
