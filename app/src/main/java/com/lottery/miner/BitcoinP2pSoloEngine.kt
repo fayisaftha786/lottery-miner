@@ -116,6 +116,10 @@ class BitcoinP2pSoloEngine(
 
             var extraNonce = 1L
             while (running.get()) {
+                // Clear the previous candidate's invalidation before taking the next
+                // chain snapshot. Never clear it after template construction: a peer
+                // tip arriving during construction must remain visible to the scanner.
+                tipChanged.set(false)
                 val safety = readSafety()
                 applySafety(safety)
                 if (safety.workers == 0) {
@@ -133,7 +137,6 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.currentBlockTarget = candidate.target
                 P2pSoloState.currentNetworkDifficulty =
                     Util.DIFF1.toDouble() / candidate.target.toDouble()
-                tipChanged.set(false)
                 P2pSoloState.status = "Mining candidate at Mainnet height " + candidate.height
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
                     " with " + NonceLanes.DEFAULT_LANES + " logical nonce lanes on " +
