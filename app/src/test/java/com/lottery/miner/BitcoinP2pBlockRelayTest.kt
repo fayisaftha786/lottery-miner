@@ -34,3 +34,60 @@ class BitcoinP2pBlockRelayTest {
         }
     }
 }
+
+
+class BitcoinCoinbaseRelayValidationTest {
+    private val payout = "bc1qe4xhqarfw9tqaxaad3cx6ayl0r93ehyqf5uses"
+
+    private fun validCoinbase(): ByteArray =
+        BitcoinCoinbaseTemplate.build(
+            height = 900_000L,
+            previousHashInternal = ByteArray(32),
+            version = 0x20000000L,
+            timestamp = 1_800_000_000L,
+            bits = 0x1d00ffffL,
+            payoutAddress = payout,
+            extraNonce = byteArrayOf(1, 2, 3, 4)
+        ).coinbaseTransaction
+
+    @Test fun acceptsBuiltCoinbaseAndReturnsInternalTxid() {
+        val txid = BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(validCoinbase())
+        assertEquals(32, txid.size)
+        assertTrue(txid.any { it != 0.toByte() })
+    }
+
+    @Test fun rejectsTrailingTransactionBytes() {
+        val transaction = validCoinbase() + byteArrayOf(0)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
+    @Test fun rejectsNonNullCoinbasePrevout() {
+        val transaction = validCoinbase()
+        transaction[5] = 1
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
+    @Test fun rejectsUnsupportedOutputScript() {
+        val transaction = validCoinbase()
+        // The constructed output script is the last byte-range before 4-byte locktime.
+        // Overwrite its leading opcode; the strict P2PKH/P2SH/SegWit template check rejects it.
+        val scriptLengthOffset = transaction.size - 4 - 22
+        transaction[scriptLengthOffset + 1] = 0x6a
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
+    @Test fun rejectsCoinbaseWithoutBip34HeightPrefix() {
+        val transaction = validCoinbase()
+        // version(4), input count(1), prevout(36), script length at 41, script starts at 42
+        transaction[42] = 0
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+}
