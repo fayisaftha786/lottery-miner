@@ -29,7 +29,7 @@ internal class BitcoinHeaderStore(private val file: File) {
     @Synchronized
     fun loadChain(
         nowSeconds: Long,
-        onProgress: (Long) -> Unit = {}
+        onProgress: (BitcoinMainnetHeaderChain.Tip) -> Unit = {}
     ): BitcoinMainnetHeaderChain {
         require(nowSeconds >= 0L)
         val chain = BitcoinMainnetHeaderChain.fromGenesis()
@@ -60,7 +60,7 @@ internal class BitcoinHeaderStore(private val file: File) {
                 }
                 chain.appendHeaders(batch, nowSeconds)
                 loaded += batchSize
-                onProgress(chain.tip().height)
+                onProgress(chain.tip())
             }
         }
         return chain
