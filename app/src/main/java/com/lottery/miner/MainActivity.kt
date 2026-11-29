@@ -385,14 +385,14 @@ class MainActivity : AppCompatActivity() {
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
-            appendLine("Logical nonce lanes active: ${P2pSoloState.activeLanes}/${P2pSoloState.configuredLanes}")
+            appendLine("Logical nonce lanes progressed: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
             appendLine("Peer header observed: ${P2pSoloState.peerHeaderObserved}; zero confirmations unless separately observed")
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
-            appendLine("Per-lane hashes (all logical lanes): ${P2pSoloState.workerHashes.joinToString()}")
+            appendLine("Per-lane hashes (all logical lanes): ${P2pSoloState.laneHashes.joinToString()}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
@@ -610,7 +610,7 @@ class MainActivity : AppCompatActivity() {
                 .append(if (s.hwSha) " [ARM SHA2]" else " [software SHA256]").append('\n')
             sb.append("CPU execution threads: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
-            sb.append("Logical nonce lanes: ").append(p.activeLanes).append('/').append(p.configuredLanes)
+            sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
             sb.append("Total real hashes: ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
             p.currentBlockTarget?.let { target ->
@@ -625,12 +625,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 sb.append("These are statistical estimates, not guarantees.\n")
             }
-            p.workerHashes.take(10).forEachIndexed { index, count ->
+            p.laneHashes.take(10).forEachIndexed { index, count ->
                 sb.append("Lane ").append(index + 1).append(": ")
                     .append(String.format(Locale.US, "%.3e", count.toDouble())).append(" hashes\n")
             }
-            if (p.workerHashes.size > 10) {
-                sb.append("... ").append(p.workerHashes.size - 10).append(" additional lanes tracked\n")
+            if (p.laneHashes.size > 10) {
+                sb.append("... ").append(p.laneHashes.size - 10).append(" additional lanes tracked\n")
             }
             sb.append("Battery: ").append(p.batteryPercent?.toString() ?: "N/A").append("%")
                 .append(" · Temp: ").append(p.batteryTemperatureC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "N/A")
