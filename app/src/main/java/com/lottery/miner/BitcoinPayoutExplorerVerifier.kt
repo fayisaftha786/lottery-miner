@@ -60,7 +60,7 @@ internal object BitcoinPayoutExplorerVerifier {
                 )
             }
         }
-        return combine(results[0], results[1])
+        return combine(results[0], results[1], record.blockHeight)
     }
 
     private fun inspect(source: String, base: String, record: MinedPayoutRecord): SourceSnapshot {
@@ -114,7 +114,7 @@ internal object BitcoinPayoutExplorerVerifier {
         )
     }
 
-    internal fun combine(first: SourceSnapshot, second: SourceSnapshot): PayoutVerification {
+    internal fun combine(first: SourceSnapshot, second: SourceSnapshot, expectedBlockHeight: Long? = null): PayoutVerification {
         val checked = System.currentTimeMillis()
         val sources = listOf(first, second)
         val summary = sources.joinToString(" · ") { snapshot ->
@@ -160,6 +160,14 @@ internal object BitcoinPayoutExplorerVerifier {
                     "The two explorers disagree about the confirmation block. No payout confirmation is declared.", checked
                 )
             }
+            if (expectedBlockHeight != null &&
+                (first.blockHeight != expectedBlockHeight || second.blockHeight != expectedBlockHeight)
+            ) {
+                return PayoutVerification(
+                    MinedPayoutRecord.STATUS_DISAGREEMENT, 0, first.blockHash, first.blockHeight ?: 0L,
+                    summary, "Explorer confirmation height does not match the BIP34 height in the locally audited coinbase.", checked
+                )
+            }
             if (first.inBestChain == false && second.inBestChain == false) {
                 return PayoutVerification(
                     MinedPayoutRecord.STATUS_ORPHANED, 0, first.blockHash, first.blockHeight ?: 0L,
@@ -199,11 +207,19 @@ internal object BitcoinPayoutExplorerVerifier {
         }
 
         val errors = sources.any { it.error.isNotBlank() }
-        val status = if (errors) MinedPayoutRecord.STATUS_UNAVAILABLE else MinedPayoutRecord.STATUS_NOT_INDEXED
-        val detail = if (errors) {
-            "Independent explorer verification is temporarily unavailable. The local candidate remains unconfirmed."
-        } else {
-            "The candidate transaction is not yet confirmed by both explorers. A local proof-of-work result or peer getdata request is not a payout."
+        val bothIndexedButUnconfirmed = validSources == 2 && sources.none { it.confirmed }
+        val status = when {
+            errors -> MinedPayoutRecord.STATUS_UNAVAILABLE
+            bothIndexedButUnconfirmed -> MinedPayoutRecord.STATUS_UNCONFIRMED
+            else -> MinedPayoutRecord.STATUS_NOT_INDEXED
+        }
+        val detail = when (status) {
+            MinedPayoutRecord.STATUS_UNCONFIRMED ->
+                "Both explorers found the exact coinbase transaction and payout output, but it is not confirmed in a block yet."
+            MinedPayoutRecord.STATUS_UNAVAILABLE ->
+                "Independent explorer verification is temporarily unavailable. The local candidate remains unconfirmed."
+            else ->
+                "The candidate transaction is not yet indexed by both explorers. A local proof-of-work result or peer getdata request is not a payout."
         }
         return PayoutVerification(status, 0, "", 0L, summary, detail, checked)
     }
