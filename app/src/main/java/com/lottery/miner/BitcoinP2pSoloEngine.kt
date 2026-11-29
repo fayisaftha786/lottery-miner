@@ -7,6 +7,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import java.io.File
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -45,6 +46,8 @@ class BitcoinP2pSoloEngine(
         val thermalLabel: String
     )
 
+    private val headerStore = BitcoinHeaderStore(File(context.filesDir, "bitcoin-mainnet-headers.dat"))
+    private val thermalHeadroomSampler = ThermalHeadroomSampler()
     private val running = AtomicBoolean(false)
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
@@ -276,18 +279,35 @@ class BitcoinP2pSoloEngine(
         // next peer from genesis discards hours of verified work and can loop forever.
         // Each batch is transactionally validated before append, so a failed peer
         // cannot leave a partially-applied batch in this resume chain.
-        val resumeChain = BitcoinMainnetHeaderChain.fromGenesis()
+        P2pSoloState.status = "Revalidating saved Mainnet headers from private storage"
+        val resumeChain = headerStore.loadChain(
+            nowSeconds = System.currentTimeMillis() / 1000L
+        ) { loadedHeight ->
+            P2pSoloState.headerHeight = loadedHeight
+            P2pSoloState.status = "Revalidating saved Mainnet headers: height " + loadedHeight
+        }
+        P2pSoloState.headerHeight = resumeChain.tip().height
+        P2pSoloState.headerHash = resumeChain.tip().hashDisplay
+        P2pSoloState.log(
+            "Revalidated " + resumeChain.tip().height +
+                " saved Mainnet headers from app-private storage"
+        )
         for ((index, peer) in peers.toList().withIndex()) {
             if (!running.get()) error("Mining stopped during header synchronization")
             try {
                 P2pSoloState.status = "Syncing Mainnet headers from peer " + (index + 1) +
                     " · resume height " + resumeChain.tip().height
-                val synced = BitcoinP2pHeaderSynchronizer.synchronize(peer, resumeChain) { tip, count ->
-                    P2pSoloState.headerHeight = tip.height
-                    P2pSoloState.headerHash = tip.hashDisplay
-                    P2pSoloState.status = "Downloading validated headers: height " +
-                        tip.height + " (" + count + " received this connection)"
-                }
+                val synced = BitcoinP2pHeaderSynchronizer.synchronize(
+                    peer = peer,
+                    chain = resumeChain,
+                    onProgress = { tip, count ->
+                        P2pSoloState.headerHeight = tip.height
+                        P2pSoloState.headerHash = tip.hashDisplay
+                        P2pSoloState.status = "Validated and saved Mainnet headers: height " +
+                            tip.height + " (" + count + " this connection)"
+                    },
+                    onValidatedHeaders = { batch -> headerStore.appendValidatedBatch(batch) }
+                )
                 sourcePeer = peer
                 selectedChain = synced
                 P2pSoloState.log("Full header sync completed at height " +
@@ -319,11 +339,14 @@ class BitcoinP2pSoloEngine(
             if (!running.get()) error("Mining stopped during independent peer verification")
             try {
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
-                    peer, bestChain.forkCopy()
-                ) { tip, count ->
-                    P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
-                        " (" + count + " continuation headers)"
-                }
+                    peer = peer,
+                    chain = bestChain.forkCopy(),
+                    onProgress = { tip, count ->
+                        P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
+                            " (" + count + " continuation headers)"
+                    },
+                    onValidatedHeaders = { batch -> headerStore.appendValidatedBatch(batch) }
+                )
                 val checkedTip = continued.tip()
                 val currentTip = bestChain.tip()
                 require(checkedTip.height >= currentTip.height &&
@@ -475,10 +498,13 @@ class BitcoinP2pSoloEngine(
         }
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val thermal = if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else ThermalWorkerPolicy.UNKNOWN
-        // Thermal headroom provides a second device-wide signal on Android 11+.
-        // It is sampled at most once per policy check (about once per second).
+        // Android's thermal-headroom API can return NaN when polled too frequently.
+        // Cache a sample for at least 10 seconds; thermal status itself is still read
+        // on every safety check.
         val headroom = if (Build.VERSION.SDK_INT >= 30) {
-            try { pm.getThermalHeadroom(10) } catch (_: Exception) { Float.NaN }
+            thermalHeadroomSampler.sample(SystemClock.elapsedRealtime()) {
+                pm.getThermalHeadroom(10)
+            }
         } else Float.NaN
         val decision = ThermalWorkerPolicy.evaluate(configuredWorkers, requested, thermal, headroom)
         val reason = when {
