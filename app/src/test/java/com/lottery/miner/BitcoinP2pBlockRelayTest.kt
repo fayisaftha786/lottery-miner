@@ -56,6 +56,17 @@ class BitcoinCoinbaseRelayValidationTest {
         assertTrue(txid.any { it != 0.toByte() })
     }
 
+    @Test fun inspectsExactCoinbaseHeightSubsidyAndPayoutScript() {
+        val details = BitcoinP2pBlockRelay.inspectCoinbaseOnlyTransaction(validCoinbase())
+        assertEquals(900_000L, details.height)
+        assertEquals(312_500_000L, details.amountSats)
+        assertArrayEquals(
+            BitcoinCoinbaseTemplate.payoutScriptForAddress(payout),
+            details.payoutScript
+        )
+        assertEquals(32, details.txidInternal.size)
+    }
+
     @Test fun rejectsTrailingTransactionBytes() {
         val transaction = validCoinbase() + byteArrayOf(0)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
