@@ -56,61 +56,33 @@ class NonceLanes(val laneCount: Int = DEFAULT_LANES) {
 }
 
 /**
- * Fair round-robin batch scheduler. Each lane may have only one batch in flight,
- * preventing duplicate reservations while allowing all 100 lanes to make progress
- * across a much smaller number of physical CPU threads.
+ * Maps globally unique batch tickets to lanes in round-robin order.
+ * Ticket t owns exactly one (lane, batch ordinal) pair, so different CPU threads
+ * can claim tickets atomically without locks, overlapping reservations, or gaps.
  */
-internal class NonceLaneScheduler(
+internal class NonceBatchTicketPlan(
     private val lanes: NonceLanes,
-    private val batchSize: Int
+    val batchSize: Int
 ) {
-    private val monitor = java.lang.Object()
-    private val nextOrdinals = LongArray(lanes.laneCount)
-    private val inFlight = BooleanArray(lanes.laneCount)
-    private var nextLane = 0
+    private val laneCount = lanes.laneCount
+    private val maxBatchesPerLane: Long
+
+    val totalTickets: Long
 
     init {
         require(batchSize in 1..1_000_000)
+        maxBatchesPerLane = (0 until laneCount).maxOf { lane ->
+            val count = lanes.nonceCount(lane)
+            (count - 1L) / batchSize.toLong() + 1L
+        }
+        totalTickets = maxBatchesPerLane * laneCount.toLong()
     }
 
-    fun reserveNextBatch(shouldStop: () -> Boolean): NonceLanes.Batch? {
-        synchronized(monitor) {
-            while (true) {
-                if (shouldStop()) return null
-
-                for (offset in 0 until lanes.laneCount) {
-                    val lane = (nextLane + offset) % lanes.laneCount
-                    if (inFlight[lane]) continue
-
-                    val ordinal = nextOrdinals[lane]
-                    val batch = lanes.nextBatch(lane, ordinal, batchSize) ?: continue
-                    nextOrdinals[lane] = ordinal + batch.count.toLong()
-                    inFlight[lane] = true
-                    nextLane = (lane + 1) % lanes.laneCount
-                    return batch
-                }
-
-                // No in-flight work and no reservable batch means every lane is exhausted.
-                if (inFlight.none { it }) return null
-
-                try {
-                    monitor.wait(50L)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return null
-                }
-            }
-        }
-    }
-
-    fun completeBatch(batch: NonceLanes.Batch) {
-        synchronized(monitor) {
-            val lane = batch.laneId
-            check(lane in inFlight.indices && inFlight[lane]) {
-                "lane batch completion has no matching reservation"
-            }
-            inFlight[lane] = false
-            monitor.notifyAll()
-        }
+    fun batchForTicket(ticket: Long): NonceLanes.Batch? {
+        if (ticket < 0L || ticket >= totalTickets) return null
+        val lane = (ticket % laneCount).toInt()
+        val batchOrdinal = ticket / laneCount
+        val firstOrdinal = batchOrdinal * batchSize.toLong()
+        return lanes.nextBatch(lane, firstOrdinal, batchSize)
     }
 }
