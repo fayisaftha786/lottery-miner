@@ -489,7 +489,13 @@ class BitcoinP2pSoloEngine(
         val oldTip = activeChain.tip()
         val lastHeader = BitcoinHeader.parseAndCheck(headers.last())
         if (lastHeader.hashDisplay == oldTip.hashDisplay) return
-        val newTip = activeChain.appendHeaders(headers, System.currentTimeMillis() / 1000L)
+        val newTip = activeChain.appendHeaders(
+            headers,
+            System.currentTimeMillis() / 1000L
+        ) { validatedBatch ->
+            waitForSyncSafety("Live peer header validation")
+            headerStore.appendValidatedBatch(validatedBatch)
+        }
         if (newTip.hashDisplay != oldTip.hashDisplay) {
             updateTipState(activeChain)
             tipChanged.set(true)
