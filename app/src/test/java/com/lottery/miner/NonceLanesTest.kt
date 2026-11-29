@@ -24,6 +24,20 @@ class NonceLanesTest {
         assertEquals((0L..79L).toList(), firstTen)
     }
 
+    @Test fun allEightLaneCountsExactlyPartitionTheFullUint32Domain() {
+        val lanes = NonceLanes(8)
+        val counts = (0 until 8).map { lanes.nonceCount(it) }
+        assertEquals(NonceLanes.NONCE_SPACE, counts.sum())
+        assertEquals(NonceLanes.NONCE_SPACE, counts.distinct().single())
+        assertEquals(NonceLanes.MAX_NONCE, (0 until 8).maxOf { lane ->
+            lanes.nonceAt(lane, lanes.nonceCount(lane) - 1L)
+        })
+        for (lane in 0 until 8) {
+            assertEquals(lane.toLong(), lanes.nonceAt(lane, 0L) % 8L)
+            assertEquals(lane.toLong(), lanes.nonceAt(lane, lanes.nonceCount(lane) - 1L) % 8L)
+        }
+    }
+
     @Test fun finalBatchNeverWrapsPastUint32Max() {
         val lanes = NonceLanes(8)
         for (worker in 0 until 8) {
