@@ -13,7 +13,9 @@ This branch is configured so the Android app's visible Start action uses direct 
 - Eight interleaved, non-overlapping nonce lanes (W1 checks 0,8,16…; W2 checks 1,9,17… etc.) using the same Bitcoin SHA256d proof-of-work equation.
 - Native ARM SHA-256 acceleration where supported and self-tested, plus the native strided scan JNI API.
 - The visible Android Start action launches a foreground phone-only P2P engine; the UI reports peers, synchronized header tip, worker-lane hashes, real hashrate, battery/thermal state, block announcements, and requested block payloads.
-- A locally found block is announced with an `inv` inventory message. The full `block` payload is sent only when a peer asks for that hash using `getdata`.
+- A locally found block is announced with an `inv` inventory message only after a final stale-tip/height/parent check. Before relay, the block header PoW, coinbase-only input/output structure, null prevout, BIP34 height prefix, subsidy limit at that height, payout script template, zero locktime, and coinbase txid/Merkle-root match are checked. The full `block` payload is sent only when a peer asks for that hash using `getdata`.
+- Overlapping `headers` announcements from multiple peers are trimmed through the already-applied tip before contextual validation, so duplicate delivery of the same new block does not incorrectly disconnect a peer. A non-extending competing branch invalidates the selected-chain view and stops mining rather than continuing on a potentially stale tip.
+- Worker telemetry separates the safety policy's allowed lane count from lanes that have actually completed at least one real hash batch.
 - Battery charging/level, battery temperature, and Android thermal-state safeguards can pause or reduce the active worker count.
 - JVM and native tests cover message framing, header parsing/PoW, contextual Mainnet header rules, coinbase serialization, nonce lane partitioning, native SHA256d scanning, and inventory serialization.
 
