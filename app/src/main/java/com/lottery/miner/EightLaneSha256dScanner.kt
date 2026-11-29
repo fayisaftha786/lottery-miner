@@ -51,6 +51,7 @@ class EightLaneSha256dScanner(
         val workerHashes = AtomicLongArray(workerCount)
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
+        val progressLock = Any()
         val done = CountDownLatch(workerCount)
         val startedAt = System.nanoTime()
         val pool = Executors.newFixedThreadPool(workerCount) { runnable ->
@@ -92,16 +93,22 @@ class EightLaneSha256dScanner(
                         // Publish after every completed batch. The old 16-batch gate
                         // hid live workers and left the UI at 0/8 for long periods.
                         // Atomic per-lane counters keep concurrent snapshots coherent.
-                        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
-                        try {
-                            onProgress(Progress(
-                                total.get(),
-                                if (elapsed > 0.0) total.get() / elapsed else 0.0,
-                                elapsed,
-                                List(workerCount) { workerHashes.get(it) },
-                                false
-                            ))
-                        } catch (_: Exception) { }
+                        synchronized(progressLock) {
+                            // Take the counters while serialized. Capturing a snapshot
+                            // before entering this lock would allow an older snapshot to
+                            // publish after a newer worker update and move telemetry backwards.
+                            val snapshotTotal = total.get()
+                            val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
+                            try {
+                                onProgress(Progress(
+                                    snapshotTotal,
+                                    if (elapsed > 0.0) snapshotTotal / elapsed else 0.0,
+                                    elapsed,
+                                    List(workerCount) { workerHashes.get(it) },
+                                    false
+                                ))
+                            } catch (_: Exception) { }
+                        }
                     }
                 } catch (t: Throwable) {
                     failed.compareAndSet(null, t)
