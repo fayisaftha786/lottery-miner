@@ -62,6 +62,8 @@ class BitcoinP2pSoloEngine(
     private val totalHashes = AtomicLong(0L)
     private val scannerRef = AtomicReference<HundredLaneSha256dScanner?>(null)
     private val tipChanged = AtomicBoolean(false)
+    private val payoutWatchSignal = Object()
+    @Volatile private var payoutMonitorThread: Thread? = null
     @Volatile private var chain: BitcoinMainnetHeaderChain? = null
     @Volatile private var worker: Thread? = null
     @Volatile private var temperatureHot = false
@@ -78,6 +80,7 @@ class BitcoinP2pSoloEngine(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         P2pSoloState.reset(configuredWorkers)
+        PayoutWatchStore.latest(context)?.let(P2pSoloState::applyPayoutRecord)
         MinerState.reset()
         MinerState.running = true
         MinerState.totalThreads = configuredWorkers
@@ -87,6 +90,8 @@ class BitcoinP2pSoloEngine(
     fun stop() {
         val wasRunning = running.getAndSet(false)
         scannerRef.getAndSet(null)?.cancel()
+        synchronized(payoutWatchSignal) { payoutWatchSignal.notifyAll() }
+        payoutMonitorThread?.interrupt()
         peers.forEach { try { it.close() } catch (_: Exception) { } }
         worker?.let { thread ->
             if (thread !== Thread.currentThread()) {
@@ -114,6 +119,7 @@ class BitcoinP2pSoloEngine(
             updateTipState(selectedChain)
             peers.forEach { it.requestHeadersAnnouncements() }
             startPeerReaders()
+            startPayoutMonitor()
 
             var extraNonce = 1L
             while (running.get()) {
@@ -241,10 +247,42 @@ class BitcoinP2pSoloEngine(
                         P2pSoloState.log("Stale candidate discarded before relay; active Mainnet tip changed")
                         continue
                     }
+                    // Audit every payout-critical field before announcing anything:
+                    // exact candidate header, Mainnet PoW, BIP34 height, sole coinbase,
+                    // Merkle root, configured address script, and full no-fee subsidy.
+                    val verifiedPayout = BitcoinP2pBlockRelay.verifyCandidatePayout(
+                        blockBytes = foundBlock.blockBytes,
+                        expectedHeight = candidate.height,
+                        expectedHeaderPrefix = candidate.headerWithoutNonce.copyOfRange(0, 76),
+                        payoutAddress = payoutAddress
+                    )
+                    val payoutRecord = MinedPayoutRecord(
+                        blockHash = verifiedPayout.blockHash,
+                        transactionId = verifiedPayout.transactionId,
+                        blockHeight = verifiedPayout.height,
+                        amountSats = verifiedPayout.amountSats,
+                        payoutScriptHex = verifiedPayout.payoutScriptHex,
+                        payoutAddressMasked = maskBitcoinAddress(payoutAddress),
+                        foundAtMillis = System.currentTimeMillis(),
+                        status = MinedPayoutRecord.STATUS_LOCAL_CANDIDATE,
+                        confirmations = 0,
+                        sourceAgreement = "Independent explorers not checked yet",
+                        detail = "Local coinbase-only block and payout output passed checks. Network acceptance is pending."
+                    )
+                    val saved = PayoutWatchStore.saveCandidate(context, payoutRecord)
+                    P2pSoloState.applyPayoutRecord(
+                        if (saved) payoutRecord else payoutRecord.copy(
+                            detail = "Local payout output verified, but durable payout-watch storage failed. Relay will still be attempted."
+                        )
+                    )
+                    if (!saved) {
+                        P2pSoloState.log("WARNING: could not persist mined payout watch record; block relay continues")
+                    }
+                    synchronized(payoutWatchSignal) { payoutWatchSignal.notifyAll() }
+
                     MinerState.blockCandidateDetected = true
-                    val parsed = BitcoinHeader.parseAndCheck(foundBlock.blockBytes.copyOfRange(0, 80))
-                    P2pSoloState.lastBlockHash = parsed.hashDisplay
-                    blockCache[parsed.hashDisplay] = foundBlock.blockBytes
+                    P2pSoloState.lastBlockHash = verifiedPayout.blockHash
+                    blockCache[verifiedPayout.blockHash] = foundBlock.blockBytes
                     while (blockCache.size > MAX_CACHED_BLOCKS) {
                         blockCache.keys.firstOrNull()?.let { blockCache.remove(it) } ?: break
                     }
@@ -253,7 +291,8 @@ class BitcoinP2pSoloEngine(
                     P2pSoloState.status = "Local PoW found; inv announced to " +
                         relay.announcedPeers + "/" + relay.attemptedPeers + " peers; acceptance pending"
                     P2pSoloState.log("Network-target block candidate " + relay.blockHash +
-                        "; full block will be sent only after peer getdata")
+                        "; coinbase pays " + verifiedPayout.amountSats + " satoshis to the configured address; " +
+                        "full block will be sent only after peer getdata")
                 MinerState.status = P2pSoloState.status
 
                 if (extraNonce == Long.MAX_VALUE) error("coinbase ExtraNonce counter exhausted")
@@ -269,6 +308,8 @@ class BitcoinP2pSoloEngine(
         } finally {
             running.set(false)
             scannerRef.getAndSet(null)?.cancel()
+            synchronized(payoutWatchSignal) { payoutWatchSignal.notifyAll() }
+            payoutMonitorThread?.interrupt()
             peers.forEach { try { it.close() } catch (_: Exception) { } }
             MinerState.running = false
             MinerState.connected = false
@@ -628,6 +669,65 @@ class BitcoinP2pSoloEngine(
             "Genesis sync finished but persisted candidate journal height differs from validated tip"
         }
         return synced
+    }
+
+    private fun maskBitcoinAddress(address: String): String =
+        if (address.length >= 12) address.take(5) + "…" + address.takeLast(5) else "provided (masked)"
+
+    /**
+     * Runs off the mining and Android UI threads. Public explorers receive only
+     * the public coinbase txid and are used as a cross-check, not as a mining pool.
+     * If the app is stopped, the record remains durable and is rechecked next start
+     * or through the dashboard's manual verification action.
+     */
+    private fun startPayoutMonitor() {
+        if (payoutMonitorThread?.isAlive == true) return
+        payoutMonitorThread = Thread({
+            while (running.get()) {
+                val records = PayoutWatchStore.all(context)
+                    .filter { it.status != MinedPayoutRecord.STATUS_MATURE }
+                    .take(3)
+                for (record in records) {
+                    if (!running.get()) break
+                    try {
+                        val verification = BitcoinPayoutExplorerVerifier.verify(record)
+                        val updated = record.copy(
+                            status = verification.status,
+                            confirmations = verification.confirmations,
+                            verifiedBlockHash = verification.blockHash,
+                            verifiedBlockHeight = verification.blockHeight,
+                            sourceAgreement = verification.sourceAgreement,
+                            lastCheckedAtMillis = verification.checkedAtMillis,
+                            detail = verification.detail
+                        )
+                        PayoutWatchStore.update(context, updated)
+                        val latest = PayoutWatchStore.latest(context)
+                        if (latest?.blockHash == updated.blockHash) {
+                            P2pSoloState.applyPayoutRecord(updated)
+                            P2pSoloState.log("Payout watch: " + updated.status +
+                                " · " + updated.confirmations + " confirmation(s) · " +
+                                updated.sourceAgreement)
+                        }
+                    } catch (failure: Exception) {
+                        P2pSoloState.log("Payout watch check unavailable: " +
+                            (failure.message ?: failure.javaClass.simpleName))
+                    }
+                }
+                synchronized(payoutWatchSignal) {
+                    if (running.get()) {
+                        try {
+                            payoutWatchSignal.wait(120_000L)
+                        } catch (_: InterruptedException) {
+                            if (!running.get()) break
+                        }
+                    }
+                }
+            }
+        }, "bitcoin-payout-watch").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+            start()
+        }
     }
 
     /** Remove one socket and refresh connection-derived diagnostics atomically enough for UI snapshots. */
