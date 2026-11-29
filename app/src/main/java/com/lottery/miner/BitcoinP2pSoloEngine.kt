@@ -471,22 +471,26 @@ class BitcoinP2pSoloEngine(
             battery == null -> 0
             onlyCharging && !plugged -> 0
             batteryLimitHit || temperatureHot -> 0
-            temperature == null -> 1
             else -> configuredWorkers
         }
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val thermal = if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else ThermalWorkerPolicy.UNKNOWN
-        val decision = ThermalWorkerPolicy.evaluate(configuredWorkers, requested, thermal)
+        // Thermal headroom provides a second device-wide signal on Android 11+.
+        // It is sampled at most once per policy check (about once per second).
+        val headroom = if (Build.VERSION.SDK_INT >= 30) {
+            try { pm.getThermalHeadroom(10) } catch (_: Exception) { Float.NaN }
+        } else Float.NaN
+        val decision = ThermalWorkerPolicy.evaluate(configuredWorkers, requested, thermal, headroom)
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
             onlyCharging && !plugged -> "Waiting for charger"
             batteryLimitHit -> "Battery limit reached; cooling/power pause"
             temperatureHot -> "Battery temperature high; cooling pause"
             decision.reason.isNotEmpty() -> decision.reason
-            temperature == null -> "Battery temperature unavailable; one-worker safety cap"
+            temperature == null -> "Battery temperature unavailable; relying on Android thermal telemetry"
             else -> ""
         }
-        return Safety(decision.workerCount, reason, battery, temperature, plugged, ThermalWorkerPolicy.label(thermal))
+        return Safety(decision.workerCount, reason, battery, temperature, plugged, decision.statusLabel)
     }
 
     private fun applySafety(safety: Safety) {
