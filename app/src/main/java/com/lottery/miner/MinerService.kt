@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MinerService : Service() {
 
@@ -36,11 +37,13 @@ class MinerService : Service() {
     private var p2pEngine: BitcoinP2pSoloEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val shutdownInProgress = AtomicBoolean(false)
+    private val stopSelfAfterShutdown = AtomicBoolean(false)
+
     private val ticker = object : Runnable {
         override fun run() {
             if ((engine != null || p2pEngine != null) && !MinerState.running) {
-                stopMining()
-                stopSelf()
+                stopMining(stopServiceWhenDone = true)
                 return
             }
             updateWakeLock()
@@ -56,21 +59,20 @@ class MinerService : Service() {
         when (intent?.action) {
             ACTION_START -> startMining(intent)
             ACTION_START_P2P -> startP2pMining(intent)
-            ACTION_STOP -> {
-                stopMining()
-                stopSelf()
-            }
+            ACTION_STOP -> stopMining(stopServiceWhenDone = true)
         }
         return START_NOT_STICKY
     }
 
     private fun startMining(i: Intent) {
+        if (shutdownInProgress.get()) return
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL, "Mining", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
         ServiceCompat.startForeground(
-            this, NOTIF_ID, buildNotification(), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+            this, NOTIF_ID, buildNotification(),
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         )
         if (engine != null || p2pEngine != null) return
 
@@ -93,6 +95,7 @@ class MinerService : Service() {
     }
 
     private fun startP2pMining(i: Intent) {
+        if (shutdownInProgress.get()) return
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL, "Direct Bitcoin P2P mining", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
@@ -130,16 +133,73 @@ class MinerService : Service() {
             wakeLock = null
         }
     }
-    private fun stopMining() {
+
+    /**
+     * Engine.stop() may wait for a scanner/native batch and peer sockets to close.
+     * Never perform that join on Android's service/main thread: the Activity shares
+     * the process main looper and would otherwise freeze for up to the join timeout.
+     */
+    private fun stopMining(stopServiceWhenDone: Boolean = false) {
+        if (stopServiceWhenDone) stopSelfAfterShutdown.set(true)
         handler.removeCallbacks(ticker)
-        engine?.stop()
-        engine = null
-        p2pEngine?.stop()
-        p2pEngine = null
-        try { wakeLock?.release() } catch (_: Exception) { }
-        wakeLock = null
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+
+        var oldEngine: MinerEngine? = null
+        var oldP2pEngine: BitcoinP2pSoloEngine? = null
+        var oldWakeLock: PowerManager.WakeLock? = null
+        synchronized(this) {
+            if (!shutdownInProgress.compareAndSet(false, true)) return
+            oldEngine = engine
+            oldP2pEngine = p2pEngine
+            oldWakeLock = wakeLock
+            engine = null
+            p2pEngine = null
+            wakeLock = null
+        }
+
+        if (oldEngine == null && oldP2pEngine == null && oldWakeLock == null) {
+            shutdownInProgress.set(false)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            finishStopIfRequested()
+            return
+        }
+
+        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(NOTIF_ID, buildStoppingNotification())
+
+        Thread({
+            try {
+                try { oldEngine?.stop() } catch (_: Exception) { }
+                try { oldP2pEngine?.stop() } catch (_: Exception) { }
+            } finally {
+                try {
+                    if (oldWakeLock?.isHeld == true) oldWakeLock?.release()
+                } catch (_: Exception) {
+                    // WakeLock may already have been released by a concurrent teardown.
+                }
+                handler.post {
+                    shutdownInProgress.set(false)
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    finishStopIfRequested()
+                }
+            }
+        }, "lottery-miner-shutdown").apply {
+            isDaemon = false
+            priority = Thread.NORM_PRIORITY
+            start()
+        }
     }
+
+    private fun finishStopIfRequested() {
+        if (stopSelfAfterShutdown.compareAndSet(true, false)) stopSelf()
+    }
+
+    private fun buildStoppingNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL)
+            .setContentTitle("Lottery Miner")
+            .setContentText("Stopping mining safely and releasing CPU…")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setOngoing(true)
+            .build()
 
     private fun buildNotification(): Notification {
         val open = PendingIntent.getActivity(
@@ -168,7 +228,7 @@ class MinerService : Service() {
     }
 
     override fun onDestroy() {
-        stopMining()
+        stopMining(stopServiceWhenDone = false)
         super.onDestroy()
     }
 }
