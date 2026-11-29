@@ -34,3 +34,42 @@ class ThermalWorkerPolicyTest {
         assertEquals("NOT AVAILABLE", ThermalWorkerPolicy.label(null))
     }
 }
+
+
+class ThermalHeadroomSamplerTest {
+    @Test fun doesNotPollMoreOftenThanTenSeconds() {
+        val sampler = ThermalHeadroomSampler()
+        var calls = 0
+        val read = { calls++; 0.30f }
+
+        assertEquals(0.30f, sampler.sample(1_000L, read), 0.0001f)
+        assertEquals(0.30f, sampler.sample(2_000L, read), 0.0001f)
+        assertEquals(0.30f, sampler.sample(10_999L, read), 0.0001f)
+        assertEquals(1, calls)
+
+        assertEquals(0.30f, sampler.sample(11_000L, read), 0.0001f)
+        assertEquals(2, calls)
+    }
+
+    @Test fun retriesUnavailableNaNSampleOnlyAfterTenSeconds() {
+        val sampler = ThermalHeadroomSampler()
+        var calls = 0
+        val read = {
+            calls++
+            if (calls == 1) Float.NaN else 0.25f
+        }
+
+        assertTrue(sampler.sample(0L, read).isNaN())
+        assertTrue(sampler.sample(9_999L, read).isNaN())
+        assertEquals(1, calls)
+        assertEquals(0.25f, sampler.sample(10_000L, read), 0.0001f)
+        assertEquals(2, calls)
+    }
+
+    @Test fun rejectsInvalidSampleTimes() {
+        val sampler = ThermalHeadroomSampler()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            sampler.sample(-1L) { 0.2f }
+        }
+    }
+}
