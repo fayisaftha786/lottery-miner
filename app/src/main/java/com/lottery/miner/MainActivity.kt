@@ -372,7 +372,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
-            appendLine("Workers: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}")
+            appendLine("Active workers: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
             appendLine("Peer header observed: ${P2pSoloState.peerHeaderObserved}; zero confirmations unless separately observed")
@@ -595,7 +595,8 @@ class MainActivity : AppCompatActivity() {
             sb.append("Peer agreement: ").append(p.peerAgreement).append('\n')
             sb.append("Phone SHA256d: ").append(Util.fmtRate(p.hashrate))
                 .append(if (s.hwSha) " [ARM SHA2]" else " [software SHA256]").append('\n')
-            sb.append("Workers: ").append(p.activeWorkers).append('/').append(p.configuredWorkers).append('\n')
+            sb.append("Active workers: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
+                .append(" · allowed: ").append(p.allowedWorkers).append('\n')
             sb.append("Total real hashes: ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
             p.workerHashes.forEachIndexed { index, count ->
                 sb.append("W").append(index + 1).append(": ").append(String.format(Locale.US, "%.3e", count.toDouble())).append(" hashes\n")
