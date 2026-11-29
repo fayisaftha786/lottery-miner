@@ -49,11 +49,11 @@ internal object ThermalWorkerPolicy {
         require(requestedWorkers in 0..configuredWorkers) {
             "requestedWorkers must be within the configured worker range"
         }
-        val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f && thermalHeadroom <= 1.5f
+        val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f
         // API 35+ can expose OEM-calibrated thresholds. Ignore malformed values and
         // retain conservative defaults on devices that do not publish a threshold.
         val validThresholds = thermalThresholds.filter { (status, threshold) ->
-            status in 1..6 && threshold.isFinite() && threshold >= 0f && threshold <= 1.5f
+            status in 1..6 && threshold.isFinite() && threshold >= 0f
         }
         val moderateThreshold = validThresholds[MODERATE] ?: 0.65f
         val severeThreshold = validThresholds[SEVERE] ?: 0.80f
