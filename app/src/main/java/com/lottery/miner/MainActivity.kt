@@ -346,6 +346,17 @@ class MainActivity : AppCompatActivity() {
             else if (address.isNotEmpty()) "provided (masked)" else "not set"
         val df = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US)
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown" } catch (_: Exception) { "unknown" }
+        val headerJournalReport = try {
+            val journal = java.io.File(filesDir, "bitcoin-mainnet-headers.dat")
+            if (journal.exists()) {
+                val recordCount = BitcoinHeaderStore(journal).storedHeight()
+                "$recordCount stored 80-byte header records · ${journal.length()} bytes"
+            } else {
+                "not created yet; no durable header batch has been saved"
+            }
+        } catch (failure: Exception) {
+            "INTEGRITY ERROR: ${failure.message ?: failure.javaClass.simpleName}"
+        }
         val report = buildString {
             appendLine("LOTTERY MINER — REAL DEVICE VERIFICATION")
             appendLine("Generated: ${df.format(java.util.Date())}")
@@ -357,6 +368,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Mode: Direct Bitcoin Mainnet P2P; no pool/Gateway")
             appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
+            appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
             appendLine("Workers: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
