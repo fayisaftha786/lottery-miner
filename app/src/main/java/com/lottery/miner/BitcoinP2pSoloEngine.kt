@@ -488,10 +488,13 @@ class BitcoinP2pSoloEngine(
         if (headers.isEmpty()) return
         val activeChain = chain ?: return
         val oldTip = activeChain.tip()
-        val lastHeader = BitcoinHeader.parseAndCheck(headers.last())
-        if (lastHeader.hashDisplay == oldTip.hashDisplay) return
+        val extension = activeChain.trimHeadersThroughCurrentTip(headers)
+        // Another peer may already have applied exactly the same tip while this
+        // message was queued. An empty extension is a duplicate, not a bad peer.
+        if (extension.isEmpty()) return
+
         val newTip = activeChain.appendHeaders(
-            headers,
+            extension,
             System.currentTimeMillis() / 1000L
         ) { validatedBatch ->
             waitForSyncSafety("Live peer header validation")
@@ -501,7 +504,11 @@ class BitcoinP2pSoloEngine(
             updateTipState(activeChain)
             tipChanged.set(true)
             scannerRef.get()?.cancel()
-            if (P2pSoloState.lastBlockHash == newTip.hashDisplay) {
+            val foundBlockObserved = P2pSoloState.lastBlockHash.isNotBlank() &&
+                extension.any { announced ->
+                    BitcoinHeader.parseAndCheck(announced).hashDisplay == P2pSoloState.lastBlockHash
+                }
+            if (foundBlockObserved) {
                 P2pSoloState.peerHeaderObserved = true
                 P2pSoloState.log("Found block appeared in a peer header announcement; confirmation depth is zero")
             } else {
