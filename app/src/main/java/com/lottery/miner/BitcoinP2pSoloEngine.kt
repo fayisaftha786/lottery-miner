@@ -558,9 +558,68 @@ class BitcoinP2pSoloEngine(
             }
         }
 
+        // A peer may extend the selected tip while this pass is running. Such a
+        // continuation can increase chainwork, but the peers counted for the old tip
+        // have not necessarily confirmed the newly selected tip. Recheck every live
+        // peer against the final best-work tip and count only exact tip matches.
+        var finalAgreement = 0
+        var confirmationRound = 0
+        while (confirmationRound < 3) {
+            finalAgreement = 0
+            var chainAdvanced = false
+            for (peer in peers.toList()) {
+                if (!running.get()) error("Mining stopped during final peer-quorum confirmation")
+                try {
+                    val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
+                        peer = peer,
+                        chain = bestChain.forkCopy(),
+                        onProgress = { tip, count ->
+                            P2pSoloState.status = "Final quorum check: height " + tip.height +
+                                " (" + count + " continuation headers)"
+                        },
+                        onValidatedHeaders = { batch ->
+                            waitForSyncSafety("Final peer-quorum confirmation")
+                            headerStore.appendValidatedBatch(batch)
+                        }
+                    )
+                    val checkedTip = confirmedChain.tip()
+                    val selectedTip = bestChain.tip()
+                    if (checkedTip.cumulativeChainWork > selectedTip.cumulativeChainWork) {
+                        bestChain = confirmedChain
+                        updateTipState(bestChain)
+                        chainAdvanced = true
+                        P2pSoloState.log(
+                            "Higher-work continuation found during final quorum check; " +
+                                "rechecking peers against the newly selected tip"
+                        )
+                        break
+                    }
+                    require(
+                        checkedTip.height == selectedTip.height &&
+                            checkedTip.hashDisplay == selectedTip.hashDisplay &&
+                            checkedTip.cumulativeChainWork == selectedTip.cumulativeChainWork
+                    ) {
+                        "peer did not confirm the exact selected best-work header tip"
+                    }
+                    finalAgreement++
+                } catch (e: Exception) {
+                    removePeer(peer)
+                    P2pSoloState.log(
+                        "Peer did not confirm the final selected tip: " +
+                            (e.message ?: e.javaClass.simpleName)
+                    )
+                }
+            }
+            if (chainAdvanced) {
+                confirmationRound++
+                continue
+            }
+            break
+        }
+        agreeingPeers = finalAgreement
         require(agreeingPeers >= MIN_INDEPENDENT_PEERS) {
-            "Only " + agreeingPeers + " network-prefix-diverse peer(s) verified the selected Mainnet chain; " +
-                "two are required before mining"
+            "Only " + agreeingPeers + " peer(s) confirmed the exact final best-work Mainnet tip; " +
+                "two network-prefix-diverse peers are required before mining"
         }
         val tip = bestChain.tip()
         P2pSoloState.peerAgreement = agreeingPeers.toString() +
