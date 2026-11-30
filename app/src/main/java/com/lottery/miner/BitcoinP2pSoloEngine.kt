@@ -58,6 +58,8 @@ class BitcoinP2pSoloEngine(
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
+    private val readerPeers = ConcurrentHashMap.newKeySet<BitcoinP2pPeer>()
+    private val quorumLost = AtomicBoolean(false)
     private val blockCache = ConcurrentHashMap<String, ByteArray>()
     private val totalHashes = AtomicLong(0L)
     private val scannerRef = AtomicReference<HundredLaneSha256dScanner?>(null)
@@ -123,6 +125,11 @@ class BitcoinP2pSoloEngine(
 
             var extraNonce = 1L
             while (running.get()) {
+                if (quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS) {
+                    recoverPeerQuorum()
+                    if (!running.get()) break
+                    if (peers.size < MIN_INDEPENDENT_PEERS) continue
+                }
                 // Clear the previous candidate's invalidation before taking the next
                 // chain snapshot. Never clear it after template construction: a peer
                 // tip arriving during construction must remain visible to the scanner.
@@ -166,7 +173,7 @@ class BitcoinP2pSoloEngine(
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
                         nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
-                        if (tipChanged.get() || !running.get()) {
+                        if (tipChanged.get() || quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS || !running.get()) {
                             scanner.cancel()
                         } else {
                             val now = SystemClock.elapsedRealtime()
@@ -734,6 +741,7 @@ class BitcoinP2pSoloEngine(
     /** Remove one socket and refresh connection-derived diagnostics atomically enough for UI snapshots. */
     private fun removePeer(peer: BitcoinP2pPeer) {
         try { peer.close() } catch (_: Exception) { }
+        readerPeers.remove(peer)
         peers.remove(peer)
         peerAddressByConnection.remove(peer)
         P2pSoloState.peerCount = peers.size
@@ -752,11 +760,70 @@ class BitcoinP2pSoloEngine(
     }
 
     private fun startPeerReaders() {
-        peers.forEachIndexed { index, peer ->
-            val thread = Thread({ peerReadLoop(index, peer) }, "bitcoin-p2p-peer-" + index)
-            thread.isDaemon = true
-            readerThreads.add(thread)
-            thread.start()
+        peers.forEach { peer ->
+            if (readerPeers.add(peer)) {
+                val index = peers.indexOf(peer)
+                val thread = Thread({ peerReadLoop(index, peer) }, "bitcoin-p2p-peer-" + index)
+                thread.isDaemon = true
+                readerThreads.add(thread)
+                thread.start()
+            }
+        }
+    }
+
+    /**
+     * Retry transient mobile-network failures, but never mine on a stale or
+     * uncorroborated chain. All sockets are closed before synchronization restarts.
+     */
+    private fun recoverPeerQuorum() {
+        if (!running.get()) return
+        scannerRef.get()?.cancel()
+        quorumLost.set(true)
+        P2pSoloState.status = "Peer quorum lost; reconnecting before mining resumes"
+        P2pSoloState.hashrate = 0.0
+        P2pSoloState.activeWorkers = 0
+        P2pSoloState.progressedLanes = 0
+        MinerState.hashrate = 0.0
+        MinerState.activeThreads = 0
+        peers.forEach { try { it.close() } catch (_: Exception) { } }
+        peers.clear()
+        peerAddressByConnection.clear()
+        readerPeers.clear()
+        P2pSoloState.peerCount = 0
+        P2pSoloState.peerAddresses = ""
+        P2pSoloState.peerAgreement = "quorum lost; mining paused until two independent peers revalidate the selected chain"
+
+        var delayMs = 2_000L
+        while (running.get() && peers.size < MIN_INDEPENDENT_PEERS) {
+            try {
+                P2pSoloState.status = "Recovering Bitcoin Mainnet peer connections"
+                connectToPeers()
+                val recoveredChain = synchronizeIndependentPeers()
+                chain = recoveredChain
+                updateTipState(recoveredChain)
+                peers.forEach { it.requestHeadersAnnouncements() }
+                quorumLost.set(false)
+                startPeerReaders()
+                P2pSoloState.log("Peer quorum restored after independent ancestry revalidation; mining may resume")
+                P2pSoloState.status = "Peer quorum restored; resuming SHA256d search"
+                return
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (failure: Exception) {
+                P2pSoloState.log("Peer recovery attempt failed: " + (failure.message ?: failure.javaClass.simpleName))
+                peers.forEach { try { it.close() } catch (_: Exception) { } }
+                peers.clear()
+                peerAddressByConnection.clear()
+                readerPeers.clear()
+                P2pSoloState.peerCount = 0
+                P2pSoloState.peerAddresses = ""
+                try { Thread.sleep(delayMs) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+                delayMs = (delayMs * 2L).coerceAtMost(30_000L)
+            }
         }
     }
 
@@ -805,10 +872,10 @@ class BitcoinP2pSoloEngine(
                     scannerRef.get()?.cancel()
                     running.set(false)
                 } else if (peers.size < MIN_INDEPENDENT_PEERS && running.get()) {
-                    P2pSoloState.status = "Peer quorum lost; mining stopped"
-                    P2pSoloState.peerAgreement = "only " + peers.size + " verified network-prefix-diverse peer(s) remain"
+                    quorumLost.set(true)
+                    P2pSoloState.status = "Peer quorum lost; mining paused for automatic recovery"
+                    P2pSoloState.peerAgreement = "only " + peers.size + " verified network-prefix-diverse peer(s) remain; revalidation required"
                     scannerRef.get()?.cancel()
-                    running.set(false)
                 }
                 break
             }
