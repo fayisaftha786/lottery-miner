@@ -11,7 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -39,7 +38,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etThreads: EditText
     private lateinit var etTemp: EditText
     private lateinit var etBatt: EditText
-    private lateinit var cbCharging: CheckBox
     private lateinit var btn: Button
     private lateinit var btnPoolStats: Button
     private lateinit var btnExportDiagnostics: Button
@@ -92,7 +90,6 @@ class MainActivity : AppCompatActivity() {
         etThreads = findViewById(R.id.etThreads)
         etTemp = findViewById(R.id.etTemp)
         etBatt = findViewById(R.id.etBatt)
-        cbCharging = findViewById(R.id.cbCharging)
         btn = findViewById(R.id.btnToggle)
         btnPoolStats = findViewById(R.id.btnPoolStats)
         btnExportDiagnostics = findViewById(R.id.btnExportDiagnostics)
@@ -124,7 +121,6 @@ class MainActivity : AppCompatActivity() {
         etThreads.setText(p.getInt("threads", minOf(8, maxOf(1, cores))).coerceIn(1, 8).toString())
         etTemp.setText(p.getFloat("maxTemp", 40f).toString())
         etBatt.setText(p.getInt("maxBatt", 100).toString())
-        cbCharging.isChecked = p.getBoolean("onlyCharging", false)
         lastBenchmarkHps = p.getString("lastBenchmarkHps", "0.0")?.toDoubleOrNull() ?: 0.0
         etMiningPower.setText(p.getString("miningPowerWatts", ""))
         etElectricityTariff.setText(p.getString("electricityTariff", ""))
@@ -599,20 +595,17 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "ബാറ്ററി പരിധി 10–100% ഇടയിൽ നൽകുക.", Toast.LENGTH_LONG).show()
             return
         }
-        val onlyCharging = cbCharging.isChecked
         getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
             .putString("address", addr)
             .putInt("threads", threads)
             .putFloat("maxTemp", maxTemp.toFloat())
             .putInt("maxBatt", maxBatt)
-            .putBoolean("onlyCharging", onlyCharging)
             .apply()
 
         val intent = Intent(this, MinerService::class.java)
             .setAction(MinerService.ACTION_START_P2P)
             .putExtra(MinerService.EXTRA_ADDRESS, addr)
             .putExtra(MinerService.EXTRA_THREADS, threads)
-            .putExtra(MinerService.EXTRA_ONLY_CHARGING, onlyCharging)
             .putExtra(MinerService.EXTRA_MAX_TEMP, maxTemp)
             .putExtra(MinerService.EXTRA_MAX_BATT, maxBatt)
         ContextCompat.startForegroundService(this, intent)
