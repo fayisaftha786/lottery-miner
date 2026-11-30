@@ -185,7 +185,10 @@ class BitcoinP2pSoloEngine(
                             ) {
                                 val nextSafety = readSafety()
                                 applySafety(nextSafety)
-                                if (nextSafety.workers != safety.workers) scanner.cancel()
+                                // A thermal/power policy reduction must stop this scan immediately.
+                                // A policy increase is safe to defer until the next candidate:
+                                // restarting here would discard already searched nonce work.
+                                if (nextSafety.workers < safety.workers) scanner.cancel()
                             }
                             MinerState.hashrate = progress.hashesPerSecond
                             MinerState.activeThreads = progress.activeExecutionWorkers
