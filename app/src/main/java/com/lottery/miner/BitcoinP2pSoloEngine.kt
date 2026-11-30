@@ -115,12 +115,14 @@ class BitcoinP2pSoloEngine(
             val hardware = Native.initCore()
             check(hardware >= 0) { "native SHA256d self-test failed" }
             MinerState.hwSha = hardware == 1
-            connectToPeers()
-            val selectedChain = synchronizeIndependentPeers()
-            chain = selectedChain
-            updateTipState(selectedChain)
-            peers.forEach { it.requestHeadersAnnouncements() }
-            startPeerReaders()
+            // Use the same retry + independent-quorum path on cold start as after
+            // a later disconnect. A temporary DNS/mobile-network failure must not
+            // permanently kill the foreground mining service before its loop begins.
+            quorumLost.set(true)
+            recoverPeerQuorum()
+            check(running.get() && !quorumLost.get() && peers.size >= MIN_INDEPENDENT_PEERS && chain != null) {
+                "Bitcoin Mainnet peer quorum could not be established"
+            }
             startPayoutMonitor()
 
             var extraNonce = 1L
@@ -785,6 +787,7 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.progressedLanes = 0
         MinerState.hashrate = 0.0
         MinerState.activeThreads = 0
+        MinerState.connected = false
         peers.forEach { try { it.close() } catch (_: Exception) { } }
         peers.clear()
         peerAddressByConnection.clear()
