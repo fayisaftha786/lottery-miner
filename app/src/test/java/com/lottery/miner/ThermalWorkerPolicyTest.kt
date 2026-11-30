@@ -60,7 +60,7 @@ class ThermalWorkerPolicyTest {
 
     @Test fun malformedManufacturerThresholdsAreIgnored() {
         val thresholds = mapOf(2 to Float.NaN, 3 to -0.5f)
-        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f).workerCount)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f, thresholds).workerCount)
     }
     @Test fun missingThermalApiIsReported() {
         assertEquals("NOT AVAILABLE", ThermalWorkerPolicy.label(null))
