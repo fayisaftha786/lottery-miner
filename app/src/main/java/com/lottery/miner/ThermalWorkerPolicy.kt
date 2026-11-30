@@ -55,8 +55,10 @@ internal object ThermalWorkerPolicy {
         val validThresholds = thermalThresholds.filter { (status, threshold) ->
             status in 1..6 && threshold.isFinite() && threshold >= 0f
         }
-        val moderateThreshold = validThresholds[MODERATE] ?: 0.65f
-        val severeThreshold = validThresholds[SEVERE] ?: 0.80f
+        val moderateThreshold = validThresholds[MODERATE] ?: 0.90f
+        // Android documents 1.0 as the severe-throttling headroom threshold.
+        // Use OEM values when available; never invent an earlier hard-stop threshold.
+        val severeThreshold = validThresholds[SEVERE] ?: 1.0f
         val statusLabel = label(thermalStatus) +
             if (validHeadroom) " · headroom %.2f".format(java.util.Locale.US, thermalHeadroom) else ""
         // Headroom also overrides stale NONE/LIGHT categorical statuses: some OEMs
