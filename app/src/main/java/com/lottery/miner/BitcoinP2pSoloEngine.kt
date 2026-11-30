@@ -96,6 +96,10 @@ class BitcoinP2pSoloEngine(
         peers.forEach { try { it.close() } catch (_: Exception) { } }
         worker?.let { thread ->
             if (thread !== Thread.currentThread()) {
+                // Wake the mining loop immediately when it is in a retry backoff,
+                // safety wait, or peer synchronization read. Closing sockets alone
+                // does not wake Thread.sleep() and can delay shutdown for 30 seconds.
+                thread.interrupt()
                 try { thread.join(6_000L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
             }
         }
