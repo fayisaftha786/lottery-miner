@@ -956,7 +956,6 @@ class BitcoinP2pSoloEngine(
         }
         val requested = when {
             battery == null -> 0
-            onlyCharging && !plugged -> 0
             batteryLimitHit || temperatureHot -> 0
             else -> configuredWorkers
         }
@@ -989,7 +988,6 @@ class BitcoinP2pSoloEngine(
         )
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
-            onlyCharging && !plugged -> "Waiting for charger"
             batteryLimitHit -> "Battery limit reached; cooling/power pause"
             temperatureHot -> "Battery temperature high; cooling pause"
             decision.reason.isNotEmpty() -> decision.reason
