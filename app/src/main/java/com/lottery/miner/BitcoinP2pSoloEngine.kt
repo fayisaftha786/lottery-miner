@@ -886,6 +886,9 @@ class BitcoinP2pSoloEngine(
                 break
             }
         }
+        // Reconnects create fresh reader threads; drop terminated readers so a long-running
+        // phone session does not retain one Thread object for every historical peer.
+        readerThreads.remove(Thread.currentThread())
     }
 
     @Synchronized
