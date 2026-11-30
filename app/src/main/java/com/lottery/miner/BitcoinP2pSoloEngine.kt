@@ -26,7 +26,6 @@ class BitcoinP2pSoloEngine(
     private val context: Context,
     private val payoutAddress: String,
     private val configuredWorkers: Int,
-    private val onlyCharging: Boolean,
     private val maxTemperatureC: Double,
     private val maximumBatteryPercent: Int
 ) {
