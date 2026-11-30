@@ -34,6 +34,8 @@ class BitcoinP2pSoloEngine(
         private const val MAX_PEERS = 5
         private const val NONCE_BATCH = 32_768
         private const val MAX_CACHED_BLOCKS = 8
+        private const val PEER_HEARTBEAT_INTERVAL_MS = 20_000L
+        private const val PEER_HEARTBEAT_TIMEOUT_MS = 45_000L
     }
 
     private data class Safety(
@@ -57,6 +59,8 @@ class BitcoinP2pSoloEngine(
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
+    private val heartbeatThreads = CopyOnWriteArrayList<Thread>()
+    private val expectedPongs = ConcurrentHashMap<BitcoinP2pPeer, AtomicReference<ByteArray?>>()
     private val readerPeers = ConcurrentHashMap.newKeySet<BitcoinP2pPeer>()
     private val quorumLost = AtomicBoolean(false)
     private val blockCache = ConcurrentHashMap<String, ByteArray>()
@@ -105,6 +109,7 @@ class BitcoinP2pSoloEngine(
             }
         }
         readerThreads.forEach { it.interrupt() }
+        heartbeatThreads.forEach { it.interrupt() }
         // Service teardown may call stop() again after the mining loop already
         // stopped itself. Preserve the useful failure/quorum/reorg status in that case.
         P2pSoloState.stop(if (wasRunning) "Stopped" else P2pSoloState.status)
@@ -810,6 +815,7 @@ class BitcoinP2pSoloEngine(
     private fun removePeer(peer: BitcoinP2pPeer) {
         try { peer.close() } catch (_: Exception) { }
         readerPeers.remove(peer)
+        expectedPongs.remove(peer)
         peers.remove(peer)
         peerAddressByConnection.remove(peer)
         P2pSoloState.peerCount = peers.size
@@ -831,11 +837,75 @@ class BitcoinP2pSoloEngine(
         peers.forEach { peer ->
             if (readerPeers.add(peer)) {
                 val index = peers.indexOf(peer)
-                val thread = Thread({ peerReadLoop(index, peer) }, "bitcoin-p2p-peer-" + index)
-                thread.isDaemon = true
-                readerThreads.add(thread)
-                thread.start()
+                val expectedPong = AtomicReference<ByteArray?>(null)
+                expectedPongs[peer] = expectedPong
+
+                val reader = Thread(
+                    { peerReadLoop(index, peer, expectedPong) },
+                    "bitcoin-p2p-peer-" + index
+                ).apply {
+                    isDaemon = true
+                    readerThreads.add(this)
+                    start()
+                }
+                val heartbeat = Thread(
+                    { peerHeartbeatLoop(peer, expectedPong) },
+                    "bitcoin-p2p-heartbeat-" + index
+                ).apply {
+                    isDaemon = true
+                    heartbeatThreads.add(this)
+                    start()
+                }
             }
+        }
+    }
+
+    /**
+     * Mobile networks can silently black-hole an established TCP socket without
+     * delivering FIN/RST. A ping must receive its matching pong within the timeout;
+     * otherwise close the socket so the normal peer-reader path drops quorum and
+     * triggers independent-chain revalidation before mining resumes.
+     */
+    private fun peerHeartbeatLoop(
+        peer: BitcoinP2pPeer,
+        expectedPong: AtomicReference<ByteArray?>
+    ) {
+        try {
+            while (running.get() && peers.contains(peer)) {
+                val nonceValue = System.nanoTime() xor peer.hashCode().toLong()
+                val nonce = ByteArray(8) { index ->
+                    (nonceValue ushr (index * 8)).toByte()
+                }
+                expectedPong.set(nonce)
+                peer.send("ping", nonce)
+
+                val sentAt = SystemClock.elapsedRealtime()
+                while (running.get() && peers.contains(peer) &&
+                    expectedPong.get() != null &&
+                    SystemClock.elapsedRealtime() - sentAt < PEER_HEARTBEAT_TIMEOUT_MS
+                ) {
+                    Thread.sleep(500L)
+                }
+                if (expectedPong.get() != null && running.get() && peers.contains(peer)) {
+                    P2pSoloState.log("Peer heartbeat timed out; closing stale P2P socket")
+                    peer.close()
+                    return
+                }
+                Thread.sleep(PEER_HEARTBEAT_INTERVAL_MS)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (failure: Exception) {
+            if (running.get() && peers.contains(peer)) {
+                P2pSoloState.log(
+                    "Peer heartbeat failed; closing socket: " +
+                        (failure.message ?: failure.javaClass.simpleName)
+                )
+                try { peer.close() } catch (_: Exception) { }
+            }
+        } finally {
+            expectedPongs.remove(peer, expectedPong)
+            heartbeatThreads.remove(Thread.currentThread())
         }
     }
 
@@ -858,6 +928,8 @@ class BitcoinP2pSoloEngine(
         peers.clear()
         peerAddressByConnection.clear()
         readerPeers.clear()
+        heartbeatThreads.forEach { it.interrupt() }
+        expectedPongs.clear()
         P2pSoloState.peerCount = 0
         P2pSoloState.peerAddresses = ""
         P2pSoloState.peerAgreement = "quorum lost; mining paused until two independent peers revalidate the selected chain"
@@ -896,7 +968,7 @@ class BitcoinP2pSoloEngine(
         }
     }
 
-    private fun peerReadLoop(index: Int, peer: BitcoinP2pPeer) {
+    private fun peerReadLoop(index: Int, peer: BitcoinP2pPeer, expectedPong: AtomicReference<ByteArray?>) {
         while (running.get()) {
             try {
                 val message = peer.receiveMessage()
@@ -922,6 +994,13 @@ class BitcoinP2pSoloEngine(
                                 P2pSoloState.log("Peer " + index +
                                     " requested an announced block; block payload sent")
                             }
+                        }
+                    }
+                    "pong" -> {
+                        require(message.payload.size == 8) { "invalid pong payload" }
+                        val expected = expectedPong.get()
+                        if (expected != null && expected.contentEquals(message.payload)) {
+                            expectedPong.compareAndSet(expected, null)
                         }
                     }
                     "sendheaders", "sendaddrv2", "wtxidrelay", "verack" ->
