@@ -1044,28 +1044,20 @@ class BitcoinP2pSoloEngine(
         // message was queued. An empty extension is a duplicate, not a bad peer.
         if (extension.isEmpty()) return
 
-        val newTip = activeChain.appendHeaders(
-            extension,
-            System.currentTimeMillis() / 1000L
-        ) { validatedBatch ->
-            waitForSyncSafety("Live peer header validation")
-            headerStore.appendValidatedBatch(validatedBatch)
-        }
-        if (newTip.hashDisplay != oldTip.hashDisplay) {
-            updateTipState(activeChain)
-            tipChanged.set(true)
-            scannerRef.get()?.cancel()
-            val foundBlockObserved = P2pSoloState.lastBlockHash.isNotBlank() &&
-                extension.any { announced ->
-                    BitcoinHeader.parseAndCheck(announced).hashDisplay == P2pSoloState.lastBlockHash
-                }
-            if (foundBlockObserved) {
-                P2pSoloState.peerHeaderObserved = true
-                P2pSoloState.log("Found block appeared in a peer header announcement; confirmation depth is zero")
-            } else {
-                P2pSoloState.log("New peer header passed contextual rules; stale mining work cancelled")
-            }
-        }
+        // A single unsolicited header announcement is not an independent quorum.
+        // Do not advance the mining tip from one peer: pause immediately and let the
+        // normal recovery path reconnect and revalidate the candidate ancestry against
+        // two network-prefix-diverse peers before any new candidate is constructed.
+        quorumLost.set(true)
+        tipChanged.set(true)
+        P2pSoloState.peerAgreement =
+            "new header announced by one peer; independent best-work revalidation required"
+        P2pSoloState.status = "New Mainnet header announced; mining paused for peer-quorum revalidation"
+        P2pSoloState.log(
+            "Peer announced a header beyond the selected tip; stale work cancelled and " +
+                "independent peer quorum revalidation required"
+        )
+        scannerRef.get()?.cancel()
     }
 
     private fun updateTipState(activeChain: BitcoinMainnetHeaderChain) {
