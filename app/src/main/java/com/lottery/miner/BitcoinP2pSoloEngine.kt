@@ -1003,9 +1003,12 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.pauseReason = if (safety.workers == 0) safety.reason else ""
         P2pSoloState.allowedWorkers = safety.workers
         if (safety.workers == 0) {
+            // No scanner should be active after a fail-safe pause. Report actual
+            // execution as zero; allowedWorkers is maintained separately below.
             P2pSoloState.activeWorkers = 0
             P2pSoloState.hashrate = 0.0
             MinerState.hashrate = 0.0
+            MinerState.activeThreads = 0
         }
         MinerState.batteryAvailable = safety.battery != null
         MinerState.battery = safety.battery ?: 0
@@ -1013,7 +1016,8 @@ class BitcoinP2pSoloEngine(
         MinerState.tempAvailable = safety.temperatureC != null
         MinerState.tempC = safety.temperatureC ?: Double.NaN
         MinerState.androidThermalStatus = safety.thermalLabel
-        MinerState.activeThreads = safety.workers
+        // activeThreads is the scanner's measured live worker count, not the
+        // policy's allowed worker cap. Progress callbacks update it from native execution.
         MinerState.totalThreads = configuredWorkers
         MinerState.pauseReason = if (safety.reason.isNotEmpty()) safety.reason else ""
     }
