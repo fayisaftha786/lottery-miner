@@ -90,12 +90,13 @@
                 android:singleLine="true" />
         </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/cbCharging"
-            android:layout_width="wrap_content"
+        <TextView
+            android:id="@+id/tvChargingPolicy"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:checked="true"
-            android:text="ചാർജിൽ ഇരിക്കുമ്പോൾ മാത്രം" />
+            android:padding="8dp"
+            android:text="ചാർജർ കണക്ട് ചെയ്യുമ്പോഴും ഊരുമ്പോഴും mining തുടരും. ബാറ്ററി, temperature, Android thermal safety മാത്രം pause ചെയ്യാം."
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnToggle"
