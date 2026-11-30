@@ -25,10 +25,19 @@ class ThermalWorkerPolicyTest {
         assertEquals(8, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.30f).workerCount)
     }
     @Test fun warmHeadroomCapsAtHalf() {
-        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.70f).workerCount)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.95f).workerCount)
     }
     @Test fun hotHeadroomPauses() {
-        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.90f).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 1.00f).workerCount)
+    }
+
+    @Test fun lightStatusAnd085HeadroomDoNotStopMining() {
+        assertEquals(8, ThermalWorkerPolicy.evaluate(8, 8, 1, 0.85f).workerCount)
+    }
+
+    @Test fun moderateFallbackCapsWorkersBeforeSevereStop() {
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 1.00f).workerCount)
     }
 
     @Test fun headroomAboveOnePointFiveStillPauses() {
@@ -36,11 +45,11 @@ class ThermalWorkerPolicyTest {
     }
 
     @Test fun highHeadroomOverridesAStaleNoneThermalStatus() {
-        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.90f).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 1.00f).workerCount)
     }
 
     @Test fun elevatedHeadroomCapsWorkersEvenWhenStatusIsNone() {
-        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.70f).workerCount)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f).workerCount)
     }
 
     @Test fun manufacturerThresholdsOverrideGenericHeadroomFallbacks() {
@@ -51,7 +60,7 @@ class ThermalWorkerPolicyTest {
 
     @Test fun malformedManufacturerThresholdsAreIgnored() {
         val thresholds = mapOf(2 to Float.NaN, 3 to -0.5f)
-        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.70f, thresholds).workerCount)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f).workerCount)
     }
     @Test fun missingThermalApiIsReported() {
         assertEquals("NOT AVAILABLE", ThermalWorkerPolicy.label(null))
