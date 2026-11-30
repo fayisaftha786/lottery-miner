@@ -70,6 +70,7 @@ class BitcoinP2pSoloEngine(
     @Volatile private var temperatureHot = false
     @Volatile private var batteryLimitHit = false
     @Volatile private var cachedThermalThresholds: Map<Int, Float>? = null
+    @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
 
     init {
         require(Util.isValidBitcoinAddress(payoutAddress)) { "valid Bitcoin Mainnet payout address required" }
@@ -972,18 +973,25 @@ class BitcoinP2pSoloEngine(
                 pm.getThermalHeadroom(10)
             }
         } else Float.NaN
-        // API 35 exposes OEM-calibrated forecast thresholds. They are static
-        // device metadata, so fetch once instead of allocating/querying a new map
-        // during every one-second mining safety check.
+        // API 35+ exposes OEM-calibrated forecast thresholds. Android 16 can
+        // update these thresholds while the device state changes, so refresh them
+        // periodically rather than treating them as immutable process metadata.
         val thermalThresholds = if (Build.VERSION.SDK_INT >= 35) {
-            cachedThermalThresholds ?: run {
+            val now = SystemClock.elapsedRealtime()
+            val cached = cachedThermalThresholds
+            if (cached == null || cachedThermalThresholdsAtMs == Long.MIN_VALUE ||
+                now - cachedThermalThresholdsAtMs >= 60_000L
+            ) {
                 val fetched = try {
                     pm.getThermalHeadroomThresholds().toMap()
                 } catch (_: Exception) {
-                    emptyMap()
+                    cached ?: emptyMap()
                 }
                 cachedThermalThresholds = fetched
+                cachedThermalThresholdsAtMs = now
                 fetched
+            } else {
+                cached
             }
         } else emptyMap()
         val decision = ThermalWorkerPolicy.evaluate(
