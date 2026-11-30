@@ -84,7 +84,7 @@ class MinerService : Service() {
             host = i.getStringExtra(EXTRA_HOST) ?: MinerDefaults.POOL_HOST,
             port = i.getIntExtra(EXTRA_PORT, MinerDefaults.POOL_PORT),
             threads = i.getIntExtra(EXTRA_THREADS, 1),
-            onlyCharging = false, // Charger state must not pause or resume direct P2P mining.
+            onlyCharging = i.getBooleanExtra(EXTRA_ONLY_CHARGING, true),
             maxTemp = i.getDoubleExtra(EXTRA_MAX_TEMP, 40.0),
             maxBattery = i.getIntExtra(EXTRA_MAX_BATT, 100)
         )
@@ -112,7 +112,6 @@ class MinerService : Service() {
             context = applicationContext,
             payoutAddress = i.getStringExtra(EXTRA_ADDRESS) ?: "",
             configuredWorkers = i.getIntExtra(EXTRA_THREADS, 8),
-            onlyCharging = i.getBooleanExtra(EXTRA_ONLY_CHARGING, true),
             maxTemperatureC = i.getDoubleExtra(EXTRA_MAX_TEMP, 40.0),
             maximumBatteryPercent = i.getIntExtra(EXTRA_MAX_BATT, 100)
         )
