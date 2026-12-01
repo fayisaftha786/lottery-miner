@@ -1,9 +1,9 @@
 package com.lottery.miner
 
+import java.math.BigInteger
+
 /** Signals an unsolicited header branch that does not contain the selected active tip. */
 class CompetingHeaderBranchException(message: String) : IllegalArgumentException(message)
-
-import java.math.BigInteger
 
 /**
  * Sequential Bitcoin Mainnet header-chain validator from the hard-coded genesis
