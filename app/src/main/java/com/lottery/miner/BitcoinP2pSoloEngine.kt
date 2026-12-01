@@ -181,6 +181,7 @@ class BitcoinP2pSoloEngine(
                 val lastProgressHashes = AtomicLong(0L)
                 val lastPolicyCheck = AtomicLong(0L)
                 val nonceSpaceCompleted = AtomicBoolean(false)
+                var scanFailure: Exception? = null
                 val found = try {
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
@@ -218,6 +219,9 @@ class BitcoinP2pSoloEngine(
                             }
                         }
                     }
+                } catch (failure: Exception) {
+                    scanFailure = failure
+                    null
                 } finally {
                     scannerRef.compareAndSet(scanner, null)
                 }
@@ -231,6 +235,7 @@ class BitcoinP2pSoloEngine(
                 MinerState.totalHashes = totalHashes.get()
                 P2pSoloState.totalHashes = totalHashes.get()
                 if (!running.get()) break
+                scanFailure?.let { throw it }
 
                 if (tipChanged.get()) {
                     extraNonce = 1L
