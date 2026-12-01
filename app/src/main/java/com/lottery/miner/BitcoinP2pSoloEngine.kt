@@ -229,7 +229,9 @@ class BitcoinP2pSoloEngine(
                 // Commit every completed hash batch before any stop/peer-loss exit.
                 // The previous order dropped the last candidate's hashes if stop() or
                 // a competing-header reader cleared running while scan() was returning.
-                val candidateHashes = found?.totalHashes ?: lastProgressHashes.get()
+                // The scanner's final callback includes any worker batches that
+                // completed after the first worker found a target hit.
+                val candidateHashes = lastProgressHashes.get()
                 totalHashes.addAndGet(candidateHashes)
                 P2pSoloState.currentCandidateHashes = candidateHashes
                 MinerState.totalHashes = totalHashes.get()
