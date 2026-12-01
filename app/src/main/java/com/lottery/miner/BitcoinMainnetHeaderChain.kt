@@ -1,5 +1,8 @@
 package com.lottery.miner
 
+/** Signals an unsolicited header branch that does not contain the selected active tip. */
+class CompetingHeaderBranchException(message: String) : IllegalArgumentException(message)
+
 import java.math.BigInteger
 
 /**
@@ -101,8 +104,10 @@ class BitcoinMainnetHeaderChain private constructor(
         if (lastKnownIndex >= 0) return headers.drop(lastKnownIndex + 1)
 
         val firstPreviousHash = headers.first().copyOfRange(4, 36)
-        require(firstPreviousHash.contentEquals(currentTip.hashInternal)) {
-            "peer announced a competing or stale header branch; current tip is not in its ancestry batch"
+        if (!firstPreviousHash.contentEquals(currentTip.hashInternal)) {
+            throw CompetingHeaderBranchException(
+                "peer announced a competing or stale header branch; current tip is not in its ancestry batch"
+            )
         }
         return headers
     }
