@@ -3,10 +3,13 @@ package com.lottery.miner
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -44,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnVerifyPayout: Button
     private lateinit var btnBenchmark: Button
     private lateinit var tvBenchmark: TextView
+    private lateinit var btnMultiCoreBenchmark: Button
+    private lateinit var tvMultiCoreBenchmark: TextView
     private lateinit var etMiningPower: EditText
     private lateinit var etElectricityTariff: EditText
     private lateinit var etPoolFee: EditText
@@ -96,6 +101,8 @@ class MainActivity : AppCompatActivity() {
         btnVerifyPayout = findViewById(R.id.btnVerifyPayout)
         btnBenchmark = findViewById(R.id.btnBenchmark)
         tvBenchmark = findViewById(R.id.tvBenchmark)
+        btnMultiCoreBenchmark = findViewById(R.id.btnMultiCoreBenchmark)
+        tvMultiCoreBenchmark = findViewById(R.id.tvMultiCoreBenchmark)
         etMiningPower = findViewById(R.id.etMiningPower)
         etElectricityTariff = findViewById(R.id.etElectricityTariff)
         etPoolFee = findViewById(R.id.etPoolFee)
@@ -131,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         btnExportDiagnostics.setOnClickListener { exportVerificationReport() }
         btnVerifyPayout.setOnClickListener { verifyLatestPayout() }
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
+        btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
         // This build is configured for direct phone-to-Bitcoin-Mainnet P2P only.
@@ -193,6 +201,7 @@ class MainActivity : AppCompatActivity() {
         }
         benchmarkRunning = true
         btnBenchmark.isEnabled = false
+        btnMultiCoreBenchmark.isEnabled = false
         btn.isEnabled = false
         tvBenchmark.text = "ADAPTIVE MINING LAB\nSHA-256d benchmark നടക്കുന്നു…\nPool connection ഇല്ല; share submit ചെയ്യില്ല."
         Thread {
@@ -215,6 +224,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     benchmarkRunning = false
                     btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
                     btn.isEnabled = true
                 }
             } catch (e: Exception) {
@@ -222,10 +232,120 @@ class MainActivity : AppCompatActivity() {
                     tvBenchmark.text = "Benchmark failed: ${e.message ?: e.javaClass.simpleName}"
                     benchmarkRunning = false
                     btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
                     btn.isEnabled = true
                 }
             }
         }.start()
+    }
+
+    private fun runMultiCoreBenchmark() {
+        val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
+            Toast.makeText(this, "Multi-core benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!benchmarkSafetyAllowed()) {
+            Toast.makeText(this, "Battery/thermal safety guard കാരണം benchmark ഇപ്പോൾ അനുവദിക്കുന്നില്ല.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        benchmarkRunning = true
+        btnBenchmark.isEnabled = false
+        btnMultiCoreBenchmark.isEnabled = false
+        btn.isEnabled = false
+        tvMultiCoreBenchmark.text =
+            "ADAPTIVE MINING LAB\n1–" + maxWorkers + " CPU workers അളക്കുന്നു…\nMining, network, pool share submission എല്ലാം നിർത്തിയിരിക്കണം."
+
+        Thread {
+            try {
+                val result = MultiCoreSha256dBenchmark.run(
+                    maxWorkers = maxWorkers,
+                    durationPerWorkerMillis = 2_500L,
+                    shouldContinue = { benchmarkSafetyAllowed() },
+                    onStageComplete = { stage ->
+                        runOnUiThread {
+                            tvMultiCoreBenchmark.text =
+                                "ADAPTIVE MINING LAB · MULTI-CORE\n" +
+                                "Completed " + stage.workers + "/" + maxWorkers + " workers: " +
+                                String.format(Locale.US, "%.2f MH/s", stage.hashesPerSecond / 1_000_000.0)
+                        }
+                    }
+                )
+                runOnUiThread {
+                    val suggestedWorkers = result.recommendedWorkers
+                    val suggestedRate = result.recommendedHashrateHps
+                    etThreads.setText(suggestedWorkers.toString())
+                    getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                        .putInt("threads", suggestedWorkers)
+                        .putString("lastMultiCoreBenchmarkHps", suggestedRate.toString())
+                        .putInt("lastMultiCoreBenchmarkWorkers", suggestedWorkers)
+                        .apply()
+
+                    tvMultiCoreBenchmark.text = buildString {
+                        appendLine("ADAPTIVE MINING LAB · MULTI-CORE MEASUREMENT")
+                        appendLine("Algorithm: Bitcoin SHA-256d · ARM hardware: " + if (result.hardwareSha) "ON" else "OFF")
+                        result.measurements.forEach { measurement ->
+                            appendLine(
+                                measurement.workers.toString() + " worker(s): " +
+                                String.format(Locale.US, "%.2f MH/s", measurement.hashesPerSecond / 1_000_000.0) +
+                                " · " + measurement.elapsedMillis + " ms · " + measurement.hashes + " hashes"
+                            )
+                        }
+                        appendLine("Suggested setting: " + suggestedWorkers + " workers")
+                        appendLine(
+                            "Suggested rate: " +
+                            String.format(Locale.US, "%.2f MH/s", suggestedRate / 1_000_000.0)
+                        )
+                        appendLine("Rule: fewest workers within 3% of the fastest measured rate, to avoid needless heat.")
+                        appendLine("CPU threads field updated; review it before starting mining.")
+                        appendLine("Local synthetic-header benchmark only. No P2P, pool shares, block, or earnings.")
+                    }
+                    benchmarkRunning = false
+                    btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
+                    btn.isEnabled = true
+                }
+            } catch (problem: Exception) {
+                runOnUiThread {
+                    tvMultiCoreBenchmark.text =
+                        "Multi-core benchmark stopped/failed: " + (problem.message ?: problem.javaClass.simpleName) + "\n" +
+                        "No mining work or shares were submitted."
+                    benchmarkRunning = false
+                    btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
+                    btn.isEnabled = true
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * Abort at Android MODERATE thermal status, below 25% battery, or at the
+     * configured battery-temperature limit (capped at 42°C for this benchmark).
+     */
+    private fun benchmarkSafetyAllowed(): Boolean {
+        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        if (level < 0 || scale <= 0) return false
+        val batteryPercent = level * 100 / scale
+        if (batteryPercent < 25) return false
+
+        val rawTemperature = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+        val batteryTemperature = if (rawTemperature > 0) rawTemperature / 10.0 else Double.NaN
+        val configuredLimit = etTemp.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
+        val benchmarkLimit = minOf(42.0, configuredLimit)
+        if (batteryTemperature.isFinite() && batteryTemperature >= benchmarkLimit) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (powerManager.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
+        }
+        return true
     }
 
     private fun refreshBitcoinProfitability() {
