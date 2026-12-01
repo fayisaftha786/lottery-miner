@@ -943,7 +943,7 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.peerAgreement = "quorum lost; mining paused until two independent peers revalidate the selected chain"
 
         var delayMs = 2_000L
-        while (running.get() && peers.size < MIN_INDEPENDENT_PEERS) {
+        while (running.get() && (quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS)) {
             try {
                 P2pSoloState.status = "Recovering Bitcoin Mainnet peer connections"
                 connectToPeers()
