@@ -826,10 +826,13 @@ class BitcoinP2pSoloEngine(
     /** Keep peer-agreement telemetry aligned with the peers still connected. */
     private fun refreshPeerAgreementAfterDisconnect() {
         val count = peers.size
-        P2pSoloState.peerAgreement = if (count >= MIN_INDEPENDENT_PEERS) {
-            "$count network-prefix-diverse peer(s) remain from the verified startup ancestry check"
-        } else {
-            "only $count verified network-prefix-diverse peer(s) remain; quorum unavailable"
+        P2pSoloState.peerAgreement = when {
+            count < MIN_INDEPENDENT_PEERS ->
+                "only $count connected peer(s) remain; independent quorum unavailable"
+            quorumLost.get() ->
+                "$count peer(s) connected; selected-tip revalidation is pending"
+            else ->
+                "$count peer(s) remain from the last independent selected-tip verification"
         }
     }
 
@@ -921,6 +924,11 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.hashrate = 0.0
         P2pSoloState.activeWorkers = 0
         P2pSoloState.progressedLanes = 0
+        // Do not leave the previous candidate's per-lane work visible while
+        // quorum is being rebuilt. Cumulative totalHashes is intentionally kept.
+        P2pSoloState.laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        P2pSoloState.currentBlockTarget = null
+        P2pSoloState.currentNetworkDifficulty = 0.0
         MinerState.hashrate = 0.0
         MinerState.activeThreads = 0
         MinerState.connected = false
