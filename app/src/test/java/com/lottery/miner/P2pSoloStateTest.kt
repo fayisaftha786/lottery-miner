@@ -16,6 +16,31 @@ class P2pSoloStateTest {
         assertEquals(before + 2L, P2pSoloState.logVersion)
     }
 
+    @Test fun candidateLaneCountsMustMatchCandidateTotalAndSurviveStop() {
+        P2pSoloState.reset(8)
+        val laneCounts = List(NonceLanes.DEFAULT_LANES) { index ->
+            if (index % 10 == 0) 10L else 0L
+        }
+
+        P2pSoloState.updateCandidateProgress(laneCounts.sum(), laneCounts)
+
+        assertEquals(100L, P2pSoloState.currentCandidateHashes)
+        assertEquals(100L, P2pSoloState.laneHashes.sum())
+        assertEquals(10, P2pSoloState.progressedLanes)
+
+        P2pSoloState.stop("Peer quorum lost")
+        assertEquals(100L, P2pSoloState.currentCandidateHashes)
+        assertEquals(100L, P2pSoloState.laneHashes.sum())
+        assertEquals(10, P2pSoloState.progressedLanes)
+    }
+
+    @Test fun candidateProgressRejectsMismatchedLaneTotals() {
+        P2pSoloState.reset(8)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(100L, List(NonceLanes.DEFAULT_LANES) { 0L })
+        }
+    }
+
     @Test fun screenLogSnapshotCanBeBoundedWithoutTruncatingDiagnosticsLog() {
         P2pSoloState.reset(8)
         repeat(25) { index -> P2pSoloState.log("event-$index") }
