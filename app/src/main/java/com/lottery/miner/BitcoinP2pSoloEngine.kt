@@ -169,8 +169,9 @@ class BitcoinP2pSoloEngine(
 
                 P2pSoloState.allowedWorkers = safety.workers
                 P2pSoloState.activeWorkers = 0
-                P2pSoloState.progressedLanes = 0
-                P2pSoloState.laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+                P2pSoloState.updateCandidateProgress(
+                    0L, List(NonceLanes.DEFAULT_LANES) { 0L }
+                )
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = safety.workers,
                     batchSize = NONCE_BATCH,
@@ -184,6 +185,10 @@ class BitcoinP2pSoloEngine(
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
                         nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
+                        P2pSoloState.updateCandidateProgress(progress.totalHashes, progress.laneHashes)
+                        val sessionHashes = totalHashes.get() + progress.totalHashes
+                        P2pSoloState.totalHashes = sessionHashes
+                        MinerState.totalHashes = sessionHashes
                         if (tipChanged.get() || quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS || !running.get()) {
                             scanner.cancel()
                         } else {
@@ -202,14 +207,10 @@ class BitcoinP2pSoloEngine(
                             MinerState.hashrate = progress.hashesPerSecond
                             MinerState.activeThreads = progress.activeExecutionWorkers
                             MinerState.totalThreads = configuredWorkers
-                            MinerState.totalHashes = totalHashes.get() + progress.totalHashes
                             P2pSoloState.hashrate = progress.hashesPerSecond
-                            P2pSoloState.totalHashes = totalHashes.get() + progress.totalHashes
                             // Physical CPU execution threads and logical nonce lanes
                             // are separate counters. A lane is not an extra CPU core.
                             P2pSoloState.activeWorkers = progress.activeExecutionWorkers
-                            P2pSoloState.progressedLanes = progress.laneHashes.count { it > 0L }
-                            P2pSoloState.laneHashes = progress.laneHashes
                             P2pSoloState.status = if (progress.nonceSpaceCompleted) {
                                 "Nonce space completed; rotating ExtraNonce"
                             } else {
@@ -221,14 +222,15 @@ class BitcoinP2pSoloEngine(
                     scannerRef.compareAndSet(scanner, null)
                 }
 
-                if (!running.get()) break
-                if (found != null) {
-                    totalHashes.addAndGet(found.totalHashes)
-                } else {
-                    totalHashes.addAndGet(lastProgressHashes.get())
-                }
+                // Commit every completed hash batch before any stop/peer-loss exit.
+                // The previous order dropped the last candidate's hashes if stop() or
+                // a competing-header reader cleared running while scan() was returning.
+                val candidateHashes = found?.totalHashes ?: lastProgressHashes.get()
+                totalHashes.addAndGet(candidateHashes)
+                P2pSoloState.currentCandidateHashes = candidateHashes
                 MinerState.totalHashes = totalHashes.get()
                 P2pSoloState.totalHashes = totalHashes.get()
+                if (!running.get()) break
 
                 if (tipChanged.get()) {
                     extraNonce = 1L
@@ -924,10 +926,8 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.status = "Peer quorum lost; reconnecting before mining resumes"
         P2pSoloState.hashrate = 0.0
         P2pSoloState.activeWorkers = 0
-        P2pSoloState.progressedLanes = 0
-        // Do not leave the previous candidate's per-lane work visible while
-        // quorum is being rebuilt. Cumulative totalHashes is intentionally kept.
-        P2pSoloState.laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        // Preserve the last candidate's coherent lane/hash snapshot for diagnostics.
+        // No worker is active while quorum is being rebuilt; a new candidate resets it.
         P2pSoloState.currentBlockTarget = null
         P2pSoloState.currentNetworkDifficulty = 0.0
         MinerState.hashrate = 0.0
@@ -1023,11 +1023,17 @@ class BitcoinP2pSoloEngine(
                 if (running.get()) P2pSoloState.log("Peer " + index + " disconnected/invalid: " + e.message)
                 removePeer(peer)
                 if (e.message?.contains("competing or stale header branch", ignoreCase = true) == true) {
-                    P2pSoloState.peerAgreement = "possible competing Mainnet branch detected; selected-chain quorum invalidated"
-                    P2pSoloState.status = "Stopped: possible Mainnet reorganization; resync required"
-                    P2pSoloState.log("Competing header branch observed; stale-tip mining stopped fail-closed")
+                    quorumLost.set(true)
+                    tipChanged.set(true)
+                    P2pSoloState.peerAgreement =
+                        "possible competing Mainnet branch detected; two-peer best-work revalidation required"
+                    P2pSoloState.status =
+                        "Possible Mainnet reorganization; mining paused for independent peer revalidation"
+                    P2pSoloState.log(
+                        "Competing header branch observed; offending peer removed; " +
+                            "automatic independent quorum recovery started"
+                    )
                     scannerRef.get()?.cancel()
-                    running.set(false)
                 } else if (peers.size < MIN_INDEPENDENT_PEERS && running.get()) {
                     quorumLost.set(true)
                     P2pSoloState.status = "Peer quorum lost; mining paused for automatic recovery"
