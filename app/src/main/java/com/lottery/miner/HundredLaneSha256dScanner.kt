@@ -126,8 +126,11 @@ class HundredLaneSha256dScanner(
                         check(countFound in 0..foundNonces.size) {
                             "native strided scan failed: $countFound"
                         }
-                        total.addAndGet(batch.count.toLong())
-                        laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                        // Keep total and per-lane counts atomic as one progress snapshot.
+                        synchronized(progressLock) {
+                            total.addAndGet(batch.count.toLong())
+                            laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                        }
 
                         if (countFound > 0) {
                             val nonce = foundNonces[0].toLong() and 0xffffffffL
@@ -165,7 +168,6 @@ class HundredLaneSha256dScanner(
             if (stopRequested.get()) pool.shutdownNow() else pool.shutdown()
             if (!pool.awaitTermination(5, TimeUnit.SECONDS)) pool.shutdownNow()
         }
-        failed.get()?.let { throw IllegalStateException("SHA256d lane failed", it) }
         val result = found.get()
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
         val count = total.get()
@@ -182,6 +184,9 @@ class HundredLaneSha256dScanner(
                 result == null && !stopRequested.get() && completedLanes
             ))
         } catch (_: Exception) { }
+        // Publish the final coherent counter snapshot before surfacing a worker failure,
+        // so the owner can account for every completed hash batch.
+        failed.get()?.let { throw IllegalStateException("SHA256d lane failed", it) }
         if (result != null) {
             return result.copy(
                 totalHashes = count,
