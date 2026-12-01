@@ -77,7 +77,7 @@ class BitcoinMainnetHeaderAnnouncementMergeTest {
         val chain = BitcoinMainnetHeaderChain.fromGenesis()
         val forkHeader = ByteArray(80)
 
-        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+        org.junit.Assert.assertThrows(CompetingHeaderBranchException::class.java) {
             chain.trimHeadersThroughCurrentTip(listOf(forkHeader))
         }
     }
