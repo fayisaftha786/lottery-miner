@@ -260,7 +260,8 @@ class BitcoinP2pSoloEngine(
                     // whose previous-hash field no longer matches the active chain.
                     val currentTip = chain?.tip()
                     val candidatePreviousHash = foundBlock.blockBytes.copyOfRange(4, 36)
-                    if (tipChanged.get() || currentTip == null ||
+                    if (tipChanged.get() || quorumLost.get() ||
+                        peers.size < MIN_INDEPENDENT_PEERS || currentTip == null ||
                         candidate.height != currentTip.height + 1L ||
                         !candidatePreviousHash.contentEquals(currentTip.hashInternal)
                     ) {
