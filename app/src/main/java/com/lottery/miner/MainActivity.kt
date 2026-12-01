@@ -211,10 +211,16 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     lastBenchmarkHps = result.hashesPerSecond
                     getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                        .putString("lastBenchmarkHps", result.hashesPerSecond.toString()).apply()
+                        .putString("lastBenchmarkHps", result.hashesPerSecond.toString())
+                        .putLong("lastBenchmarkHashes", result.hashes)
+                        .putLong("lastBenchmarkElapsedMillis", result.elapsedMillis)
+                        .putBoolean("lastBenchmarkHardwareSha", result.hardwareSha)
+                        .putLong("lastBenchmarkAtMillis", System.currentTimeMillis())
+                        .apply()
                     tvBenchmark.text = buildString {
                         appendLine("ADAPTIVE MINING LAB · LOCAL MEASUREMENT")
                         appendLine("Algorithm: Bitcoin SHA-256d")
+                        appendLine("Workers: 1 physical CPU worker (single-worker measurement)")
                         appendLine("Measured: ${Util.fmtRate(result.hashesPerSecond)}")
                         appendLine("Hashes: ${result.hashes}")
                         appendLine("Duration: ${result.elapsedMillis} ms")
@@ -281,10 +287,21 @@ class MainActivity : AppCompatActivity() {
                     val suggestedWorkers = result.recommendedWorkers
                     val suggestedRate = result.recommendedHashrateHps
                     etThreads.setText(suggestedWorkers.toString())
+                    val measurementRecord = result.measurements.joinToString(";") { measurement ->
+                        listOf(
+                            measurement.workers.toString(),
+                            measurement.hashes.toString(),
+                            measurement.elapsedMillis.toString(),
+                            measurement.hashesPerSecond.toString()
+                        ).joinToString(",")
+                    }
                     getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
                         .putInt("threads", suggestedWorkers)
                         .putString("lastMultiCoreBenchmarkHps", suggestedRate.toString())
                         .putInt("lastMultiCoreBenchmarkWorkers", suggestedWorkers)
+                        .putString("lastMultiCoreBenchmarkMeasurements", measurementRecord)
+                        .putBoolean("lastMultiCoreBenchmarkHardwareSha", result.hardwareSha)
+                        .putLong("lastMultiCoreBenchmarkAtMillis", System.currentTimeMillis())
                         .apply()
 
                     tvMultiCoreBenchmark.text = buildString {
@@ -510,6 +527,18 @@ class MainActivity : AppCompatActivity() {
         } catch (failure: Exception) {
             "INTEGRITY ERROR: ${failure.message ?: failure.javaClass.simpleName}"
         }
+        val benchmarkPreferences = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        val singleBenchmarkRate = benchmarkPreferences.getString("lastBenchmarkHps", null)?.toDoubleOrNull()
+        val singleBenchmarkHashes = benchmarkPreferences.getLong("lastBenchmarkHashes", 0L)
+        val singleBenchmarkDuration = benchmarkPreferences.getLong("lastBenchmarkElapsedMillis", 0L)
+        val singleBenchmarkHardware = benchmarkPreferences.getBoolean("lastBenchmarkHardwareSha", false)
+        val singleBenchmarkAt = benchmarkPreferences.getLong("lastBenchmarkAtMillis", 0L)
+        val multiBenchmarkRate = benchmarkPreferences.getString("lastMultiCoreBenchmarkHps", null)?.toDoubleOrNull()
+        val multiBenchmarkWorkers = benchmarkPreferences.getInt("lastMultiCoreBenchmarkWorkers", 0)
+        val multiBenchmarkRows = benchmarkPreferences.getString("lastMultiCoreBenchmarkMeasurements", "").orEmpty()
+        val multiBenchmarkHardware = benchmarkPreferences.getBoolean("lastMultiCoreBenchmarkHardwareSha", false)
+        val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
+        val candidateLaneTotal = P2pSoloState.laneHashes.fold(0L) { sum, value -> sum + value }
         val candidateTarget = P2pSoloState.currentBlockTarget
         val measuredRate = P2pSoloState.hashrate
         val expectedBlockSeconds = if (candidateTarget != null && measuredRate > 0.0) {
@@ -530,13 +559,51 @@ class MainActivity : AppCompatActivity() {
             appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
-            appendLine("Hashrate/total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Hashrate/session total hashes: \${Util.fmtRate(P2pSoloState.hashrate)}/\${P2pSoloState.totalHashes}")
+            appendLine("Last/current candidate hashes: \${P2pSoloState.currentCandidateHashes}")
+            appendLine("Last/current candidate lane-hash sum: \${candidateLaneTotal}")
+            appendLine(
+                "Last local SHA256d benchmark (1 worker): " +
+                    (singleBenchmarkRate?.let { Util.fmtRate(it) } ?: "not measured") +
+                    " · \${singleBenchmarkHashes} hashes · \${singleBenchmarkDuration} ms · hardware SHA " +
+                    (if (singleBenchmarkHardware) "ON" else "OFF")
+            )
+            if (singleBenchmarkAt > 0L) {
+                appendLine("Single-worker benchmark time: \${df.format(java.util.Date(singleBenchmarkAt))}")
+            }
+            appendLine(
+                "Latest multi-core recommendation: " +
+                    if (multiBenchmarkWorkers in 1..8 && multiBenchmarkRate != null) {
+                        "\${multiBenchmarkWorkers} workers · \${Util.fmtRate(multiBenchmarkRate)} · hardware SHA " +
+                            (if (multiBenchmarkHardware) "ON" else "OFF")
+                    } else "not measured"
+            )
+            if (multiBenchmarkAt > 0L) {
+                appendLine("Multi-core benchmark time: \${df.format(java.util.Date(multiBenchmarkAt))}")
+            }
+            if (multiBenchmarkRows.isNotBlank()) {
+                appendLine("Multi-core measurements (worker count · rate · hashes · duration):")
+                multiBenchmarkRows.split(';').forEach { row ->
+                    val fields = row.split(',')
+                    if (fields.size == 4) {
+                        val workers = fields[0].toIntOrNull()
+                        val hashes = fields[1].toLongOrNull()
+                        val elapsed = fields[2].toLongOrNull()
+                        val rate = fields[3].toDoubleOrNull()
+                        if (workers != null && hashes != null && elapsed != null && rate != null && rate.isFinite()) {
+                            appendLine(
+                                "\${workers} worker(s) · \${Util.fmtRate(rate)} · \${hashes} hashes · \${elapsed} ms"
+                            )
+                        }
+                    }
+                }
+            }
             appendLine("Next-block target difficulty: " + if (P2pSoloState.currentNetworkDifficulty > 0.0) String.format(Locale.US, "%.6g", P2pSoloState.currentNetworkDifficulty) else "N/A")
             appendLine("Expected block interval at current measured rate: " + (expectedBlockSeconds?.let { BitcoinMiningProbability.formatExpectedInterval(it) } ?: "N/A"))
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
-            appendLine("Logical nonce lanes progressed: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
+            appendLine("Lanes with hashes on last/current candidate: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
             if (P2pSoloState.payoutTxid.isNotBlank()) {
@@ -554,7 +621,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
-            appendLine("Per-lane hashes (all logical lanes): ${P2pSoloState.laneHashes.joinToString()}")
+            appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${P2pSoloState.laneHashes.joinToString()}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
@@ -839,7 +906,8 @@ class MainActivity : AppCompatActivity() {
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
             sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
-            sb.append("Total real hashes: ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            sb.append("Total real hashes (P2P session): ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            sb.append("Current/last candidate hashes: ").append(p.currentCandidateHashes).append('\n')
             p.currentBlockTarget?.let { target ->
                 sb.append("Next-block difficulty: ").append(String.format(Locale.US, "%.6g", p.currentNetworkDifficulty)).append('\n')
                 if (p.hashrate > 0.0) {
