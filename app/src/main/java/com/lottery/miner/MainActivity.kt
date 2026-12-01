@@ -559,27 +559,27 @@ class MainActivity : AppCompatActivity() {
             appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
-            appendLine("Hashrate/session total hashes: \${Util.fmtRate(P2pSoloState.hashrate)}/\${P2pSoloState.totalHashes}")
-            appendLine("Last/current candidate hashes: \${P2pSoloState.currentCandidateHashes}")
-            appendLine("Last/current candidate lane-hash sum: \${candidateLaneTotal}")
+            appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
+            appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
             appendLine(
                 "Last local SHA256d benchmark (1 worker): " +
                     (singleBenchmarkRate?.let { Util.fmtRate(it) } ?: "not measured") +
-                    " · \${singleBenchmarkHashes} hashes · \${singleBenchmarkDuration} ms · hardware SHA " +
+                    " · ${singleBenchmarkHashes} hashes · ${singleBenchmarkDuration} ms · hardware SHA " +
                     (if (singleBenchmarkHardware) "ON" else "OFF")
             )
             if (singleBenchmarkAt > 0L) {
-                appendLine("Single-worker benchmark time: \${df.format(java.util.Date(singleBenchmarkAt))}")
+                appendLine("Single-worker benchmark time: ${df.format(java.util.Date(singleBenchmarkAt))}")
             }
             appendLine(
                 "Latest multi-core recommendation: " +
                     if (multiBenchmarkWorkers in 1..8 && multiBenchmarkRate != null) {
-                        "\${multiBenchmarkWorkers} workers · \${Util.fmtRate(multiBenchmarkRate)} · hardware SHA " +
+                        "${multiBenchmarkWorkers} workers · ${Util.fmtRate(multiBenchmarkRate)} · hardware SHA " +
                             (if (multiBenchmarkHardware) "ON" else "OFF")
                     } else "not measured"
             )
             if (multiBenchmarkAt > 0L) {
-                appendLine("Multi-core benchmark time: \${df.format(java.util.Date(multiBenchmarkAt))}")
+                appendLine("Multi-core benchmark time: ${df.format(java.util.Date(multiBenchmarkAt))}")
             }
             if (multiBenchmarkRows.isNotBlank()) {
                 appendLine("Multi-core measurements (worker count · rate · hashes · duration):")
@@ -592,7 +592,7 @@ class MainActivity : AppCompatActivity() {
                         val rate = fields[3].toDoubleOrNull()
                         if (workers != null && hashes != null && elapsed != null && rate != null && rate.isFinite()) {
                             appendLine(
-                                "\${workers} worker(s) · \${Util.fmtRate(rate)} · \${hashes} hashes · \${elapsed} ms"
+                                "${workers} worker(s) · ${Util.fmtRate(rate)} · ${hashes} hashes · ${elapsed} ms"
                             )
                         }
                     }
