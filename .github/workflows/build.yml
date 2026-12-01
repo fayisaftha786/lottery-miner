@@ -119,17 +119,6 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Verify uploaded release artifact can be downloaded
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          name: LotteryMiner-release-build
-          path: release-artifact-check
-
-      - name: Verify downloaded release artifact
-        run: |
-          find release-artifact-check -type f -name '*.apk' -print -quit | grep -q .
-
       - name: Assemble installable debug test APK
         run: gradle assembleDebug --no-daemon
 
@@ -147,9 +136,29 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+  verify-artifact:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download release artifact after build job completed
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          name: LotteryMiner-release-build
+          path: release-artifact-check
+
+      - name: Verify downloaded release APK
+        run: |
+          APK=$(find release-artifact-check -type f -name '*.apk' -print -quit)
+          test -n "$APK"
+          unzip -t "$APK"
+
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: verify
+    needs: [verify, verify-artifact]
     runs-on: ubuntu-latest
     permissions:
       actions: read
