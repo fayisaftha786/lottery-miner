@@ -1029,7 +1029,7 @@ class BitcoinP2pSoloEngine(
             } catch (e: Exception) {
                 if (running.get()) P2pSoloState.log("Peer " + index + " disconnected/invalid: " + e.message)
                 removePeer(peer)
-                if (e.message?.contains("competing or stale header branch", ignoreCase = true) == true) {
+                if (e is CompetingHeaderBranchException) {
                     quorumLost.set(true)
                     tipChanged.set(true)
                     P2pSoloState.peerAgreement =
