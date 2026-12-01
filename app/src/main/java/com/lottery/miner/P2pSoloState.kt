@@ -81,7 +81,6 @@ object P2pSoloState {
         configuredWorkers = workers
         progressedLanes = 0
         configuredLanes = NonceLanes.DEFAULT_LANES
-        laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
         hashrate = 0.0
         currentBlockTarget = null
         currentNetworkDifficulty = 0.0
