@@ -196,7 +196,9 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun runSafeBenchmark() {
-        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning()) {
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
             Toast.makeText(this, "Benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
             return
         }
@@ -781,7 +783,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMining() {
-        if (benchmarkRunning || Sha256dBenchmark.isRunning()) {
+        if (benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
             Toast.makeText(this, "Benchmark പൂർത്തിയായതിന് ശേഷം mining start ചെയ്യുക.", Toast.LENGTH_LONG).show()
             return
         }
