@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnRefreshProfitability: Button
     private lateinit var tvProfitability: TextView
     @Volatile private var benchmarkRunning = false
+    private val benchmarkThermalSampler = ThermalHeadroomSampler()
     @Volatile private var profitabilityFetchInFlight = false
     @Volatile private var payoutCheckInFlight = false
     private var lastBenchmarkHps = 0.0
@@ -247,7 +248,9 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Multi-core benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
             return
         }
-        if (!benchmarkSafetyAllowed()) {
+        val configuredTemperatureLimit = etTemp.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
+        if (!benchmarkSafetyAllowed(configuredTemperatureLimit)) {
             Toast.makeText(this, "Battery/thermal safety guard കാരണം benchmark ഇപ്പോൾ അനുവദിക്കുന്നില്ല.", Toast.LENGTH_LONG).show()
             return
         }
@@ -264,7 +267,7 @@ class MainActivity : AppCompatActivity() {
                 val result = MultiCoreSha256dBenchmark.run(
                     maxWorkers = maxWorkers,
                     durationPerWorkerMillis = 2_500L,
-                    shouldContinue = { benchmarkSafetyAllowed() },
+                    shouldContinue = { benchmarkSafetyAllowed(configuredTemperatureLimit) },
                     onStageComplete = { stage ->
                         runOnUiThread {
                             tvMultiCoreBenchmark.text =
@@ -326,7 +329,7 @@ class MainActivity : AppCompatActivity() {
      * Abort at Android MODERATE thermal status, below 25% battery, or at the
      * configured battery-temperature limit (capped at 42°C for this benchmark).
      */
-    private fun benchmarkSafetyAllowed(): Boolean {
+    private fun benchmarkSafetyAllowed(configuredTemperatureLimit: Double): Boolean {
         val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
         val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
@@ -336,14 +339,27 @@ class MainActivity : AppCompatActivity() {
 
         val rawTemperature = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
         val batteryTemperature = if (rawTemperature > 0) rawTemperature / 10.0 else Double.NaN
-        val configuredLimit = etTemp.text.toString().trim().toDoubleOrNull()
-            ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
-        val benchmarkLimit = minOf(42.0, configuredLimit)
+        val benchmarkLimit = minOf(42.0, configuredTemperatureLimit)
         if (batteryTemperature.isFinite() && batteryTemperature >= benchmarkLimit) return false
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            if (powerManager.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
+            val thermalStatus = powerManager.currentThermalStatus
+            if (thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val headroom = benchmarkThermalSampler.sample(android.os.SystemClock.elapsedRealtime()) {
+                    runCatching { powerManager.getThermalHeadroom(10) }.getOrDefault(Float.NaN)
+                }
+                val thresholds = if (Build.VERSION.SDK_INT >= 35) {
+                    runCatching { powerManager.getThermalHeadroomThresholds().toMap() }
+                        .getOrDefault(emptyMap())
+                } else {
+                    emptyMap()
+                }
+                val moderateThreshold = thresholds[PowerManager.THERMAL_STATUS_MODERATE] ?: 0.90f
+                if (headroom.isFinite() && headroom >= moderateThreshold) return false
+            }
         }
         return true
     }
