@@ -533,6 +533,19 @@ class MainActivity : AppCompatActivity() {
         val singleBenchmarkDuration = benchmarkPreferences.getLong("lastBenchmarkElapsedMillis", 0L)
         val singleBenchmarkHardware = benchmarkPreferences.getBoolean("lastBenchmarkHardwareSha", false)
         val singleBenchmarkAt = benchmarkPreferences.getLong("lastBenchmarkAtMillis", 0L)
+        val singleBenchmarkDescription = singleBenchmarkRate?.let { rate ->
+            val detail = if (singleBenchmarkHashes > 0L && singleBenchmarkDuration > 0L) {
+                " · $singleBenchmarkHashes hashes · $singleBenchmarkDuration ms"
+            } else {
+                " · legacy rate only; rerun the benchmark to capture hashes and duration"
+            }
+            val hardware = if (singleBenchmarkAt > 0L) {
+                if (singleBenchmarkHardware) "ON" else "OFF"
+            } else {
+                "not captured"
+            }
+            Util.fmtRate(rate) + detail + " · hardware SHA " + hardware
+        } ?: "not measured"
         val multiBenchmarkRate = benchmarkPreferences.getString("lastMultiCoreBenchmarkHps", null)?.toDoubleOrNull()
         val multiBenchmarkWorkers = benchmarkPreferences.getInt("lastMultiCoreBenchmarkWorkers", 0)
         val multiBenchmarkRows = benchmarkPreferences.getString("lastMultiCoreBenchmarkMeasurements", "").orEmpty()
@@ -562,12 +575,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
-            appendLine(
-                "Last local SHA256d benchmark (1 worker): " +
-                    (singleBenchmarkRate?.let { Util.fmtRate(it) } ?: "not measured") +
-                    " · ${singleBenchmarkHashes} hashes · ${singleBenchmarkDuration} ms · hardware SHA " +
-                    (if (singleBenchmarkHardware) "ON" else "OFF")
-            )
+            appendLine("Last local SHA256d benchmark (1 worker): $singleBenchmarkDescription")
             if (singleBenchmarkAt > 0L) {
                 appendLine("Single-worker benchmark time: ${df.format(java.util.Date(singleBenchmarkAt))}")
             }
