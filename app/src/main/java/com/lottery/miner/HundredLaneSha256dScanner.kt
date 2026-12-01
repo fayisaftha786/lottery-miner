@@ -156,17 +156,31 @@ class HundredLaneSha256dScanner(
             }
         }
 
+        var interrupted = false
         try {
-            while (!done.await(1, TimeUnit.SECONDS)) {
-                if (Thread.currentThread().isInterrupted) {
+            while (done.count > 0L) {
+                try {
+                    done.await(1, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    // Finish the currently executing native batch before publishing totals.
+                    // Restoring the interrupt flag here would make awaitTermination abort too.
+                    interrupted = true
                     stopRequested.set(true)
-                    Thread.currentThread().interrupt()
                     break
                 }
             }
         } finally {
             if (stopRequested.get()) pool.shutdownNow() else pool.shutdown()
-            if (!pool.awaitTermination(5, TimeUnit.SECONDS)) pool.shutdownNow()
+            var terminated = false
+            while (!terminated) {
+                try {
+                    terminated = pool.awaitTermination(1, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                    stopRequested.set(true)
+                    pool.shutdownNow()
+                }
+            }
         }
         val result = found.get()
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
@@ -184,9 +198,11 @@ class HundredLaneSha256dScanner(
                 result == null && !stopRequested.get() && completedLanes
             ))
         } catch (_: Exception) { }
-        // Publish the final coherent counter snapshot before surfacing a worker failure,
-        // so the owner can account for every completed hash batch.
+        // Publish the final coherent counter snapshot before surfacing interruption
+        // or worker failure, so the owner can account for every completed hash batch.
+        if (interrupted) Thread.currentThread().interrupt()
         failed.get()?.let { throw IllegalStateException("SHA256d lane failed", it) }
+        if (interrupted) throw InterruptedException("SHA256d scan interrupted after worker batches drained")
         if (result != null) {
             return result.copy(
                 totalHashes = count,
