@@ -22,6 +22,12 @@ object P2pSoloState {
     @Volatile var hashrate = 0.0
     @Volatile var currentBlockTarget: java.math.BigInteger? = null
     @Volatile var currentNetworkDifficulty = 0.0
+    /** Identity and exact scan outcome for the most recent/current coinbase candidate. */
+    @Volatile var currentCandidateHeight = 0L
+    @Volatile var currentCandidateParentHash = ""
+    @Volatile var currentCandidateExtraNonce = 0L
+    @Volatile var currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
+    @Volatile var currentCandidateScanStatus = "NOT_STARTED"
     /** Hash count for the most recent/current coinbase candidate, separate from session total. */
     @Volatile var currentCandidateHashes = 0L
     @Volatile var totalHashes = 0L
@@ -89,6 +95,11 @@ object P2pSoloState {
         hashrate = 0.0
         currentBlockTarget = null
         currentNetworkDifficulty = 0.0
+        currentCandidateHeight = 0L
+        currentCandidateParentHash = ""
+        currentCandidateExtraNonce = 0L
+        currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
+        currentCandidateScanStatus = "NOT_STARTED"
         currentCandidateHashes = 0L
         totalHashes = 0L
         laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
@@ -126,9 +137,15 @@ object P2pSoloState {
         perLane: List<Long>,
         perWorker: List<Long>
     ) {
-        require(candidateTotal >= 0L) { "candidate hash count cannot be negative" }
+        require(candidateTotal in 0L..NonceLanes.NONCE_SPACE) {
+            "candidate hash count is outside the uint32 nonce domain"
+        }
         require(perLane.size == configuredLanes) { "candidate lane count does not match configuration" }
         require(perWorker.size == candidateWorkerCount) { "worker count does not match physical threads allocated to this candidate" }
+        val nonceLanes = NonceLanes(configuredLanes)
+        require(perLane.indices.all { perLane[it] <= nonceLanes.nonceCount(it) }) {
+            "a logical lane cannot report more hashes than its assigned nonce range"
+        }
         require(perLane.all { it >= 0L } && perWorker.all { it >= 0L }) {
             "lane and worker hashes cannot be negative"
         }

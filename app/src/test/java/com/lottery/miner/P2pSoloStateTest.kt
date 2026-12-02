@@ -38,6 +38,23 @@ class P2pSoloStateTest {
         assertEquals(10, P2pSoloState.progressedLanes)
     }
 
+    @Test fun candidateIdentityAndScanOutcomeResetBetweenSessions() {
+        P2pSoloState.reset(8)
+        P2pSoloState.currentCandidateHeight = 978_500L
+        P2pSoloState.currentCandidateParentHash = "0123456789abcdef".repeat(4)
+        P2pSoloState.currentCandidateExtraNonce = 7L
+        P2pSoloState.currentCandidateScanStatus = "STALE_TIP_CANCELLED"
+
+        P2pSoloState.reset(4)
+
+        assertEquals(0L, P2pSoloState.currentCandidateHeight)
+        assertEquals("", P2pSoloState.currentCandidateParentHash)
+        assertEquals(0L, P2pSoloState.currentCandidateExtraNonce)
+        assertEquals(NonceLanes.NONCE_SPACE, P2pSoloState.currentCandidateExpectedHashes)
+        assertEquals("NOT_STARTED", P2pSoloState.currentCandidateScanStatus)
+        assertEquals(4, P2pSoloState.candidateWorkerCount)
+    }
+
     @Test fun candidateProgressRejectsMismatchedLaneTotals() {
         P2pSoloState.reset(8)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
@@ -45,6 +62,33 @@ class P2pSoloStateTest {
                 100L,
                 List(NonceLanes.DEFAULT_LANES) { 0L },
                 List(8) { 0L }
+            )
+        }
+    }
+
+    @Test fun candidateProgressRejectsCountsOutsideTheAssignedNonceDomain() {
+        P2pSoloState.reset(8)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                NonceLanes.NONCE_SPACE + 1L,
+                List(NonceLanes.DEFAULT_LANES) { 0L },
+                List(8) { 0L }
+            )
+        }
+
+        P2pSoloState.reset(8)
+        val lanes = NonceLanes()
+        val laneCounts = (0 until NonceLanes.DEFAULT_LANES)
+            .map(lanes::nonceCount).toMutableList()
+        laneCounts[0]++
+        laneCounts[1]--
+        val workerCounts = List(7) { NonceLanes.NONCE_SPACE / 8L } +
+            (NonceLanes.NONCE_SPACE / 8L)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                NonceLanes.NONCE_SPACE,
+                laneCounts,
+                workerCounts
             )
         }
     }

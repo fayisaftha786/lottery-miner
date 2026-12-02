@@ -1,48 +1,58 @@
-# Real Mining Verification Checklist
+# Lottery Miner — Direct Mainnet P2P Device Verification
 
-Use this checklist on a physical Android device with a user-controlled Bitcoin payout address and a real CKPool Stratum endpoint. Do not treat mock-pool tests as evidence of live mining.
+This checklist is for the phone-only direct Bitcoin Mainnet P2P build. There is no pool, Stratum session, gateway, proxy, cloud worker, or accepted-share payout model in this mode.
 
 ## Before install
-- [ ] Confirm the APK commit SHA matches the intended branch build.
-- [ ] If the APK is intended for distribution, verify its signature with Android `apksigner`; reject unsigned/debug-signed artifacts.
-- [ ] Confirm the configured pool hostname and port with the pool operator; do not pin an IP address.
-- [ ] Enter only the public Bitcoin payout address in the app. Never enter a seed phrase or private key.
-- [ ] Start with charging-only enabled, one worker, conservative temperature limit, and a well-ventilated device.
+- [ ] Record the exact APK source commit, app version, ABI, build variant, checksum, and signature state.
+- [ ] Install only the intended artifact. A debug-signed APK is for personal testing; a production release requires the protected release key.
+- [ ] Enter only a public Bitcoin Mainnet payout address. Never enter a seed phrase, private key, or wallet password.
+- [ ] Start in a cool, ventilated environment with a conservative worker count and thermal limit.
 
-## Live Stratum smoke test
-- [ ] App reports connecting, then authorized only after a successful `mining.authorize` response.
-- [ ] App receives a real `mining.notify` job and valid pool difficulty notification.
-- [ ] Verify server `mining.set_extranonce` updates are accepted and the current job is invalidated until a new job arrives.
-- [ ] Disconnect network: app must show disconnected/reconnecting, stop claiming pool-connected state, and must not fabricate pool difficulty or shares.
-- [ ] Reconnect network: app must subscribe/authorize again and resume only after receiving a new job.
-- [ ] Trigger a pool response to a submitted share and verify the matching accepted/rejected counter changes only after that response.
-- [ ] Disconnect with a share pending: it must be counted as unknown, never accepted.
-- [ ] Cross-check any accepted share with the pool's authoritative worker/statistics page.
+## Peer and header-chain checks
+- [ ] App reports direct Mainnet P2P mode and no pool/gateway.
+- [ ] At least two network-prefix-diverse peers complete handshake and selected-chain ancestry checks before hashing starts.
+- [ ] Header height/hash advances only after contextual header proof-of-work, linkage, timestamp, difficulty, and version checks pass.
+- [ ] Header journal records are complete 80-byte headers with no uncommitted trailing bytes.
+- [ ] Disconnect a peer or disable the network: the app pauses stale work, drops quorum, and reports reconnection/revalidation rather than continuing against an unverified tip.
+- [ ] Reconnect: mining resumes only after independent peer quorum and ancestry revalidation.
+- [ ] Announced competing headers cancel the active candidate and invoke the higher-work ancestry recovery path.
+- [ ] Do not describe header validation as full block/script/UTXO validation.
 
-## Hashing and telemetry
-- [ ] Total hashes increase only while native scan calls are executing.
-- [ ] Hashrate is derived from native hash-counter deltas over monotonic elapsed time.
-- [ ] Stop mining: hashrate decays to zero and total hashes stop increasing.
-- [ ] Pool difficulty and network difficulty show N/A until valid live values arrive.
-- [ ] Missing battery telemetry pauses mining; missing battery temperature limits operation to one worker.
-- [ ] Android thermal status reduces or pauses workers as configured.
-- [ ] Confirm local candidate detection is labeled as a candidate only; no block-confirmed message appears without authoritative confirmation.
+## Hash engine and nonce coverage
+- [ ] Native SHA-256d self-test and known-answer vectors pass.
+- [ ] ARM SHA-2 acceleration is reported only when runtime detection and self-test pass.
+- [ ] Physical CPU worker count remains between 1 and 8; 100 logical nonce lanes are not described as 100 CPU workers.
+- [ ] Hashrate and hashes increase only from native scanner batches.
+- [ ] Candidate identity (height + ExtraNonce), candidate total, lane totals, and worker totals are shown together.
+- [ ] A candidate is marked FULL_NONCE_SPACE_EXHAUSTED only when all lane counts exactly cover the uint32 domain and aggregate/worker totals agree.
+- [ ] A cancelled candidate is labelled stale, interrupted, peer-paused, safety-paused, or stopped; never full exhaustion.
+- [ ] A new ExtraNonce creates a new candidate identity and resets its counters.
 
-## Reliability soak test
-- [ ] Run for at least 60 minutes with device temperature, battery, and app status monitored.
-- [ ] Confirm worker count never exceeds the configured maximum and decreases when thermal policy requires.
-- [ ] Test app stop/restart and verify no duplicate workers continue hashing.
-- [ ] Test temporary Wi-Fi/mobile network loss and verify reconnect/backoff behavior.
-- [ ] Verify old-job work is not submitted after a clean job replacement.
-- [ ] Check logs for malformed protocol messages, JNI errors, worker leaks, and repeated reconnect loops.
+## Thermal safety and lifecycle
+- [ ] Missing battery telemetry pauses work; unsafe battery/thermal status reduces or pauses workers.
+- [ ] Single-worker and multi-worker benchmarks obey the same battery/thermal guard.
+- [ ] Local benchmarks run only while mining is stopped and are clearly labelled synthetic-header measurements, never live mining hashes.
+- [ ] Stop mining: all scan workers terminate, live hashrate becomes zero, sockets/readers/heartbeat tasks stop, and totals stop changing.
+- [ ] Restart mining: no duplicate worker pool or stale candidate survives.
+- [ ] Run a monitored 60-minute soak test. Record 5-minute/30-minute rate, worker count, battery/temperature, Android thermal status, pauses, peer reconnects, and crashes.
 
-## Release gate
-- [ ] Host native CTest passes.
-- [ ] JVM unit tests pass.
-- [ ] Android lint passes.
-- [ ] Android native libraries build for arm64-v8a and x86_64.
-- [ ] Release APK assembles successfully.
-- [ ] Production APK is signed with protected release credentials and `apksigner verify` passes.
-- [ ] Device smoke test and pool-side accepted-share verification are recorded separately from CI results.
+## Candidate and payout states
+- [ ] A local proof-of-work hit is labelled LOCAL_CANDIDATE.
+- [ ] P2P inventory announcement and peer getdata request are recorded separately; neither means block acceptance.
+- [ ] Peer/node acceptance, active-chain inclusion, explorer observation, coinbase maturity, and wallet receipt are separate states.
+- [ ] Candidate coinbase output script and subsidy are checked against the configured public payout address.
+- [ ] A coinbase output is not labelled spendable before the maturity threshold.
+- [ ] Explorer checks are observational and do not replace a full node or wallet confirmation.
+- [ ] Recheck for reorganization/orphan status; never claim a payout without independently corroborated active-chain evidence.
 
-**Evidence boundary:** CI can prove source-level tests and build results only. It cannot prove the phone's real-world hashrate, sustained thermal safety, pool-side acceptance, payout, or block discovery.
+## CI and release gate
+- [ ] Host-native CMake/CTest passes.
+- [ ] JVM unit tests and Android lint pass.
+- [ ] Release and Debug APK assembly pass.
+- [ ] ARM64 and x86_64 native libraries are present.
+- [ ] 16 KB ELF segment and APK alignment checks pass.
+- [ ] Artifact checksum, source commit provenance, and signature verification pass.
+- [ ] A signed distributable Release APK is produced only when protected signing secrets are configured.
+- [ ] The exact built artifact passes the physical-device checklist above.
+
+**Evidence boundary:** CI cannot prove a device's sustained thermal behavior, peer connectivity in the user's network, block acceptance, payout, or block discovery. Report device evidence separately from automated build evidence.
