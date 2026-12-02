@@ -32,6 +32,14 @@ object Util {
     }
 
     /** Validate a mainnet legacy or SegWit address, optionally followed by a pool worker suffix. */
+    /**
+     * Strict wallet destination validation for direct P2P coinbase payouts.
+     * Legacy Stratum accepts an optional ".worker" suffix; a payout script must
+     * be built from the bare Mainnet address only.
+     */
+    fun isValidBitcoinPayoutAddress(input: String): Boolean =
+        input.isNotBlank() && !input.contains('.') && isValidBitcoinAddress(input)
+
     fun isValidBitcoinAddress(input: String): Boolean {
         val parts = input.split('.', limit = 2)
         val address = parts[0]

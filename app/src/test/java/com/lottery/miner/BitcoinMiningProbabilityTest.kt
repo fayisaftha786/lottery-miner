@@ -1,0 +1,70 @@
+package com.lottery.miner
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.math.BigInteger
+
+class BitcoinMiningProbabilityTest {
+    private val difficultyOneTarget = BitcoinHeader.compactToTarget(0x1d00ffffL)
+
+    @Test fun difficultyOneExpectedWorkIsApproximatelyFourBillionHashes() {
+        val expected = BitcoinMiningProbability.expectedHashes(difficultyOneTarget).toDouble()
+        // Exact inclusive-target formula: 2^256 / (0x00000000FFFF... + 1).
+        assertEquals(4_295_032_833.000015, expected, 0.01)
+    }
+
+    @Test fun expectedIntervalHasAboutSixtyThreePercentChanceByOneMeanInterval() {
+        val expectedHashes = BitcoinMiningProbability.expectedHashes(difficultyOneTarget).toDouble()
+        val probability = BitcoinMiningProbability.probabilityWithinHashes(
+            difficultyOneTarget, expectedHashes
+        )
+        assertEquals(1.0 - Math.exp(-1.0), probability, 1e-8)
+    }
+
+    @Test fun probabilityIncreasesWithHashrateAndTime() {
+        val slow = BitcoinMiningProbability.probabilityWithinSeconds(
+            difficultyOneTarget, 1_000_000.0, 3_600.0
+        )
+        val fast = BitcoinMiningProbability.probabilityWithinSeconds(
+            difficultyOneTarget, 2_000_000.0, 3_600.0
+        )
+        val longer = BitcoinMiningProbability.probabilityWithinSeconds(
+            difficultyOneTarget, 1_000_000.0, 7_200.0
+        )
+        assertTrue(fast > slow)
+        assertTrue(longer > slow)
+        assertTrue(slow > 0.0)
+    }
+
+    @Test fun expectedSecondsUsesMeasuredHashesPerSecond() {
+        val oneHashPerSecond = BitcoinMiningProbability.expectedSeconds(
+            difficultyOneTarget, 1.0
+        )
+        val twoHashesPerSecond = BitcoinMiningProbability.expectedSeconds(
+            difficultyOneTarget, 2.0
+        )
+        assertEquals(oneHashPerSecond / 2.0, twoHashesPerSecond, 1e-6)
+    }
+
+    @Test fun zeroWindowHasZeroChanceAndInfiniteAttemptsApproachCertainty() {
+        assertEquals(0.0, BitcoinMiningProbability.probabilityWithinSeconds(
+            difficultyOneTarget, 1_000_000.0, 0.0
+        ), 0.0)
+        assertEquals(1.0, BitcoinMiningProbability.probabilityWithinHashes(
+            difficultyOneTarget, Double.POSITIVE_INFINITY
+        ), 0.0)
+    }
+
+    @Test fun rejectsInvalidTargetsAndRates() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.expectedHashes(BigInteger.ZERO)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.expectedSeconds(difficultyOneTarget, 0.0)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.probabilityWithinSeconds(difficultyOneTarget, 1.0, -1.0)
+        }
+    }
+}

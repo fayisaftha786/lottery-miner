@@ -1,0 +1,75 @@
+package com.lottery.miner
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class P2pSoloStateTest {
+    @Test fun logRevisionChangesOnlyWhenLogSnapshotChanges() {
+        P2pSoloState.reset(8)
+        val before = P2pSoloState.logVersion
+
+        P2pSoloState.log("startup event")
+        assertEquals(before + 1L, P2pSoloState.logVersion)
+
+        P2pSoloState.log("sync event")
+        assertEquals(before + 2L, P2pSoloState.logVersion)
+    }
+
+    @Test fun candidateLaneCountsMustMatchCandidateTotalAndSurviveStop() {
+        P2pSoloState.reset(8)
+        val laneCounts = List(NonceLanes.DEFAULT_LANES) { index ->
+            if (index % 10 == 0) 10L else 0L
+        }
+
+        val workerCounts = listOf(20L, 15L, 15L, 10L, 10L, 10L, 10L, 10L)
+        P2pSoloState.updateCandidateProgress(laneCounts.sum(), laneCounts, workerCounts)
+
+        assertEquals(100L, P2pSoloState.currentCandidateHashes)
+        assertEquals(100L, P2pSoloState.laneHashes.sum())
+        assertEquals(100L, P2pSoloState.workerHashes.sum())
+        assertEquals(workerCounts, P2pSoloState.workerHashes)
+        assertEquals(10, P2pSoloState.progressedLanes)
+
+        P2pSoloState.stop("Peer quorum lost")
+        assertEquals(100L, P2pSoloState.currentCandidateHashes)
+        assertEquals(100L, P2pSoloState.laneHashes.sum())
+        assertEquals(100L, P2pSoloState.workerHashes.sum())
+        assertEquals(10, P2pSoloState.progressedLanes)
+    }
+
+    @Test fun candidateProgressRejectsMismatchedLaneTotals() {
+        P2pSoloState.reset(8)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                100L,
+                List(NonceLanes.DEFAULT_LANES) { 0L },
+                List(8) { 0L }
+            )
+        }
+    }
+
+    @Test fun candidateProgressRejectsMismatchedWorkerTotals() {
+        P2pSoloState.reset(8)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                100L,
+                List(NonceLanes.DEFAULT_LANES) { if (it == 0) 100L else 0L },
+                List(8) { 0L }
+            )
+        }
+    }
+
+    @Test fun screenLogSnapshotCanBeBoundedWithoutTruncatingDiagnosticsLog() {
+        P2pSoloState.reset(8)
+        repeat(25) { index -> P2pSoloState.log("event-$index") }
+
+        val screenLines = P2pSoloState.logText(8).lines()
+        val fullLines = P2pSoloState.logText().lines()
+
+        assertEquals(8, screenLines.size)
+        assertEquals(25, fullLines.size)
+        assertTrue(screenLines.first().endsWith("event-24"))
+        assertTrue(screenLines.last().endsWith("event-17"))
+    }
+}

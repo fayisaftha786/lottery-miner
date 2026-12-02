@@ -1,11 +1,6 @@
 package com.lottery.miner
 
-/**
- * Pure policy for Android's device-wide thermal status.
- *
- * Battery temperature and Android thermal status are different measurements:
- * the latter may reflect SoC, skin, charging and other device sensors.
- */
+/** Conservative worker limits using Android thermal status and optional thermal headroom. */
 internal data class ThermalWorkerDecision(
     val workerCount: Int,
     val maximumAllowedWorkers: Int,
@@ -36,39 +31,93 @@ internal object ThermalWorkerPolicy {
         else -> "UNKNOWN ($status)"
     }
 
+    fun evaluate(configuredWorkers: Int, requestedWorkers: Int, thermalStatus: Int): ThermalWorkerDecision =
+        evaluate(configuredWorkers, requestedWorkers, thermalStatus, Float.NaN)
+
+    /**
+     * Android thermal headroom is a normalized forecast: lower is cooler.
+     * When status is UNKNOWN, use a valid headroom sample; otherwise fail safe to one lane.
+     */
     fun evaluate(
         configuredWorkers: Int,
         requestedWorkers: Int,
-        thermalStatus: Int
+        thermalStatus: Int,
+        thermalHeadroom: Float,
+        thermalThresholds: Map<Int, Float> = emptyMap()
     ): ThermalWorkerDecision {
         require(configuredWorkers >= 1) { "configuredWorkers must be positive" }
         require(requestedWorkers in 0..configuredWorkers) {
             "requestedWorkers must be within the configured worker range"
         }
-
-        val statusLabel = label(thermalStatus)
+        val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f
+        // API 35+ can expose OEM-calibrated thresholds. Ignore malformed values and
+        // retain conservative defaults on devices that do not publish a threshold.
+        val validThresholds = thermalThresholds.filter { (status, threshold) ->
+            status in 1..6 && threshold.isFinite() && threshold >= 0f
+        }
+        val moderateThreshold = validThresholds[MODERATE] ?: 0.90f
+        // Android documents 1.0 as the severe-throttling headroom threshold.
+        // Use OEM values when available; never invent an earlier hard-stop threshold.
+        val severeThreshold = validThresholds[SEVERE] ?: 1.0f
+        val statusLabel = label(thermalStatus) +
+            if (validHeadroom) " · headroom %.2f".format(java.util.Locale.US, thermalHeadroom) else ""
+        // Headroom also overrides stale NONE/LIGHT categorical statuses: some OEMs
+        // publish thermal forecast thresholds before advancing the status enum.
         val maximumAllowed = when {
-            thermalStatus == UNKNOWN -> 1
-            thermalStatus >= SEVERE -> 0
-            thermalStatus >= MODERATE -> maxOf(1, configuredWorkers / 2)
+            thermalStatus >= SEVERE && thermalStatus != UNKNOWN -> 0
+            validHeadroom && thermalHeadroom >= severeThreshold -> 0
+            thermalStatus == MODERATE -> maxOf(1, configuredWorkers / 2)
+            validHeadroom && thermalHeadroom >= moderateThreshold -> maxOf(1, configuredWorkers / 2)
+            thermalStatus == UNKNOWN && !validHeadroom -> 1
             else -> configuredWorkers
         }
         val effective = minOf(requestedWorkers, maximumAllowed)
         val reason = when {
-            thermalStatus == UNKNOWN ->
-                "Android thermal status unavailable; safe worker cap $maximumAllowed/$configuredWorkers"
-            thermalStatus >= SEVERE ->
+            thermalStatus >= SEVERE && thermalStatus != UNKNOWN ->
                 "Android thermal $statusLabel; mining paused for device protection"
-            thermalStatus >= MODERATE ->
+            validHeadroom && thermalHeadroom >= severeThreshold ->
+                "Thermal headroom high ($statusLabel); mining paused for device protection"
+            thermalStatus == MODERATE ->
                 "Android thermal MODERATE; worker cap $maximumAllowed/$configuredWorkers"
+            thermalStatus == UNKNOWN && !validHeadroom ->
+                "Thermal status/headroom unavailable; safe worker cap 1/$configuredWorkers"
+            validHeadroom && thermalHeadroom >= moderateThreshold ->
+                "Thermal headroom elevated ($statusLabel); worker cap $maximumAllowed/$configuredWorkers"
             else -> ""
         }
+        return ThermalWorkerDecision(effective, maximumAllowed, statusLabel, reason)
+    }
+}
 
-        return ThermalWorkerDecision(
-            workerCount = effective,
-            maximumAllowedWorkers = maximumAllowed,
-            statusLabel = statusLabel,
-            reason = reason
-        )
+
+/**
+ * Rate-limits PowerManager.getThermalHeadroom calls. Android devices may return
+ * NaN when this slow-moving thermal sensor is polled more often than once per
+ * 10 seconds. A NaN sample is cached for the same interval before retrying.
+ */
+internal class ThermalHeadroomSampler(
+    private val minimumIntervalMs: Long = 10_000L
+) {
+    private var lastSampleAtMs = Long.MIN_VALUE
+    private var cachedHeadroom = Float.NaN
+
+    init {
+        require(minimumIntervalMs > 0L) { "minimum sample interval must be positive" }
+    }
+
+    @Synchronized
+    fun sample(nowElapsedRealtimeMs: Long, readHeadroom: () -> Float): Float {
+        require(nowElapsedRealtimeMs >= 0L) { "elapsed realtime must be non-negative" }
+        if (lastSampleAtMs == Long.MIN_VALUE ||
+            nowElapsedRealtimeMs - lastSampleAtMs >= minimumIntervalMs
+        ) {
+            cachedHeadroom = try {
+                readHeadroom()
+            } catch (_: Exception) {
+                Float.NaN
+            }
+            lastSampleAtMs = nowElapsedRealtimeMs
+        }
+        return cachedHeadroom
     }
 }

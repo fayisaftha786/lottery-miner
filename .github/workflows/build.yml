@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -30,7 +31,7 @@ jobs:
           SDKM=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -1)
           test -n "$SDKM"
           yes | "$SDKM" --licenses >/dev/null || true
-          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
 
       - name: Configure protected release signing
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
@@ -53,7 +54,7 @@ jobs:
 
       - name: Upload JVM test reports
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@v4
         with:
           name: LotteryMiner-jvm-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
@@ -69,7 +70,7 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$APK"
-          READELF="$ANDROID_HOME/ndk/26.1.10909125/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          READELF="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           test -x "$READELF"
           test -x "$ZIPALIGN"
@@ -112,21 +113,11 @@ jobs:
           sha256sum "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Source commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v4
         with:
           name: LotteryMiner-release-build
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-
-      - name: Verify uploaded release artifact can be downloaded
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: LotteryMiner-release-build
-          path: release-artifact-check
-
-      - name: Verify downloaded release artifact
-        run: |
-          find release-artifact-check -type f -name '*.apk' -print -quit | grep -q .
 
       - name: Assemble installable debug test APK
         run: gradle assembleDebug --no-daemon
@@ -139,21 +130,43 @@ jobs:
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libminercore.so'
           unzip -l "$APK" | grep -q 'lib/x86_64/libminercore.so'
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v4
         with:
           name: LotteryMiner-debug-test-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-  publish:
-    if: startsWith(github.ref, 'refs/tags/')
+  verify-artifact:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download release artifact after build job completed
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          name: LotteryMiner-release-build
+          path: release-artifact-check
+
+      - name: Verify downloaded release APK
+        run: |
+          APK=$(find release-artifact-check -type f -name '*.apk' -print -quit)
+          test -n "$APK"
+          unzip -t "$APK"
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [verify, verify-artifact]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
       contents: write
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
           name: LotteryMiner-release-build
           path: release-artifact
 
