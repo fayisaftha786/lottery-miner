@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="app_background">#0A1017</color>
+    <color name="surface">#121C27</color>
+    <color name="surface_elevated">#182635</color>
+    <color name="surface_stroke">#2A3A4D</color>
+    <color name="accent">#F7931A</color>
+    <color name="accent_pressed">#D97808</color>
+    <color name="text_primary">#F3F6FA</color>
+    <color name="text_secondary">#A7B4C4</color>
+    <color name="text_muted">#718096</color>
+    <color name="text_on_accent">#101820</color>
+</resources>
