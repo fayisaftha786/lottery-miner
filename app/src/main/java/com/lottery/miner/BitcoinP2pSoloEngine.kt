@@ -164,6 +164,10 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.currentBlockTarget = candidate.target
                 P2pSoloState.currentNetworkDifficulty =
                     Util.DIFF1.toDouble() / candidate.target.toDouble()
+                P2pSoloState.currentCandidateHeight = candidate.height
+                P2pSoloState.currentCandidateExtraNonce = extraNonce
+                P2pSoloState.currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
+                P2pSoloState.currentCandidateScanStatus = "SCANNING"
                 P2pSoloState.status = "Mining candidate at Mainnet height " + candidate.height
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
                     " with " + NonceLanes.DEFAULT_LANES + " logical nonce lanes on " +
@@ -191,6 +195,8 @@ class BitcoinP2pSoloEngine(
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
                         nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
+                        P2pSoloState.currentCandidateScanStatus =
+                            if (progress.nonceSpaceCompleted) "FULL_NONCE_SPACE_EXHAUSTED" else "SCANNING"
                         P2pSoloState.updateCandidateProgress(
                             progress.totalHashes, progress.laneHashes, progress.workerHashes
                         )
@@ -243,20 +249,52 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.currentCandidateHashes = candidateHashes
                 MinerState.totalHashes = totalHashes.get()
                 P2pSoloState.totalHashes = totalHashes.get()
+
+                val terminalScanStatus = when {
+                    found != null -> "BLOCK_CANDIDATE_FOUND"
+                    nonceSpaceCompleted.get() -> "FULL_NONCE_SPACE_EXHAUSTED"
+                    tipChanged.get() -> "STALE_TIP_CANCELLED"
+                    quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS -> "PEER_QUORUM_PAUSED"
+                    !running.get() -> "STOPPED"
+                    P2pSoloState.pauseReason.isNotBlank() -> "SAFETY_PAUSED"
+                    scanFailure != null -> "SCAN_FAILED"
+                    else -> "INTERRUPTED"
+                }
+                P2pSoloState.currentCandidateScanStatus = terminalScanStatus
+                val coveragePercent = candidateHashes.toDouble() * 100.0 /
+                    P2pSoloState.currentCandidateExpectedHashes.toDouble()
+                val candidateIdentity = "height=" + candidate.height +
+                    " extraNonce=" + extraNonce.toString(16)
+                P2pSoloState.log(
+                    "Candidate scan result (" + candidateIdentity + "): " + terminalScanStatus + " · " +
+                        candidateHashes + "/" + P2pSoloState.currentCandidateExpectedHashes + " hashes · " +
+                        String.format(java.util.Locale.US, "%.4f%%", coveragePercent)
+                )
+
                 if (!running.get()) break
                 scanFailure?.let { throw it }
 
                 if (tipChanged.get()) {
                     extraNonce = 1L
-                    P2pSoloState.log("New Mainnet tip received; stale candidate discarded")
+                    P2pSoloState.log("Stale candidate discarded after Mainnet tip change (" + candidateIdentity + ")")
                     continue
                 }
                 if (found == null) {
-                    val scanReason = P2pSoloState.pauseReason.ifBlank { "worker-policy change" }
+                    val scanReason = P2pSoloState.pauseReason.ifBlank {
+                        if (terminalScanStatus == "PEER_QUORUM_PAUSED") "peer quorum loss"
+                        else if (terminalScanStatus == "STALE_TIP_CANCELLED") "stale Mainnet tip"
+                        else "worker-policy change or scan interruption"
+                    }
                     if (nonceSpaceCompleted.get()) {
-                        P2pSoloState.log("Full uint32 nonce space exhausted without a block; rotating ExtraNonce")
+                        P2pSoloState.log(
+                            "Full uint32 nonce space exhausted without a block (" + candidateIdentity + "); " +
+                                candidateHashes + "/" + NonceLanes.NONCE_SPACE + " hashes verified; rotating ExtraNonce"
+                        )
                     } else {
-                        P2pSoloState.log("Candidate scan interrupted before full uint32 nonce-space exhaustion ($scanReason); rotating ExtraNonce")
+                        P2pSoloState.log(
+                            "Candidate scan interrupted before full uint32 exhaustion (" + candidateIdentity + "; " +
+                                candidateHashes + "/" + NonceLanes.NONCE_SPACE + " hashes; " + scanReason + "); rotating ExtraNonce"
+                        )
                     }
                     if (extraNonce == Long.MAX_VALUE) error("coinbase ExtraNonce counter exhausted")
                     extraNonce++
