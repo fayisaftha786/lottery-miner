@@ -239,7 +239,7 @@ object BitcoinP2pHeaderSynchronizer {
     fun synchronize(
         peer: BitcoinP2pPeer,
         chain: BitcoinMainnetHeaderChain = BitcoinMainnetHeaderChain.fromGenesis(),
-        locatorHashes: () -> List<ByteArray> = { chain.locatorHashes() },
+        locatorHashes: () -> List<ByteArray>,
         onProgress: (BitcoinMainnetHeaderChain.Tip, Long) -> Unit = { _, _ -> },
         onValidatedHeaders: (List<ByteArray>) -> Unit = {}
     ): BitcoinMainnetHeaderChain {
