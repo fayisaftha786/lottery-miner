@@ -10,7 +10,7 @@
     <application
         android:allowBackup="false"
         android:label="Lottery Miner"
-        android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
+        android:theme="@style/Theme.LotteryMiner">
 
         <activity
             android:name=".MainActivity"
