@@ -32,8 +32,8 @@ internal class BitcoinHeaderStore(private val file: File) {
             while (true) {
                 result.add(height)
                 if (height == 0L) break
-                if (result.size > 10) step = (step * 2L).coerceAtMost(MAX_STORED_HEADERS)
                 height = (height - step).coerceAtLeast(0L)
+                if (result.size > 10) step = (step * 2L).coerceAtMost(MAX_STORED_HEADERS)
             }
             return result
         }

@@ -126,7 +126,7 @@ class BitcoinHeaderStoreLocatorTest {
 
     @Test fun locatorHeightSequenceUsesDenseRecentAncestorsThenExponentialSteps() {
         assertEquals(
-            listOf(100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L, 91L, 90L, 88L, 84L, 76L, 60L, 28L, 0L),
+            listOf(100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L, 91L, 90L, 89L, 87L, 83L, 75L, 59L, 27L, 0L),
             BitcoinHeaderStore.locatorHeights(100L)
         )
         assertEquals(listOf(0L), BitcoinHeaderStore.locatorHeights(0L))
