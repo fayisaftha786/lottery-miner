@@ -632,6 +632,8 @@ class MainActivity : AppCompatActivity() {
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
             appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${P2pSoloState.laneHashes.joinToString()}")
+            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(P2pSoloState.workerHashes.size - 1).coerceAtLeast(0)}; sum=${P2pSoloState.workerHashes.sum()}): ${P2pSoloState.workerHashes.joinToString()}")
+            appendLine("Worker accounting: ${if (P2pSoloState.workerHashes.sum() == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
