@@ -56,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvProfitability: TextView
     @Volatile private var benchmarkRunning = false
     private val benchmarkThermalSampler = ThermalHeadroomSampler()
+    @Volatile private var benchmarkThermalThresholds: Map<Int, Float>? = null
+    @Volatile private var benchmarkThermalThresholdsAtMs = Long.MIN_VALUE
     @Volatile private var profitabilityFetchInFlight = false
     @Volatile private var payoutCheckInFlight = false
     private var lastBenchmarkHps = 0.0
@@ -375,8 +377,19 @@ class MainActivity : AppCompatActivity() {
                     runCatching { powerManager.getThermalHeadroom(10) }.getOrDefault(Float.NaN)
                 }
                 val thresholds = if (Build.VERSION.SDK_INT >= 35) {
-                    runCatching { powerManager.getThermalHeadroomThresholds().toMap() }
-                        .getOrDefault(emptyMap())
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val cached = benchmarkThermalThresholds
+                    if (cached == null || benchmarkThermalThresholdsAtMs == Long.MIN_VALUE ||
+                        now - benchmarkThermalThresholdsAtMs >= 60_000L
+                    ) {
+                        val fetched = runCatching { powerManager.getThermalHeadroomThresholds().toMap() }
+                            .getOrDefault(cached ?: emptyMap())
+                        benchmarkThermalThresholds = fetched
+                        benchmarkThermalThresholdsAtMs = now
+                        fetched
+                    } else {
+                        cached
+                    }
                 } else {
                     emptyMap()
                 }
