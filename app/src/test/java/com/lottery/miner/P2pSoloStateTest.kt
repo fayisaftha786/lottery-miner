@@ -38,6 +38,21 @@ class P2pSoloStateTest {
         assertEquals(10, P2pSoloState.progressedLanes)
     }
 
+    @Test fun candidateIdentityAndScanOutcomeResetBetweenSessions() {
+        P2pSoloState.reset(8)
+        P2pSoloState.currentCandidateHeight = 978_500L
+        P2pSoloState.currentCandidateExtraNonce = 7L
+        P2pSoloState.currentCandidateScanStatus = "STALE_TIP_CANCELLED"
+
+        P2pSoloState.reset(4)
+
+        assertEquals(0L, P2pSoloState.currentCandidateHeight)
+        assertEquals(0L, P2pSoloState.currentCandidateExtraNonce)
+        assertEquals(NonceLanes.NONCE_SPACE, P2pSoloState.currentCandidateExpectedHashes)
+        assertEquals("NOT_STARTED", P2pSoloState.currentCandidateScanStatus)
+        assertEquals(4, P2pSoloState.candidateWorkerCount)
+    }
+
     @Test fun candidateProgressRejectsMismatchedLaneTotals() {
         P2pSoloState.reset(8)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
