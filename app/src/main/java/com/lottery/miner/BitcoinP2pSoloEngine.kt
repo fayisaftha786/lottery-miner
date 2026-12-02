@@ -170,7 +170,9 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.allowedWorkers = safety.workers
                 P2pSoloState.activeWorkers = 0
                 P2pSoloState.updateCandidateProgress(
-                    0L, List(NonceLanes.DEFAULT_LANES) { 0L }
+                    0L,
+                    List(NonceLanes.DEFAULT_LANES) { 0L },
+                    List(configuredWorkers) { 0L }
                 )
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = safety.workers,
@@ -186,7 +188,9 @@ class BitcoinP2pSoloEngine(
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
                         nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
-                        P2pSoloState.updateCandidateProgress(progress.totalHashes, progress.laneHashes)
+                        P2pSoloState.updateCandidateProgress(
+                            progress.totalHashes, progress.laneHashes, progress.workerHashes
+                        )
                         val sessionHashes = totalHashes.get() + progress.totalHashes
                         P2pSoloState.totalHashes = sessionHashes
                         MinerState.totalHashes = sessionHashes
