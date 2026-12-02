@@ -97,7 +97,8 @@ internal class NonceBatchTicketPlan(
         if (totalHashes != expectedHashCount ||
             perLaneHashes.size != laneCount ||
             perLaneHashes.indices.any { perLaneHashes[it] != lanes.nonceCount(it) } ||
-            perWorkerHashes.isEmpty()
+            perWorkerHashes.isEmpty() ||
+            perWorkerHashes.any { it < 0L }
         ) return false
 
         val laneTotal = perLaneHashes.fold(0L) { sum, value -> Math.addExact(sum, value) }
