@@ -230,7 +230,7 @@ class MainActivity : AppCompatActivity() {
                 val hashes = fields[1].toLongOrNull()
                 val elapsed = fields[2].toLongOrNull()
                 val rate = fields[3].toDoubleOrNull()
-                if (workers !in 1..8 || hashes == null || hashes <= 0L ||
+                if (workers == null || workers !in 1..8 || hashes == null || hashes <= 0L ||
                     elapsed == null || elapsed <= 0L || rate == null ||
                     !rate.isFinite() || rate <= 0.0
                 ) null else Triple(workers, hashes, elapsed to rate)
@@ -643,6 +643,10 @@ class MainActivity : AppCompatActivity() {
         val multiBenchmarkHardware = benchmarkPreferences.getBoolean("lastMultiCoreBenchmarkHardwareSha", false)
         val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
         val candidateLaneTotal = P2pSoloState.laneHashes.fold(0L) { sum, value -> sum + value }
+        val candidateExpectedHashes = P2pSoloState.currentCandidateExpectedHashes
+        val candidateCoveragePercent = if (candidateExpectedHashes > 0L) {
+            P2pSoloState.currentCandidateHashes.toDouble() * 100.0 / candidateExpectedHashes.toDouble()
+        } else 0.0
         val candidateTarget = P2pSoloState.currentBlockTarget
         val measuredRate = P2pSoloState.hashrate
         val expectedBlockSeconds = if (candidateTarget != null && measuredRate > 0.0) {
@@ -664,6 +668,9 @@ class MainActivity : AppCompatActivity() {
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
+            appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
+            appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
             appendLine("Last local SHA256d benchmark (1 worker): $singleBenchmarkDescription")
@@ -1010,6 +1017,15 @@ class MainActivity : AppCompatActivity() {
             sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
             sb.append("Total real hashes (P2P session): ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            val coveragePercent = if (p.currentCandidateExpectedHashes > 0L) {
+                p.currentCandidateHashes.toDouble() * 100.0 / p.currentCandidateExpectedHashes.toDouble()
+            } else 0.0
+            sb.append("Candidate ID: height=").append(p.currentCandidateHeight)
+                .append(" · ExtraNonce=").append(p.currentCandidateExtraNonce.toString(16))
+                .append(" · status=").append(p.currentCandidateScanStatus).append('\n')
+            sb.append("Candidate scan coverage: ").append(p.currentCandidateHashes)
+                .append('/').append(p.currentCandidateExpectedHashes).append(" hashes · ")
+                .append(String.format(Locale.US, "%.4f%%", coveragePercent)).append('\n')
             sb.append("Current/last candidate hashes: ").append(p.currentCandidateHashes).append('\n')
             p.currentBlockTarget?.let { target ->
                 sb.append("Next-block difficulty: ").append(String.format(Locale.US, "%.6g", p.currentNetworkDifficulty)).append('\n')
