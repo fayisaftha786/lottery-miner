@@ -11,7 +11,7 @@ object Sha256dBenchmark {
 
     fun isRunning(): Boolean = running.get()
 
-    fun run(durationMillis: Long = 5_000L): Result {
+    fun run(durationMillis: Long = 5_000L, shouldContinue: () -> Boolean = { true }): Result {
         require(durationMillis in 1_000L..5_000L) { "Benchmark duration must be 1–5 seconds" }
         check(running.compareAndSet(false, true)) { "A benchmark is already running" }
         try {
@@ -34,6 +34,7 @@ object Sha256dBenchmark {
             val deadline = start + durationMillis * 1_000_000L
 
             while (System.nanoTime() < deadline) {
+                check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
                 val count = minOf(chunk, Int.MAX_VALUE - nonce)
                 if (count <= 0) break
                 val result = Native.scan(header, nonce, count, target, found, best)
