@@ -24,6 +24,8 @@ object P2pSoloState {
     @Volatile var currentCandidateHashes = 0L
     @Volatile var totalHashes = 0L
     @Volatile var laneHashes: List<Long> = emptyList()
+    /** Physical CPU worker counters for the current/last candidate, indexed by worker ID. */
+    @Volatile var workerHashes: List<Long> = emptyList()
     @Volatile var bestHashDiff = 0.0
     @Volatile var lastBlockHash = ""
     @Volatile var blocksAnnounced = 0
@@ -87,6 +89,7 @@ object P2pSoloState {
         currentCandidateHashes = 0L
         totalHashes = 0L
         laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        workerHashes = List(workers) { 0L }
         bestHashDiff = 0.0
         lastBlockHash = ""
         blocksAnnounced = 0
@@ -115,14 +118,24 @@ object P2pSoloState {
      * Publishes one coherent candidate snapshot. Lane counts must sum to the candidate total;
      * callers synchronize the scanner's batch counters before constructing this snapshot.
      */
-    @Synchronized internal fun updateCandidateProgress(candidateTotal: Long, perLane: List<Long>) {
+    @Synchronized internal fun updateCandidateProgress(
+        candidateTotal: Long,
+        perLane: List<Long>,
+        perWorker: List<Long>
+    ) {
         require(candidateTotal >= 0L) { "candidate hash count cannot be negative" }
         require(perLane.size == configuredLanes) { "candidate lane count does not match configuration" }
-        require(perLane.all { it >= 0L }) { "lane hash counts cannot be negative" }
+        require(perWorker.size == configuredWorkers) { "worker count does not match configured physical threads" }
+        require(perLane.all { it >= 0L } && perWorker.all { it >= 0L }) {
+            "lane and worker hashes cannot be negative"
+        }
         val laneTotal = perLane.fold(0L) { sum, value -> Math.addExact(sum, value) }
+        val workerTotal = perWorker.fold(0L) { sum, value -> Math.addExact(sum, value) }
         require(laneTotal == candidateTotal) { "per-lane hashes must equal the candidate hash total" }
+        require(workerTotal == candidateTotal) { "per-worker hashes must equal the candidate hash total" }
         currentCandidateHashes = candidateTotal
         laneHashes = perLane.toList()
+        workerHashes = perWorker.toList()
         progressedLanes = perLane.count { it > 0L }
     }
 
