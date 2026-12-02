@@ -2,6 +2,9 @@ package com.lottery.miner
 
 import java.math.BigInteger
 
+/** Signals an unsolicited header branch that does not contain the selected active tip. */
+class CompetingHeaderBranchException(message: String) : IllegalArgumentException(message)
+
 /**
  * Sequential Bitcoin Mainnet header-chain validator from the hard-coded genesis
  * checkpoint. It retains only the current tip, last 11 timestamps, interval
@@ -101,8 +104,10 @@ class BitcoinMainnetHeaderChain private constructor(
         if (lastKnownIndex >= 0) return headers.drop(lastKnownIndex + 1)
 
         val firstPreviousHash = headers.first().copyOfRange(4, 36)
-        require(firstPreviousHash.contentEquals(currentTip.hashInternal)) {
-            "peer announced a competing or stale header branch; current tip is not in its ancestry batch"
+        if (!firstPreviousHash.contentEquals(currentTip.hashInternal)) {
+            throw CompetingHeaderBranchException(
+                "peer announced a competing or stale header branch; current tip is not in its ancestry batch"
+            )
         }
         return headers
     }
@@ -217,6 +222,14 @@ object BitcoinP2pHeaderSynchronizer {
     const val MAX_SYNC_HEADERS = 1_500_000
     const val HEADER_RESPONSE_TIMEOUT_MS = 120_000
 
+    /**
+     * A one-element locator is used only when proving that a peer knows the exact
+     * selected tip. With a multi-ancestor locator, an empty response can merely mean
+     * the peer's own tip is an older common ancestor, not that it knows our tip.
+     */
+    fun exactTipLocator(chain: BitcoinMainnetHeaderChain): List<ByteArray> =
+        listOf(chain.tip().hashInternal.copyOf())
+
     /** Bitcoin header sync is complete when a batch contains fewer than 2,000 headers. */
     fun shouldRequestMoreHeaders(receivedHeaderCount: Int): Boolean {
         require(receivedHeaderCount in 0..BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE)
@@ -226,12 +239,20 @@ object BitcoinP2pHeaderSynchronizer {
     fun synchronize(
         peer: BitcoinP2pPeer,
         chain: BitcoinMainnetHeaderChain = BitcoinMainnetHeaderChain.fromGenesis(),
+        locatorHashes: (BitcoinMainnetHeaderChain) -> List<ByteArray>,
         onProgress: (BitcoinMainnetHeaderChain.Tip, Long) -> Unit = { _, _ -> },
         onValidatedHeaders: (List<ByteArray>) -> Unit = {}
     ): BitcoinMainnetHeaderChain {
         var totalHeaders = 0L
         while (totalHeaders <= MAX_SYNC_HEADERS) {
-            peer.requestHeaders(chain.locatorHashes())
+            val locator = locatorHashes(chain)
+            require(locator.isNotEmpty() && locator.first().contentEquals(chain.tip().hashInternal)) {
+                "header locator must begin with the exact selected chain tip"
+            }
+            require(locator.size <= 101 && locator.all { it.size == 32 }) {
+                "header locator must contain 1..101 32-byte hashes"
+            }
+            peer.requestHeaders(locator)
             var receivedHeaders: List<ByteArray>? = null
             while (receivedHeaders == null) {
                 val message = peer.receiveMessage(HEADER_RESPONSE_TIMEOUT_MS)

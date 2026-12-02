@@ -28,6 +28,8 @@ class HundredLaneSha256dScanner(
         val elapsedSeconds: Double,
         /** Hash counts for each logical nonce lane, not CPU threads. */
         val laneHashes: List<Long>,
+        /** Hashes completed by each physical executor worker, indexed by worker ID. */
+        val workerHashes: List<Long>,
         val activeExecutionWorkers: Int,
         val nonceSpaceCompleted: Boolean
     )
@@ -68,9 +70,11 @@ class HundredLaneSha256dScanner(
         val nextBatchTicket = AtomicLong(0L)
         val total = AtomicLong(0L)
         val laneHashes = AtomicLongArray(laneCount)
+        val workerHashes = AtomicLongArray(workerCount)
         val activeExecutionWorkers = AtomicInteger(0)
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
+        val callbackFailure = AtomicReference<Throwable?>(null)
         val progressLock = Any()
         val lastProgressNanos = AtomicLong(0L)
         val done = CountDownLatch(workerCount)
@@ -100,14 +104,18 @@ class HundredLaneSha256dScanner(
                         if (elapsed > 0.0) snapshotTotal / elapsed else 0.0,
                         elapsed,
                         List(laneCount) { laneHashes.get(it) },
+                        List(workerCount) { workerHashes.get(it) },
                         activeExecutionWorkers.get(),
                         false
                     ))
-                } catch (_: Exception) { }
+                } catch (problem: Throwable) {
+                    callbackFailure.compareAndSet(null, problem)
+                    stopRequested.set(true)
+                }
             }
         }
 
-        repeat(workerCount) {
+        repeat(workerCount) { workerId ->
             pool.execute {
                 activeExecutionWorkers.incrementAndGet()
                 // Reuse per-CPU-thread native result buffers instead of allocating
@@ -115,7 +123,7 @@ class HundredLaneSha256dScanner(
                 val foundNonces = IntArray(8)
                 val best = DoubleArray(3)
                 try {
-                    while (!stopRequested.get() && found.get() == null) {
+                    while (!stopRequested.get() && found.get() == null && callbackFailure.get() == null) {
                         val ticket = nextBatchTicket.getAndIncrement()
                         if (ticket >= batchPlan.totalTickets) break
                         val batch = batchPlan.batchForTicket(ticket) ?: continue
@@ -126,8 +134,12 @@ class HundredLaneSha256dScanner(
                         check(countFound in 0..foundNonces.size) {
                             "native strided scan failed: $countFound"
                         }
-                        total.addAndGet(batch.count.toLong())
-                        laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                        // Keep total and per-lane counts atomic as one progress snapshot.
+                        synchronized(progressLock) {
+                            total.addAndGet(batch.count.toLong())
+                            laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                            workerHashes.addAndGet(workerId, batch.count.toLong())
+                        }
 
                         if (countFound > 0) {
                             val nonce = foundNonces[0].toLong() and 0xffffffffL
@@ -153,19 +165,32 @@ class HundredLaneSha256dScanner(
             }
         }
 
+        var interrupted = false
         try {
-            while (!done.await(1, TimeUnit.SECONDS)) {
-                if (Thread.currentThread().isInterrupted) {
+            while (done.count > 0L) {
+                try {
+                    done.await(1, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    // Finish the currently executing native batch before publishing totals.
+                    // Restoring the interrupt flag here would make awaitTermination abort too.
+                    interrupted = true
                     stopRequested.set(true)
-                    Thread.currentThread().interrupt()
                     break
                 }
             }
         } finally {
             if (stopRequested.get()) pool.shutdownNow() else pool.shutdown()
-            if (!pool.awaitTermination(5, TimeUnit.SECONDS)) pool.shutdownNow()
+            var terminated = false
+            while (!terminated) {
+                try {
+                    terminated = pool.awaitTermination(1, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                    stopRequested.set(true)
+                    pool.shutdownNow()
+                }
+            }
         }
-        failed.get()?.let { throw IllegalStateException("SHA256d lane failed", it) }
         val result = found.get()
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
         val count = total.get()
@@ -178,10 +203,21 @@ class HundredLaneSha256dScanner(
                 if (elapsed > 0.0) count / elapsed else 0.0,
                 elapsed,
                 List(laneCount) { laneHashes.get(it) },
+                List(workerCount) { workerHashes.get(it) },
                 activeExecutionWorkers.get(),
                 result == null && !stopRequested.get() && completedLanes
             ))
-        } catch (_: Exception) { }
+        } catch (problem: Throwable) {
+            callbackFailure.compareAndSet(null, problem)
+        }
+        // Publish the final coherent counter snapshot before surfacing interruption
+        // or worker failure, so the owner can account for every completed hash batch.
+        if (interrupted) Thread.currentThread().interrupt()
+        failed.get()?.let { throw IllegalStateException("SHA256d lane failed", it) }
+        callbackFailure.get()?.let {
+            throw IllegalStateException("SHA256d progress/accounting callback failed; scan stopped safely", it)
+        }
+        if (interrupted) throw InterruptedException("SHA256d scan interrupted after worker batches drained")
         if (result != null) {
             return result.copy(
                 totalHashes = count,

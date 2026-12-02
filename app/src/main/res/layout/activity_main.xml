@@ -146,6 +146,24 @@
             android:textColor="#FFFFFF"
             android:textSize="13sp" />
 
+        <Button
+            android:id="@+id/btnMultiCoreBenchmark"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Measure 1–8 CPU worker scaling" />
+
+        <TextView
+            android:id="@+id/tvMultiCoreBenchmark"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:padding="12dp"
+            android:background="#18242D"
+            android:text="ADAPTIVE MINING LAB\nMulti-core benchmark measures real native SHA-256d at each CPU worker count. Mining must be stopped; no network or shares are used."
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

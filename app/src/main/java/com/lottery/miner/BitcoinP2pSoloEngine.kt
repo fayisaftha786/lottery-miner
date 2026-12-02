@@ -77,7 +77,9 @@ class BitcoinP2pSoloEngine(
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
 
     init {
-        require(Util.isValidBitcoinAddress(payoutAddress)) { "valid Bitcoin Mainnet payout address required" }
+        require(Util.isValidBitcoinPayoutAddress(payoutAddress)) {
+            "valid bare Bitcoin Mainnet payout address required; Stratum .worker suffixes are not payout destinations"
+        }
         require(configuredWorkers in 1..8) { "choose 1..8 phone workers" }
         require(maxTemperatureC in 30.0..45.0)
         require(maximumBatteryPercent in 10..100)
@@ -168,9 +170,13 @@ class BitcoinP2pSoloEngine(
                     safety.workers + " physical CPU thread(s)")
 
                 P2pSoloState.allowedWorkers = safety.workers
+                P2pSoloState.candidateWorkerCount = safety.workers
                 P2pSoloState.activeWorkers = 0
-                P2pSoloState.progressedLanes = 0
-                P2pSoloState.laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+                P2pSoloState.updateCandidateProgress(
+                    0L,
+                    List(NonceLanes.DEFAULT_LANES) { 0L },
+                    List(safety.workers) { 0L }
+                )
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = safety.workers,
                     batchSize = NONCE_BATCH,
@@ -180,10 +186,17 @@ class BitcoinP2pSoloEngine(
                 val lastProgressHashes = AtomicLong(0L)
                 val lastPolicyCheck = AtomicLong(0L)
                 val nonceSpaceCompleted = AtomicBoolean(false)
+                var scanFailure: Exception? = null
                 val found = try {
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
                         nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
+                        P2pSoloState.updateCandidateProgress(
+                            progress.totalHashes, progress.laneHashes, progress.workerHashes
+                        )
+                        val sessionHashes = totalHashes.get() + progress.totalHashes
+                        P2pSoloState.totalHashes = sessionHashes
+                        MinerState.totalHashes = sessionHashes
                         if (tipChanged.get() || quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS || !running.get()) {
                             scanner.cancel()
                         } else {
@@ -202,14 +215,10 @@ class BitcoinP2pSoloEngine(
                             MinerState.hashrate = progress.hashesPerSecond
                             MinerState.activeThreads = progress.activeExecutionWorkers
                             MinerState.totalThreads = configuredWorkers
-                            MinerState.totalHashes = totalHashes.get() + progress.totalHashes
                             P2pSoloState.hashrate = progress.hashesPerSecond
-                            P2pSoloState.totalHashes = totalHashes.get() + progress.totalHashes
                             // Physical CPU execution threads and logical nonce lanes
                             // are separate counters. A lane is not an extra CPU core.
                             P2pSoloState.activeWorkers = progress.activeExecutionWorkers
-                            P2pSoloState.progressedLanes = progress.laneHashes.count { it > 0L }
-                            P2pSoloState.laneHashes = progress.laneHashes
                             P2pSoloState.status = if (progress.nonceSpaceCompleted) {
                                 "Nonce space completed; rotating ExtraNonce"
                             } else {
@@ -217,18 +226,25 @@ class BitcoinP2pSoloEngine(
                             }
                         }
                     }
+                } catch (failure: Exception) {
+                    scanFailure = failure
+                    null
                 } finally {
                     scannerRef.compareAndSet(scanner, null)
                 }
 
-                if (!running.get()) break
-                if (found != null) {
-                    totalHashes.addAndGet(found.totalHashes)
-                } else {
-                    totalHashes.addAndGet(lastProgressHashes.get())
-                }
+                // Commit every completed hash batch before any stop/peer-loss exit.
+                // The previous order dropped the last candidate's hashes if stop() or
+                // a competing-header reader cleared running while scan() was returning.
+                // The scanner's final callback includes any worker batches that
+                // completed after the first worker found a target hit.
+                val candidateHashes = lastProgressHashes.get()
+                totalHashes.addAndGet(candidateHashes)
+                P2pSoloState.currentCandidateHashes = candidateHashes
                 MinerState.totalHashes = totalHashes.get()
                 P2pSoloState.totalHashes = totalHashes.get()
+                if (!running.get()) break
+                scanFailure?.let { throw it }
 
                 if (tipChanged.get()) {
                     extraNonce = 1L
@@ -459,6 +475,7 @@ class BitcoinP2pSoloEngine(
                 val synced = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = resumeChain,
+                    locatorHashes = { _ -> headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
@@ -535,6 +552,7 @@ class BitcoinP2pSoloEngine(
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = bestChain.forkCopy(),
+                    locatorHashes = { _ -> headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
@@ -579,6 +597,7 @@ class BitcoinP2pSoloEngine(
                     val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
                         peer = peer,
                         chain = bestChain.forkCopy(),
+                        locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.exactTipLocator(syncingChain) },
                         onProgress = { tip, count ->
                             P2pSoloState.status = "Final quorum check: height " + tip.height +
                                 " (" + count + " continuation headers)"
@@ -736,6 +755,7 @@ class BitcoinP2pSoloEngine(
         val synced = BitcoinP2pHeaderSynchronizer.synchronize(
             peer = peer,
             chain = genesisChain,
+            locatorHashes = { _ -> destinationStore.locatorHashes() },
             onProgress = { tip, count ->
                 P2pSoloState.headerHeight = tip.height
                 P2pSoloState.headerHash = tip.hashDisplay
@@ -924,10 +944,8 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.status = "Peer quorum lost; reconnecting before mining resumes"
         P2pSoloState.hashrate = 0.0
         P2pSoloState.activeWorkers = 0
-        P2pSoloState.progressedLanes = 0
-        // Do not leave the previous candidate's per-lane work visible while
-        // quorum is being rebuilt. Cumulative totalHashes is intentionally kept.
-        P2pSoloState.laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        // Preserve the last candidate's coherent lane/hash snapshot for diagnostics.
+        // No worker is active while quorum is being rebuilt; a new candidate resets it.
         P2pSoloState.currentBlockTarget = null
         P2pSoloState.currentNetworkDifficulty = 0.0
         MinerState.hashrate = 0.0
@@ -993,7 +1011,7 @@ class BitcoinP2pSoloEngine(
                             it.type == BitcoinP2pBlockRelay.MSG_BLOCK ||
                                 it.type == BitcoinP2pBlockRelay.MSG_WITNESS_BLOCK
                         }) {
-                            chain?.let { peer.requestHeaders(listOf(it.tip().hashInternal)) }
+                            chain?.let { peer.requestHeaders(headerStore.locatorHashes()) }
                         }
                     }
                     "getdata" -> {
@@ -1022,12 +1040,18 @@ class BitcoinP2pSoloEngine(
             } catch (e: Exception) {
                 if (running.get()) P2pSoloState.log("Peer " + index + " disconnected/invalid: " + e.message)
                 removePeer(peer)
-                if (e.message?.contains("competing or stale header branch", ignoreCase = true) == true) {
-                    P2pSoloState.peerAgreement = "possible competing Mainnet branch detected; selected-chain quorum invalidated"
-                    P2pSoloState.status = "Stopped: possible Mainnet reorganization; resync required"
-                    P2pSoloState.log("Competing header branch observed; stale-tip mining stopped fail-closed")
+                if (e is CompetingHeaderBranchException) {
+                    quorumLost.set(true)
+                    tipChanged.set(true)
+                    P2pSoloState.peerAgreement =
+                        "possible competing Mainnet branch detected; two-peer best-work revalidation required"
+                    P2pSoloState.status =
+                        "Possible Mainnet reorganization; mining paused for independent peer revalidation"
+                    P2pSoloState.log(
+                        "Competing header branch observed; offending peer removed; " +
+                            "automatic independent quorum recovery started"
+                    )
                     scannerRef.get()?.cancel()
-                    running.set(false)
                 } else if (peers.size < MIN_INDEPENDENT_PEERS && running.get()) {
                     quorumLost.set(true)
                     P2pSoloState.status = "Peer quorum lost; mining paused for automatic recovery"

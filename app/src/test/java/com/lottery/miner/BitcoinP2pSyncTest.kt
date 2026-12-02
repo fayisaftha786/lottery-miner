@@ -85,3 +85,14 @@ class BitcoinP2pSyncTest {
 
     private fun hex(value: String) = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
+
+
+class BitcoinP2pExactTipLocatorTest {
+    @Test fun exactTipProofLocatorContainsOnlyTheSelectedTipHash() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val locator = BitcoinP2pHeaderSynchronizer.exactTipLocator(chain)
+
+        assertEquals(1, locator.size)
+        assertArrayEquals(chain.tip().hashInternal, locator.single())
+    }
+}

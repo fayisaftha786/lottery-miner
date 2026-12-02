@@ -3,10 +3,13 @@ package com.lottery.miner
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -44,12 +47,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnVerifyPayout: Button
     private lateinit var btnBenchmark: Button
     private lateinit var tvBenchmark: TextView
+    private lateinit var btnMultiCoreBenchmark: Button
+    private lateinit var tvMultiCoreBenchmark: TextView
     private lateinit var etMiningPower: EditText
     private lateinit var etElectricityTariff: EditText
     private lateinit var etPoolFee: EditText
     private lateinit var btnRefreshProfitability: Button
     private lateinit var tvProfitability: TextView
     @Volatile private var benchmarkRunning = false
+    private val benchmarkThermalSampler = ThermalHeadroomSampler()
+    @Volatile private var benchmarkThermalThresholds: Map<Int, Float>? = null
+    @Volatile private var benchmarkThermalThresholdsAtMs = Long.MIN_VALUE
     @Volatile private var profitabilityFetchInFlight = false
     @Volatile private var payoutCheckInFlight = false
     private var lastBenchmarkHps = 0.0
@@ -96,6 +104,8 @@ class MainActivity : AppCompatActivity() {
         btnVerifyPayout = findViewById(R.id.btnVerifyPayout)
         btnBenchmark = findViewById(R.id.btnBenchmark)
         tvBenchmark = findViewById(R.id.tvBenchmark)
+        btnMultiCoreBenchmark = findViewById(R.id.btnMultiCoreBenchmark)
+        tvMultiCoreBenchmark = findViewById(R.id.tvMultiCoreBenchmark)
         etMiningPower = findViewById(R.id.etMiningPower)
         etElectricityTariff = findViewById(R.id.etElectricityTariff)
         etPoolFee = findViewById(R.id.etPoolFee)
@@ -131,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         btnExportDiagnostics.setOnClickListener { exportVerificationReport() }
         btnVerifyPayout.setOnClickListener { verifyLatestPayout() }
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
+        btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
         // This build is configured for direct phone-to-Bitcoin-Mainnet P2P only.
@@ -187,12 +198,15 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun runSafeBenchmark() {
-        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning()) {
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
             Toast.makeText(this, "Benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
             return
         }
         benchmarkRunning = true
         btnBenchmark.isEnabled = false
+        btnMultiCoreBenchmark.isEnabled = false
         btn.isEnabled = false
         tvBenchmark.text = "ADAPTIVE MINING LAB\nSHA-256d benchmark നടക്കുന്നു…\nPool connection ഇല്ല; share submit ചെയ്യില്ല."
         Thread {
@@ -201,10 +215,16 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     lastBenchmarkHps = result.hashesPerSecond
                     getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                        .putString("lastBenchmarkHps", result.hashesPerSecond.toString()).apply()
+                        .putString("lastBenchmarkHps", result.hashesPerSecond.toString())
+                        .putLong("lastBenchmarkHashes", result.hashes)
+                        .putLong("lastBenchmarkElapsedMillis", result.elapsedMillis)
+                        .putBoolean("lastBenchmarkHardwareSha", result.hardwareSha)
+                        .putLong("lastBenchmarkAtMillis", System.currentTimeMillis())
+                        .apply()
                     tvBenchmark.text = buildString {
                         appendLine("ADAPTIVE MINING LAB · LOCAL MEASUREMENT")
                         appendLine("Algorithm: Bitcoin SHA-256d")
+                        appendLine("Workers: 1 physical CPU worker (single-worker measurement)")
                         appendLine("Measured: ${Util.fmtRate(result.hashesPerSecond)}")
                         appendLine("Hashes: ${result.hashes}")
                         appendLine("Duration: ${result.elapsedMillis} ms")
@@ -215,6 +235,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     benchmarkRunning = false
                     btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
                     btn.isEnabled = true
                 }
             } catch (e: Exception) {
@@ -222,10 +243,161 @@ class MainActivity : AppCompatActivity() {
                     tvBenchmark.text = "Benchmark failed: ${e.message ?: e.javaClass.simpleName}"
                     benchmarkRunning = false
                     btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
                     btn.isEnabled = true
                 }
             }
         }.start()
+    }
+
+    private fun runMultiCoreBenchmark() {
+        val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
+            Toast.makeText(this, "Multi-core benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val configuredTemperatureLimit = etTemp.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
+        if (!benchmarkSafetyAllowed(configuredTemperatureLimit)) {
+            Toast.makeText(this, "Battery/thermal safety guard കാരണം benchmark ഇപ്പോൾ അനുവദിക്കുന്നില്ല.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        benchmarkRunning = true
+        btnBenchmark.isEnabled = false
+        btnMultiCoreBenchmark.isEnabled = false
+        btn.isEnabled = false
+        tvMultiCoreBenchmark.text =
+            "ADAPTIVE MINING LAB\n1–" + maxWorkers + " CPU workers അളക്കുന്നു…\nMining, network, pool share submission എല്ലാം നിർത്തിയിരിക്കണം."
+
+        Thread {
+            try {
+                val result = MultiCoreSha256dBenchmark.run(
+                    maxWorkers = maxWorkers,
+                    durationPerWorkerMillis = 2_500L,
+                    rounds = 3,
+                    shouldContinue = { benchmarkSafetyAllowed(configuredTemperatureLimit) },
+                    onStageComplete = { stage ->
+                        runOnUiThread {
+                            tvMultiCoreBenchmark.text =
+                                "ADAPTIVE MINING LAB · MULTI-CORE\n" +
+                                "Completed " + stage.workers + "/" + maxWorkers + " workers (3-round median): " +
+                                String.format(Locale.US, "%.2f MH/s", stage.hashesPerSecond / 1_000_000.0)
+                        }
+                    }
+                )
+                runOnUiThread {
+                    val suggestedWorkers = result.recommendedWorkers
+                    val suggestedRate = result.recommendedHashrateHps
+                    etThreads.setText(suggestedWorkers.toString())
+                    val measurementRecord = result.measurements.joinToString(";") { measurement ->
+                        listOf(
+                            measurement.workers.toString(),
+                            measurement.hashes.toString(),
+                            measurement.elapsedMillis.toString(),
+                            measurement.hashesPerSecond.toString()
+                        ).joinToString(",")
+                    }
+                    getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                        .putInt("threads", suggestedWorkers)
+                        .putString("lastMultiCoreBenchmarkHps", suggestedRate.toString())
+                        .putInt("lastMultiCoreBenchmarkWorkers", suggestedWorkers)
+                        .putString("lastMultiCoreBenchmarkMeasurements", measurementRecord)
+                        .putBoolean("lastMultiCoreBenchmarkHardwareSha", result.hardwareSha)
+                        .putLong("lastMultiCoreBenchmarkAtMillis", System.currentTimeMillis())
+                        .apply()
+
+                    tvMultiCoreBenchmark.text = buildString {
+                        appendLine("ADAPTIVE MINING LAB · MULTI-CORE MEASUREMENT")
+                        appendLine("Algorithm: Bitcoin SHA-256d · ARM hardware: " + if (result.hardwareSha) "ON" else "OFF")
+                        result.measurements.forEach { measurement ->
+                            appendLine(
+                                measurement.workers.toString() + " worker(s): " +
+                                String.format(Locale.US, "%.2f MH/s", measurement.hashesPerSecond / 1_000_000.0) +
+                                " · " + measurement.elapsedMillis + " ms · " + measurement.hashes + " hashes · " +
+                                measurement.sampleRatesHps.size + " samples"
+                            )
+                        }
+                        appendLine("Suggested setting: " + suggestedWorkers + " workers")
+                        appendLine(
+                            "Suggested rate: " +
+                            String.format(Locale.US, "%.2f MH/s", suggestedRate / 1_000_000.0)
+                        )
+                        appendLine("Method: 1 warm-up + 3 scored rounds per worker count; order rotated/reversed; rate shown is median.")
+                        appendLine("Rule: fewest workers within 3% of the fastest median rate, to avoid needless heat.")
+                        appendLine("CPU threads field updated; review it before starting mining.")
+                        appendLine("Local synthetic-header benchmark only. No P2P, pool shares, block, or earnings.")
+                        appendLine("Repeat later under similar battery/temperature conditions; phone thermal throttling can change results.")
+                    }
+                    benchmarkRunning = false
+                    btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
+                    btn.isEnabled = true
+                }
+            } catch (problem: Exception) {
+                runOnUiThread {
+                    tvMultiCoreBenchmark.text =
+                        "Multi-core benchmark stopped/failed: " + (problem.message ?: problem.javaClass.simpleName) + "\n" +
+                        "No mining work or shares were submitted."
+                    benchmarkRunning = false
+                    btnBenchmark.isEnabled = true
+                    btnMultiCoreBenchmark.isEnabled = true
+                    btn.isEnabled = true
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * Abort at Android MODERATE thermal status, below 25% battery, or at the
+     * configured battery-temperature limit (capped at 42°C for this benchmark).
+     */
+    private fun benchmarkSafetyAllowed(configuredTemperatureLimit: Double): Boolean {
+        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        if (level < 0 || scale <= 0) return false
+        val batteryPercent = level * 100 / scale
+        if (batteryPercent < 25) return false
+
+        val rawTemperature = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+        val batteryTemperature = if (rawTemperature > 0) rawTemperature / 10.0 else Double.NaN
+        val benchmarkLimit = minOf(42.0, configuredTemperatureLimit)
+        if (batteryTemperature.isFinite() && batteryTemperature >= benchmarkLimit) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val thermalStatus = powerManager.currentThermalStatus
+            if (thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val headroom = benchmarkThermalSampler.sample(android.os.SystemClock.elapsedRealtime()) {
+                    runCatching { powerManager.getThermalHeadroom(10) }.getOrDefault(Float.NaN)
+                }
+                val thresholds = if (Build.VERSION.SDK_INT >= 35) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val cached = benchmarkThermalThresholds
+                    if (cached == null || benchmarkThermalThresholdsAtMs == Long.MIN_VALUE ||
+                        now - benchmarkThermalThresholdsAtMs >= 60_000L
+                    ) {
+                        val fetched = runCatching { powerManager.getThermalHeadroomThresholds().toMap() }
+                            .getOrDefault(cached ?: emptyMap())
+                        benchmarkThermalThresholds = fetched
+                        benchmarkThermalThresholdsAtMs = now
+                        fetched
+                    } else {
+                        cached
+                    }
+                } else {
+                    emptyMap()
+                }
+                val moderateThreshold = thresholds[PowerManager.THERMAL_STATUS_MODERATE] ?: 0.90f
+                if (headroom.isFinite() && headroom >= moderateThreshold) return false
+            }
+        }
+        return true
     }
 
     private fun refreshBitcoinProfitability() {
@@ -374,6 +546,31 @@ class MainActivity : AppCompatActivity() {
         } catch (failure: Exception) {
             "INTEGRITY ERROR: ${failure.message ?: failure.javaClass.simpleName}"
         }
+        val benchmarkPreferences = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        val singleBenchmarkRate = benchmarkPreferences.getString("lastBenchmarkHps", null)?.toDoubleOrNull()
+        val singleBenchmarkHashes = benchmarkPreferences.getLong("lastBenchmarkHashes", 0L)
+        val singleBenchmarkDuration = benchmarkPreferences.getLong("lastBenchmarkElapsedMillis", 0L)
+        val singleBenchmarkHardware = benchmarkPreferences.getBoolean("lastBenchmarkHardwareSha", false)
+        val singleBenchmarkAt = benchmarkPreferences.getLong("lastBenchmarkAtMillis", 0L)
+        val singleBenchmarkDescription = singleBenchmarkRate?.let { rate ->
+            val detail = if (singleBenchmarkHashes > 0L && singleBenchmarkDuration > 0L) {
+                " · $singleBenchmarkHashes hashes · $singleBenchmarkDuration ms"
+            } else {
+                " · legacy rate only; rerun the benchmark to capture hashes and duration"
+            }
+            val hardware = if (singleBenchmarkAt > 0L) {
+                if (singleBenchmarkHardware) "ON" else "OFF"
+            } else {
+                "not captured"
+            }
+            Util.fmtRate(rate) + detail + " · hardware SHA " + hardware
+        } ?: "not measured"
+        val multiBenchmarkRate = benchmarkPreferences.getString("lastMultiCoreBenchmarkHps", null)?.toDoubleOrNull()
+        val multiBenchmarkWorkers = benchmarkPreferences.getInt("lastMultiCoreBenchmarkWorkers", 0)
+        val multiBenchmarkRows = benchmarkPreferences.getString("lastMultiCoreBenchmarkMeasurements", "").orEmpty()
+        val multiBenchmarkHardware = benchmarkPreferences.getBoolean("lastMultiCoreBenchmarkHardwareSha", false)
+        val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
+        val candidateLaneTotal = P2pSoloState.laneHashes.fold(0L) { sum, value -> sum + value }
         val candidateTarget = P2pSoloState.currentBlockTarget
         val measuredRate = P2pSoloState.hashrate
         val expectedBlockSeconds = if (candidateTarget != null && measuredRate > 0.0) {
@@ -394,13 +591,46 @@ class MainActivity : AppCompatActivity() {
             appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
-            appendLine("Hashrate/total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
+            appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
+            appendLine("Last local SHA256d benchmark (1 worker): $singleBenchmarkDescription")
+            if (singleBenchmarkAt > 0L) {
+                appendLine("Single-worker benchmark time: ${df.format(java.util.Date(singleBenchmarkAt))}")
+            }
+            appendLine(
+                "Latest multi-core recommendation: " +
+                    if (multiBenchmarkWorkers in 1..8 && multiBenchmarkRate != null) {
+                        "${multiBenchmarkWorkers} workers · ${Util.fmtRate(multiBenchmarkRate)} · hardware SHA " +
+                            (if (multiBenchmarkHardware) "ON" else "OFF")
+                    } else "not measured"
+            )
+            if (multiBenchmarkAt > 0L) {
+                appendLine("Multi-core benchmark time: ${df.format(java.util.Date(multiBenchmarkAt))}")
+            }
+            if (multiBenchmarkRows.isNotBlank()) {
+                appendLine("Multi-core measurements (worker count · rate · hashes · duration):")
+                multiBenchmarkRows.split(';').forEach { row ->
+                    val fields = row.split(',')
+                    if (fields.size == 4) {
+                        val workers = fields[0].toIntOrNull()
+                        val hashes = fields[1].toLongOrNull()
+                        val elapsed = fields[2].toLongOrNull()
+                        val rate = fields[3].toDoubleOrNull()
+                        if (workers != null && hashes != null && elapsed != null && rate != null && rate.isFinite()) {
+                            appendLine(
+                                "${workers} worker(s) · ${Util.fmtRate(rate)} · ${hashes} hashes · ${elapsed} ms"
+                            )
+                        }
+                    }
+                }
+            }
             appendLine("Next-block target difficulty: " + if (P2pSoloState.currentNetworkDifficulty > 0.0) String.format(Locale.US, "%.6g", P2pSoloState.currentNetworkDifficulty) else "N/A")
             appendLine("Expected block interval at current measured rate: " + (expectedBlockSeconds?.let { BitcoinMiningProbability.formatExpectedInterval(it) } ?: "N/A"))
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
-            appendLine("Logical nonce lanes progressed: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
+            appendLine("Lanes with hashes on last/current candidate: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
             if (P2pSoloState.payoutTxid.isNotBlank()) {
@@ -418,7 +648,9 @@ class MainActivity : AppCompatActivity() {
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
-            appendLine("Per-lane hashes (all logical lanes): ${P2pSoloState.laneHashes.joinToString()}")
+            appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${P2pSoloState.laneHashes.joinToString()}")
+            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(P2pSoloState.workerHashes.size - 1).coerceAtLeast(0)}; sum=${P2pSoloState.workerHashes.sum()}): ${P2pSoloState.workerHashes.joinToString()}")
+            appendLine("Worker accounting: ${if (P2pSoloState.workerHashes.sum() == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
@@ -570,13 +802,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMining() {
-        if (benchmarkRunning || Sha256dBenchmark.isRunning()) {
+        if (benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
             Toast.makeText(this, "Benchmark പൂർത്തിയായതിന് ശേഷം mining start ചെയ്യുക.", Toast.LENGTH_LONG).show()
             return
         }
         val addr = etAddress.text.toString().trim()
-        if (!Util.isValidBitcoinAddress(addr)) {
-            Toast.makeText(this, "ശരിയായ Bitcoin Mainnet payout address നൽകുക.", Toast.LENGTH_LONG).show()
+        if (!Util.isValidBitcoinPayoutAddress(addr)) {
+            Toast.makeText(this, "ശരിയായ Bitcoin Mainnet wallet address നൽകുക. Direct P2P-ൽ .worker suffix ഉപയോഗിക്കരുത്.", Toast.LENGTH_LONG).show()
             return
         }
         val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
@@ -703,7 +937,8 @@ class MainActivity : AppCompatActivity() {
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
             sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
-            sb.append("Total real hashes: ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            sb.append("Total real hashes (P2P session): ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            sb.append("Current/last candidate hashes: ").append(p.currentCandidateHashes).append('\n')
             p.currentBlockTarget?.let { target ->
                 sb.append("Next-block difficulty: ").append(String.format(Locale.US, "%.6g", p.currentNetworkDifficulty)).append('\n')
                 if (p.hashrate > 0.0) {

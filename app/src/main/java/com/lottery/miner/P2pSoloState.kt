@@ -14,14 +14,20 @@ object P2pSoloState {
     @Volatile var activeWorkers = 0
     @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
+    /** Physical worker count allocated to the current/last candidate scan. */
+    @Volatile var candidateWorkerCount = 8
     /** Logical nonce partitions, independent of the physical CPU thread count. */
     @Volatile var progressedLanes = 0
     @Volatile var configuredLanes = NonceLanes.DEFAULT_LANES
     @Volatile var hashrate = 0.0
     @Volatile var currentBlockTarget: java.math.BigInteger? = null
     @Volatile var currentNetworkDifficulty = 0.0
+    /** Hash count for the most recent/current coinbase candidate, separate from session total. */
+    @Volatile var currentCandidateHashes = 0L
     @Volatile var totalHashes = 0L
     @Volatile var laneHashes: List<Long> = emptyList()
+    /** Physical CPU worker counters for the current/last candidate, indexed by worker ID. */
+    @Volatile var workerHashes: List<Long> = emptyList()
     @Volatile var bestHashDiff = 0.0
     @Volatile var lastBlockHash = ""
     @Volatile var blocksAnnounced = 0
@@ -77,14 +83,16 @@ object P2pSoloState {
         activeWorkers = 0
         allowedWorkers = 0
         configuredWorkers = workers
+        candidateWorkerCount = workers
         progressedLanes = 0
         configuredLanes = NonceLanes.DEFAULT_LANES
-        laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
         hashrate = 0.0
         currentBlockTarget = null
         currentNetworkDifficulty = 0.0
+        currentCandidateHashes = 0L
         totalHashes = 0L
         laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
+        workerHashes = List(candidateWorkerCount) { 0L }
         bestHashDiff = 0.0
         lastBlockHash = ""
         blocksAnnounced = 0
@@ -109,6 +117,31 @@ object P2pSoloState {
         logVersion++
     }
 
+    /**
+     * Publishes one coherent candidate snapshot. Lane counts must sum to the candidate total;
+     * callers synchronize the scanner's batch counters before constructing this snapshot.
+     */
+    @Synchronized internal fun updateCandidateProgress(
+        candidateTotal: Long,
+        perLane: List<Long>,
+        perWorker: List<Long>
+    ) {
+        require(candidateTotal >= 0L) { "candidate hash count cannot be negative" }
+        require(perLane.size == configuredLanes) { "candidate lane count does not match configuration" }
+        require(perWorker.size == candidateWorkerCount) { "worker count does not match physical threads allocated to this candidate" }
+        require(perLane.all { it >= 0L } && perWorker.all { it >= 0L }) {
+            "lane and worker hashes cannot be negative"
+        }
+        val laneTotal = perLane.fold(0L) { sum, value -> Math.addExact(sum, value) }
+        val workerTotal = perWorker.fold(0L) { sum, value -> Math.addExact(sum, value) }
+        require(laneTotal == candidateTotal) { "per-lane hashes must equal the candidate hash total" }
+        require(workerTotal == candidateTotal) { "per-worker hashes must equal the candidate hash total" }
+        currentCandidateHashes = candidateTotal
+        laneHashes = perLane.toList()
+        workerHashes = perWorker.toList()
+        progressedLanes = perLane.count { it > 0L }
+    }
+
     @Synchronized internal fun applyPayoutRecord(record: MinedPayoutRecord) {
         payoutStatus = record.status
         payoutTxid = record.transactionId
@@ -128,8 +161,8 @@ object P2pSoloState {
         status = message
         activeWorkers = 0
         allowedWorkers = 0
-        progressedLanes = 0
         hashrate = 0.0
+        // Keep the last candidate's hash/lane counters for post-stop diagnostics.
         pauseReason = ""
     }
 }
