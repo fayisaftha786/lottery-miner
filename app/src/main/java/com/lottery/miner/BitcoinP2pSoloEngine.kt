@@ -77,7 +77,9 @@ class BitcoinP2pSoloEngine(
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
 
     init {
-        require(Util.isValidBitcoinAddress(payoutAddress)) { "valid Bitcoin Mainnet payout address required" }
+        require(Util.isValidBitcoinPayoutAddress(payoutAddress)) {
+            "valid bare Bitcoin Mainnet payout address required; Stratum .worker suffixes are not payout destinations"
+        }
         require(configuredWorkers in 1..8) { "choose 1..8 phone workers" }
         require(maxTemperatureC in 30.0..45.0)
         require(maximumBatteryPercent in 10..100)
@@ -473,6 +475,7 @@ class BitcoinP2pSoloEngine(
                 val synced = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = resumeChain,
+                    locatorHashes = { _ -> headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
@@ -549,6 +552,7 @@ class BitcoinP2pSoloEngine(
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = bestChain.forkCopy(),
+                    locatorHashes = { _ -> headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
@@ -593,6 +597,7 @@ class BitcoinP2pSoloEngine(
                     val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
                         peer = peer,
                         chain = bestChain.forkCopy(),
+                        locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.exactTipLocator(syncingChain) },
                         onProgress = { tip, count ->
                             P2pSoloState.status = "Final quorum check: height " + tip.height +
                                 " (" + count + " continuation headers)"
@@ -750,6 +755,7 @@ class BitcoinP2pSoloEngine(
         val synced = BitcoinP2pHeaderSynchronizer.synchronize(
             peer = peer,
             chain = genesisChain,
+            locatorHashes = { _ -> destinationStore.locatorHashes() },
             onProgress = { tip, count ->
                 P2pSoloState.headerHeight = tip.height
                 P2pSoloState.headerHash = tip.hashDisplay
@@ -1005,7 +1011,7 @@ class BitcoinP2pSoloEngine(
                             it.type == BitcoinP2pBlockRelay.MSG_BLOCK ||
                                 it.type == BitcoinP2pBlockRelay.MSG_WITNESS_BLOCK
                         }) {
-                            chain?.let { peer.requestHeaders(listOf(it.tip().hashInternal)) }
+                            chain?.let { peer.requestHeaders(headerStore.locatorHashes()) }
                         }
                     }
                     "getdata" -> {

@@ -809,8 +809,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val addr = etAddress.text.toString().trim()
-        if (!Util.isValidBitcoinAddress(addr)) {
-            Toast.makeText(this, "ശരിയായ Bitcoin Mainnet payout address നൽകുക.", Toast.LENGTH_LONG).show()
+        if (!Util.isValidBitcoinPayoutAddress(addr)) {
+            Toast.makeText(this, "ശരിയായ Bitcoin Mainnet wallet address നൽകുക. Direct P2P-ൽ .worker suffix ഉപയോഗിക്കരുത്.", Toast.LENGTH_LONG).show()
             return
         }
         val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
