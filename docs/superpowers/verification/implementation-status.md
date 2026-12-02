@@ -1,87 +1,66 @@
 # Lottery Miner — Source and Verification Status
 
-**Audit date:** 2026-11-23  
-**Latest application commit exercised by full CI:** `54ddfb833f958cdb6be04bbf29da9a25b9f89fe6`  
-**Merged application/configuration PR:** [#24](https://github.com/fayisaftha786/lottery-miner/pull/24)  
-**Merged CI maintenance PR:** [#25](https://github.com/fayisaftha786/lottery-miner/pull/25)  
-**Merged signing-gate fix:** [#26](https://github.com/fayisaftha786/lottery-miner/pull/26)  
-**Merged Stratum/native correctness fixes:** [#28](https://github.com/fayisaftha786/lottery-miner/pull/28)  
-**Latest full verification run:** [#574 / 45185365764](https://github.com/fayisaftha786/lottery-miner/actions/runs/45185365764)  
-**Run #574 tested source commit:** `58060472e800c53d7aa8882aff42c5d0859918d3` (merged into main as `54ddfb833f958cdb6be04bbf29da9a25b9f89fe6`)
+**Baseline audit date:** 2026-12-02  
+**Audited main commit:** `73578957308c8aba1f71ab87f395b0fa0fb1136c`  
+**Baseline app version:** 2.0 (versionCode 2)  
+**Baseline CI run:** [#1612 / 46891377564](https://github.com/fayisaftha786/lottery-miner/actions/runs/46891377564)  
+**Current engineering branch:** `fix/ultra-p2p-completion`  
+**Status:** implementation and verification in progress; do not treat this document as a release approval.
 
+## Product mode
 
-## Current implementation
+The current product path is **direct Bitcoin Mainnet P2P only**. It does not mine through Stratum, CKPool, a pool, a gateway, a proxy, a cloud worker, or a remote hashrate provider. SHA-256d is the only installed mining algorithm. The device supplies at most eight physical CPU workers; the 100 nonce lanes are partitions of the 32-bit nonce range, not extra processors.
 
-The reviewed `main` source contains the following implemented paths:
+## Audited implementation on main
 
-- Real local SHA-256d nonce scanning through the native C/JNI engine; displayed hashes and hashrate are derived from native scan work and monotonic elapsed time.
-- Stratum v1 subscribe/authorize/job/difficulty/share submission with bounded input parsing, field validation, job-generation invalidation, and response-ID matching.
-- Pool difficulty changes are staged until the next job; the displayed active difficulty and native share target switch together. Disconnect clears old active/pending difficulty state before reconnect.
-- Native best-nonce reporting follows the exact 256-bit hash ordering and does not use rounded floating-point difficulty as the tie-breaker.
-- Pending submissions are bounded. A response lost during a disconnect is counted as unknown, not accepted. A full queue increments dropped/not-submitted rather than accepted shares.
-- SHA-256d core includes a Bitcoin genesis self-test and independent fixed known-answer vectors in the host-native test suite.
-- ARMv8 SHA-256 acceleration is selected only when the runtime CPU feature is present and the accelerated implementation passes the core self-test.
-- JNI validates array lengths, scan counts, and non-wrapping nonce ranges before accessing native buffers.
-- Battery availability, battery temperature, and Android device thermal status are treated as separate measurements. Unknown battery telemetry pauses mining; unknown battery temperature limits workers; Android thermal policy can reduce or pause work.
-- Adaptive worker concurrency ramps conservatively only after pool authorization and job readiness. Safety reductions are applied immediately.
-- A local network-target hit is labelled as a candidate. A submitted share, accepted share, payout, and confirmed Bitcoin block remain distinct states.
-- The app includes a local benchmark and a read-only profitability estimator with freshness and input checks. Only SHA-256d is an executable miner; other algorithm names are research-only.
-- The current Android client uses Stratum V1 over plain TCP. It does not provide transport encryption or Stratum V2 support; users should avoid untrusted networks. CKPool publishes an SV2 endpoint, but this app cannot connect to it until an SV2 client is implemented and verified.
-- OCEAN is read-only external-worker monitoring. It does not provide free mining hashrate or provision remote workers.
+The baseline source contains:
+- Native C/JNI SHA-256d scanning, Bitcoin genesis self-test, independent fixed test vectors, exact target comparison, runtime ARM SHA-2 detection, and scalar fallback.
+- Kotlin strided nonce partitioning and batch-ticket scheduling across 100 logical lanes, with 1–8 physical worker threads.
+- Per-candidate, per-lane, per-worker, and session hash accounting.
+- Bitcoin Mainnet P2P handshake/framing, DNS seed discovery, network-prefix-diverse peer quorum, header synchronization, contextual proof-of-work/linkage/time/difficulty/version checks, persistent header journal, heartbeat, reconnect, stale-work cancellation, and higher-work ancestry revalidation.
+- Coinbase-only block candidate construction, local candidate checks, P2P inventory announcement/getdata response, and read-only two-explorer payout observation.
+- Battery/thermal safety, foreground service, single-worker and multi-worker local SHA-256d benchmarks, diagnostic export, and payout watch.
 
-## Scope and exclusions
+## Important limits
 
-This repository currently implements **Android phone CPU mining only**. It does not provision cloud instances or remote workers. The old `feature/zero-cost-cloud-worker-guard` branch is divergent and substantially behind current `main`; it must not be merged wholesale into the current engine. No remote compute provider is represented as connected or available unless an actual supported integration exists.
+This application is **not a full Bitcoin validating node**:
+- It does not validate historical block bodies, every transaction/script, the UTXO set, or a complete fork/reorganization DAG.
+- Candidate construction uses a coinbase-only block template. It does not include mempool transactions or fees and is not a general-purpose block-template engine.
+- A local PoW hit, P2P `inv`, a peer `getdata` request, or an explorer record does not prove active-chain acceptance or wallet receipt.
+- Header agreement among a small number of peers is a useful safety check, not a trustless substitute for full node validation.
+- Bitcoin's consensus target is unchanged by phone-side code. No alternate formula, lane count, or worker scheduler guarantees block discovery.
 
-RandomX, VerusHash, Scrypt, GhostRider, and other non-SHA-256d algorithms are not installed miners. Automatic algorithm switching is disabled until a separately implemented and independently validated native miner, compatible pool adapter, licence review, and real-device benchmark exist.
+## Current completion branch changes
 
-## Build and CI verification
+The `fix/ultra-p2p-completion` branch adds:
+- Exact expected nonce-count calculation and overflow-checked batch-ticket totals.
+- A coverage predicate requiring the expected aggregate count, every exact lane count, and consistent non-negative physical worker counters.
+- A regression test traversing the full production 100-lane / 32,768-batch plan and proving its exact `2^32` total and final uint32 nonce.
+- Candidate height/ExtraNonce identity and explicit candidate scan outcomes, with per-candidate hash coverage in diagnostics and logs.
+- Saved local benchmark restoration and thermal gating for the single-worker benchmark as well as the multi-worker benchmark.
 
-The current build configuration uses:
-- JDK 17
-- Android Gradle Plugin 8.10.1
-- Gradle wrapper 8.11.1
-- Android SDK / compile SDK 36
-- NDK 26.1.10909125
-- CMake 3.22.1
-- Kotlin 2.2.21
+These changes are not considered verified until the branch's CI has completed successfully. The physical device report must be compared against candidate identity, so counts from different ExtraNonce candidates are never treated as one scan.
 
-The workflow uses Node 24-compatible GitHub Actions:
-- `actions/checkout@v7.0.1`
-- `actions/setup-java@v6.3.0`
-- `gradle/actions/setup-gradle@v6.4.1`
-- `actions/upload-artifact@v7.0.2`
-- `actions/download-artifact@v8.0.2`
+## Build and CI baseline
 
-**Latest full CI verification: PASS** for PR #28 workflow commit `58060472e800c53d7aa8882aff42c5d0859918d3`, merged into main as `54ddfb833f958cdb6be04bbf29da9a25b9f89fe6`. Run [#574 / 45185365764](https://github.com/fayisaftha786/lottery-miner/actions/runs/45185365764) completed successfully. Earlier full run #554 also passed for the Node 24 Actions upgrade.
-
-Completed successfully:
-- Host-native CMake build and CTest.
+Baseline run [#1612 / 46891377564](https://github.com/fayisaftha786/lottery-miner/actions/runs/46891377564) passed:
+- Host-native CMake/CTest.
 - JVM unit tests and Android lint.
-- Release native library build and Release APK assembly.
-- 16 KB ELF segment and APK alignment checks.
-- Release APK checksum recording.
-- Release artifact upload and download smoke test.
-- Debug APK assembly, debug APK signature verification, and presence of `arm64-v8a` and `x86_64` native libraries.
-- Artifact upload for the Debug APK and JVM test reports.
+- Release native compilation and Release APK assembly.
+- 16 KB ELF/APK alignment checks.
+- APK signature-state and checksum/source-commit checks.
+- Debug APK assembly, debug signature/ABI checks, artifact download and integrity verification.
 
-The previous Node.js 20 deprecation warning is absent from run #554. Gradle 8.11.1 emits a non-failing advisory that a newer Gradle version exists. The wrapper remains unchanged because an AGP/Gradle toolchain upgrade requires a separate compatibility-tested change.
+The protected release signing step was skipped because the repository signing secrets were not configured. Therefore the baseline Release APK is unsigned and is **not** a production-distributable signed release. Required Actions secrets are:
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`.
 
-The protected release signing step was skipped because the four release-keystore Actions secrets are not configured. Therefore the Release artifact is unsigned and is not production-ready. The Debug test APK is signed with the Android debug key and is for controlled device testing only. The workflow now decodes the keystore only when all four required secrets are present: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`.
+## Required release evidence
 
-## Live verification still required
+- Exact branch commit SHA, app version, ABI, build variant, APK checksum and signature state.
+- Passing host-native tests, JVM tests, lint, Release/Debug assembly, native ABI and alignment checks.
+- Exact test APK installed on the physical ARM64 device.
+- Real 1/2/4/6/8-worker benchmark results and a sustained device soak test, with battery temperature, Android thermal status, worker count, and actual native hash counters.
+- Network loss/reconnect, peer quorum recovery, clean stop/restart, and stale candidate cancellation checks.
+- Any locally found block separately checked for peer/node acceptance, active-chain inclusion, maturity, and wallet receipt. These states must not be conflated.
 
-The following cannot be proven by source inspection or mock-pool unit tests:
-
-- Install the exact CI-built debug APK on a physical Android ARM64 device and record its package version and source commit.
-- Confirm a real CKPool subscribe and authorization, receipt of live job/difficulty messages, difficulty changes, and reconnect after a network interruption.
-- Verify any accepted share against CKPool's authoritative worker/statistics page. A locally counted submission is not pool acceptance.
-- Run a monitored 60-minute device soak test. Record battery telemetry, battery temperature, Android thermal status, worker count, native hash count, and any pauses/reconnects.
-- Verify stop/restart leaves no background hashing workers and that old-job work is not submitted.
-- For production distribution, configure protected Actions signing secrets and verify the signed release APK with `apksigner`.
-
-No real pool-accepted share, Bitcoin block candidate accepted by the network, payout, or block confirmation is asserted by this source audit.
-
-## Verification boundary
-
-A green CI run establishes that the configured tests and build steps passed for the exact commit that ran. It does not prove real-device hashrate, long-term thermal safety, pool-side acceptance, profitability, payout, or block discovery. Record those separately with device and pool evidence.
+A green CI run proves only the jobs configured for that source commit. It does not prove long-term phone safety, live peer reliability, block acceptance, payout, profitability, or block discovery.
