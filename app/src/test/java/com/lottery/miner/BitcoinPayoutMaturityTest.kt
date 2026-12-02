@@ -4,18 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BitcoinPayoutMaturityTest {
-    @Test fun coinbaseIsImmatureBelowOneHundredConfirmations() {
+    @Test fun coinbaseIsImmatureThroughOneHundredConfirmations() {
         assertFalse(BitcoinPayoutMaturity.isSpendable(0))
         assertFalse(BitcoinPayoutMaturity.isSpendable(1))
         assertFalse(BitcoinPayoutMaturity.isSpendable(99))
+        assertFalse(BitcoinPayoutMaturity.isSpendable(100))
         assertEquals(100, BitcoinPayoutMaturity.remainingConfirmations(0))
         assertEquals(1, BitcoinPayoutMaturity.remainingConfirmations(99))
+        assertEquals(1, BitcoinPayoutMaturity.remainingConfirmations(100))
     }
 
-    @Test fun coinbaseBecomesSpendableAtOneHundredConfirmations() {
+    @Test fun coinbaseBecomesSpendableAfterOneHundredNewBlocks() {
         assertFalse(BitcoinPayoutMaturity.isSpendable(99))
-        assertTrue(BitcoinPayoutMaturity.isSpendable(100))
-        assertEquals(0, BitcoinPayoutMaturity.remainingConfirmations(100))
+        assertFalse(BitcoinPayoutMaturity.isSpendable(100))
+        assertTrue(BitcoinPayoutMaturity.isSpendable(101))
+        assertEquals(1, BitcoinPayoutMaturity.remainingConfirmations(100))
+        assertEquals(0, BitcoinPayoutMaturity.remainingConfirmations(101))
         assertEquals(0, BitcoinPayoutMaturity.remainingConfirmations(120))
     }
 

@@ -41,7 +41,7 @@ internal data class MinedPayoutRecord(
 internal object BitcoinPayoutMaturity {
     const val COINBASE_MATURITY = 100
 
-    /** A coinbase output is mature once it has 100 active-chain confirmations. */
+    /** Bitcoin Core treats coinbase outputs with 100 or fewer confirmations as immature. */
     fun confirmations(blockHeight: Long, tipHeight: Long): Int {
         require(blockHeight > 0L && tipHeight >= 0L)
         if (tipHeight < blockHeight) return 0
@@ -50,12 +50,12 @@ internal object BitcoinPayoutMaturity {
 
     fun isSpendable(confirmations: Int): Boolean {
         require(confirmations >= 0)
-        return confirmations >= COINBASE_MATURITY
+        return confirmations > COINBASE_MATURITY
     }
 
     fun remainingConfirmations(confirmations: Int): Int {
         require(confirmations >= 0)
-        return (COINBASE_MATURITY - confirmations).coerceAtLeast(0)
+        return (COINBASE_MATURITY + 1 - confirmations).coerceAtLeast(0)
     }
 }
 

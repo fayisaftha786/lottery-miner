@@ -189,7 +189,7 @@ internal object BitcoinPayoutExplorerVerifier {
                 MinedPayoutRecord.STATUS_IMMATURE
             }
             val detail = if (status == MinedPayoutRecord.STATUS_MATURE) {
-                "Both explorers agree. Coinbase has reached the 100-confirmation maturity threshold; wallet ownership and wallet balance must still be checked in the user's wallet."
+                "Both explorers agree. Coinbase has more than 100 confirmations and is mature; wallet ownership and wallet balance must still be checked in the user's wallet."
             } else {
                 "Both explorers agree. Coinbase remains immature: ${BitcoinPayoutMaturity.remainingConfirmations(confirmations)} more confirmation(s) are needed before it becomes spendable."
             }

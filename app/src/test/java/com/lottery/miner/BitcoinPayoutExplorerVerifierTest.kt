@@ -33,16 +33,16 @@ class BitcoinPayoutExplorerVerifierTest {
         assertEquals(99, result.confirmations)
     }
 
-    @Test fun bothExplorersAgreeAtOneHundredConfirmationsMeansMature() {
+    @Test fun bothExplorersAgreeAtOneHundredConfirmationsMeansStillImmature() {
         val result = BitcoinPayoutExplorerVerifier.combine(
             source("Blockstream", tip = 900_099L),
             source("mempool.space", tip = 900_099L)
         )
-        assertEquals(MinedPayoutRecord.STATUS_MATURE, result.status)
+        assertEquals(MinedPayoutRecord.STATUS_IMMATURE, result.status)
         assertEquals(100, result.confirmations)
     }
 
-    @Test fun oneHundredAndOneConfirmationsRemainMature() {
+    @Test fun oneHundredAndOneConfirmationsMeansMature() {
         val result = BitcoinPayoutExplorerVerifier.combine(
             source("Blockstream", tip = 900_100L),
             source("mempool.space", tip = 900_100L)
