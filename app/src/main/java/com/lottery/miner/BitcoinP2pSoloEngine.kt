@@ -473,6 +473,7 @@ class BitcoinP2pSoloEngine(
                 val synced = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = resumeChain,
+                    locatorHashes = { headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
@@ -549,6 +550,7 @@ class BitcoinP2pSoloEngine(
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = bestChain.forkCopy(),
+                    locatorHashes = { headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
@@ -593,6 +595,7 @@ class BitcoinP2pSoloEngine(
                     val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
                         peer = peer,
                         chain = bestChain.forkCopy(),
+                        locatorHashes = { BitcoinP2pHeaderSynchronizer.exactTipLocator(bestChain) },
                         onProgress = { tip, count ->
                             P2pSoloState.status = "Final quorum check: height " + tip.height +
                                 " (" + count + " continuation headers)"
@@ -750,6 +753,7 @@ class BitcoinP2pSoloEngine(
         val synced = BitcoinP2pHeaderSynchronizer.synchronize(
             peer = peer,
             chain = genesisChain,
+            locatorHashes = { destinationStore.locatorHashes() },
             onProgress = { tip, count ->
                 P2pSoloState.headerHeight = tip.height
                 P2pSoloState.headerHash = tip.hashDisplay
@@ -1005,7 +1009,7 @@ class BitcoinP2pSoloEngine(
                             it.type == BitcoinP2pBlockRelay.MSG_BLOCK ||
                                 it.type == BitcoinP2pBlockRelay.MSG_WITNESS_BLOCK
                         }) {
-                            chain?.let { peer.requestHeaders(listOf(it.tip().hashInternal)) }
+                            chain?.let { peer.requestHeaders(headerStore.locatorHashes()) }
                         }
                     }
                     "getdata" -> {

@@ -118,3 +118,55 @@ class BitcoinHeaderStorePrefixTest {
         assertTrue(empty.isPrefixOf(empty))
     }
 }
+
+
+class BitcoinHeaderStoreLocatorTest {
+    private fun tempFile(): File =
+        Files.createTempDirectory("lottery-header-locator").resolve("headers.dat").toFile()
+
+    @Test fun locatorHeightSequenceUsesDenseRecentAncestorsThenExponentialSteps() {
+        assertEquals(
+            listOf(100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L, 91L, 90L, 88L, 84L, 76L, 60L, 28L, 0L),
+            BitcoinHeaderStore.locatorHeights(100L)
+        )
+        assertEquals(listOf(0L), BitcoinHeaderStore.locatorHeights(0L))
+    }
+
+    @Test fun emptyJournalLocatorContainsOnlyTheCompiledMainnetGenesis() {
+        val locator = BitcoinHeaderStore(tempFile()).locatorHashes()
+        assertEquals(1, locator.size)
+        assertArrayEquals(
+            BitcoinMainnetHeaderChain.fromGenesis().tip().hashInternal,
+            locator.single()
+        )
+    }
+
+    @Test fun journalLocatorStartsAtItsTipAndAlwaysEndsAtGenesis() {
+        val file = tempFile()
+        val store = BitcoinHeaderStore(file)
+        val genesisHeader = hex(
+            "01000000" + "00".repeat(32) +
+                "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" +
+                "29ab5f49ffff001d1dac2b7c"
+        )
+        store.appendValidatedBatch(List(100) { genesisHeader })
+
+        val locator = store.locatorHashes()
+
+        assertEquals(BitcoinHeaderStore.locatorHeights(100L).size, locator.size)
+        assertArrayEquals(BitcoinHeader.parseAndCheck(genesisHeader).hashInternal, locator.first())
+        assertArrayEquals(BitcoinMainnetHeaderChain.fromGenesis().tip().hashInternal, locator.last())
+        assertTrue(locator.all { it.size == 32 })
+    }
+
+    @Test fun rejectsJournalRecordsWithoutValidEncodedProofOfWorkWhenBuildingLocator() {
+        val store = BitcoinHeaderStore(tempFile())
+        store.appendValidatedBatch(listOf(ByteArray(80)))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            store.locatorHashes()
+        }
+    }
+
+    private fun hex(value: String): ByteArray =
+        value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+}

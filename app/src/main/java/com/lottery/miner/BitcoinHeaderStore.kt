@@ -17,6 +17,26 @@ internal class BitcoinHeaderStore(private val file: File) {
     companion object {
         const val HEADER_BYTES = 80
         const val MAX_STORED_HEADERS = 1_500_000L
+
+        /**
+         * Bitcoin Core-style locator heights: dense near the tip, then exponentially
+         * spaced, with genesis always included.
+         */
+        internal fun locatorHeights(tipHeight: Long): List<Long> {
+            require(tipHeight in 0L..MAX_STORED_HEADERS) {
+                "locator tip is outside the supported header-store range"
+            }
+            val result = ArrayList<Long>(32)
+            var height = tipHeight
+            var step = 1L
+            while (true) {
+                result.add(height)
+                if (height == 0L) break
+                if (result.size > 10) step = (step * 2L).coerceAtMost(MAX_STORED_HEADERS)
+                height = (height - step).coerceAtLeast(0L)
+            }
+            return result
+        }
     }
 
     @Synchronized
@@ -25,6 +45,41 @@ internal class BitcoinHeaderStore(private val file: File) {
         val length = file.length()
         require(length % HEADER_BYTES == 0L) { "header store contains an incomplete record" }
         return length / HEADER_BYTES
+    }
+
+    /**
+     * Build an exponentially-spaced locator from the exact durable header journal.
+     * Tip+genesis alone is insufficient: peers that are a few blocks behind cannot
+     * identify a recent common ancestor and may be incorrectly treated as forks.
+     */
+    @Synchronized
+    fun locatorHashes(): List<ByteArray> {
+        val height = storedHeight()
+        require(height <= MAX_STORED_HEADERS) {
+            "header store exceeds the configured locator safety limit"
+        }
+        val genesisHash = BitcoinMainnetHeaderChain.fromGenesis().tip().hashInternal
+        if (height == 0L) return listOf(genesisHash)
+
+        val result = ArrayList<ByteArray>(32)
+        RandomAccessFile(file, "r").use { input ->
+            locatorHeights(height).forEach { blockHeight ->
+                if (blockHeight == 0L) {
+                    result.add(genesisHash.copyOf())
+                } else {
+                    val offset = (blockHeight - 1L) * HEADER_BYTES.toLong()
+                    input.seek(offset)
+                    val raw = ByteArray(HEADER_BYTES)
+                    input.readFully(raw)
+                    result.add(BitcoinHeader.parseAndCheck(raw).hashInternal)
+                }
+            }
+        }
+        require(result.isNotEmpty() &&
+            result.first().size == 32 &&
+            result.last().contentEquals(genesisHash)
+        ) { "header locator is missing its selected tip or Mainnet genesis" }
+        return result
     }
 
     /** Rebuild consensus state by replaying every stored header from the compiled genesis. */
