@@ -24,6 +24,7 @@ object P2pSoloState {
     @Volatile var currentNetworkDifficulty = 0.0
     /** Identity and exact scan outcome for the most recent/current coinbase candidate. */
     @Volatile var currentCandidateHeight = 0L
+    @Volatile var currentCandidateParentHash = ""
     @Volatile var currentCandidateExtraNonce = 0L
     @Volatile var currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
     @Volatile var currentCandidateScanStatus = "NOT_STARTED"
@@ -95,6 +96,7 @@ object P2pSoloState {
         currentBlockTarget = null
         currentNetworkDifficulty = 0.0
         currentCandidateHeight = 0L
+        currentCandidateParentHash = ""
         currentCandidateExtraNonce = 0L
         currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
         currentCandidateScanStatus = "NOT_STARTED"
