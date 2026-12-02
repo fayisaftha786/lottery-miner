@@ -9,8 +9,8 @@ class BitcoinPayoutMaturityTest {
         assertFalse(BitcoinPayoutMaturity.isSpendable(1))
         assertFalse(BitcoinPayoutMaturity.isSpendable(99))
         assertFalse(BitcoinPayoutMaturity.isSpendable(100))
-        assertEquals(100, BitcoinPayoutMaturity.remainingConfirmations(0))
-        assertEquals(1, BitcoinPayoutMaturity.remainingConfirmations(99))
+        assertEquals(101, BitcoinPayoutMaturity.remainingConfirmations(0))
+        assertEquals(2, BitcoinPayoutMaturity.remainingConfirmations(99))
         assertEquals(1, BitcoinPayoutMaturity.remainingConfirmations(100))
     }
 
