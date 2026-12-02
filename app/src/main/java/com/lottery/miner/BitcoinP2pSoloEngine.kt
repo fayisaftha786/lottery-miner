@@ -473,7 +473,7 @@ class BitcoinP2pSoloEngine(
                 val synced = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = resumeChain,
-                    locatorHashes = { headerStore.locatorHashes() },
+                    locatorHashes = { _ -> headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
@@ -550,7 +550,7 @@ class BitcoinP2pSoloEngine(
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = bestChain.forkCopy(),
-                    locatorHashes = { headerStore.locatorHashes() },
+                    locatorHashes = { _ -> headerStore.locatorHashes() },
                     onProgress = { tip, count ->
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
@@ -595,7 +595,7 @@ class BitcoinP2pSoloEngine(
                     val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
                         peer = peer,
                         chain = bestChain.forkCopy(),
-                        locatorHashes = { BitcoinP2pHeaderSynchronizer.exactTipLocator(bestChain) },
+                        locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.exactTipLocator(syncingChain) },
                         onProgress = { tip, count ->
                             P2pSoloState.status = "Final quorum check: height " + tip.height +
                                 " (" + count + " continuation headers)"
@@ -753,7 +753,7 @@ class BitcoinP2pSoloEngine(
         val synced = BitcoinP2pHeaderSynchronizer.synchronize(
             peer = peer,
             chain = genesisChain,
-            locatorHashes = { destinationStore.locatorHashes() },
+            locatorHashes = { _ -> destinationStore.locatorHashes() },
             onProgress = { tip, count ->
                 P2pSoloState.headerHeight = tip.height
                 P2pSoloState.headerHash = tip.hashDisplay

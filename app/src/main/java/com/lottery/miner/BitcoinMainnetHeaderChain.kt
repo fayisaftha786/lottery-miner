@@ -239,13 +239,13 @@ object BitcoinP2pHeaderSynchronizer {
     fun synchronize(
         peer: BitcoinP2pPeer,
         chain: BitcoinMainnetHeaderChain = BitcoinMainnetHeaderChain.fromGenesis(),
-        locatorHashes: () -> List<ByteArray>,
+        locatorHashes: (BitcoinMainnetHeaderChain) -> List<ByteArray>,
         onProgress: (BitcoinMainnetHeaderChain.Tip, Long) -> Unit = { _, _ -> },
         onValidatedHeaders: (List<ByteArray>) -> Unit = {}
     ): BitcoinMainnetHeaderChain {
         var totalHeaders = 0L
         while (totalHeaders <= MAX_SYNC_HEADERS) {
-            val locator = locatorHashes()
+            val locator = locatorHashes(chain)
             require(locator.isNotEmpty() && locator.first().contentEquals(chain.tip().hashInternal)) {
                 "header locator must begin with the exact selected chain tip"
             }
