@@ -74,6 +74,7 @@ class HundredLaneSha256dScanner(
         val activeExecutionWorkers = AtomicInteger(0)
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
+        val callbackFailure = AtomicReference<Throwable?>(null)
         val progressLock = Any()
         val lastProgressNanos = AtomicLong(0L)
         val done = CountDownLatch(workerCount)
@@ -107,7 +108,10 @@ class HundredLaneSha256dScanner(
                         activeExecutionWorkers.get(),
                         false
                     ))
-                } catch (_: Exception) { }
+                } catch (problem: Throwable) {
+                    callbackFailure.compareAndSet(null, problem)
+                    stopRequested.set(true)
+                }
             }
         }
 
@@ -119,7 +123,7 @@ class HundredLaneSha256dScanner(
                 val foundNonces = IntArray(8)
                 val best = DoubleArray(3)
                 try {
-                    while (!stopRequested.get() && found.get() == null) {
+                    while (!stopRequested.get() && found.get() == null && callbackFailure.get() == null) {
                         val ticket = nextBatchTicket.getAndIncrement()
                         if (ticket >= batchPlan.totalTickets) break
                         val batch = batchPlan.batchForTicket(ticket) ?: continue
@@ -203,11 +207,16 @@ class HundredLaneSha256dScanner(
                 activeExecutionWorkers.get(),
                 result == null && !stopRequested.get() && completedLanes
             ))
-        } catch (_: Exception) { }
+        } catch (problem: Throwable) {
+            callbackFailure.compareAndSet(null, problem)
+        }
         // Publish the final coherent counter snapshot before surfacing interruption
         // or worker failure, so the owner can account for every completed hash batch.
         if (interrupted) Thread.currentThread().interrupt()
         failed.get()?.let { throw IllegalStateException("SHA256d lane failed", it) }
+        callbackFailure.get()?.let {
+            throw IllegalStateException("SHA256d progress/accounting callback failed; scan stopped safely", it)
+        }
         if (interrupted) throw InterruptedException("SHA256d scan interrupted after worker batches drained")
         if (result != null) {
             return result.copy(
