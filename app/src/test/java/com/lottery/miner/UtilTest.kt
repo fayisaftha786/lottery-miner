@@ -11,6 +11,15 @@ class UtilTest {
         assertEquals("bc1qe4xhqarfw9tqaxaad3cx6ayl0r93ehyqf5uses", MinerDefaults.DEFAULT_PAYOUT_ADDRESS)
     }
 
+    @Test fun directP2pRequiresBareWalletAddressButLegacyStratumMayUseWorkerSuffix() {
+        val bare = MinerDefaults.DEFAULT_PAYOUT_ADDRESS
+        val workerAddress = "$bare.worker1"
+
+        assertTrue(Util.isValidBitcoinAddress(workerAddress))
+        assertTrue(Util.isValidBitcoinPayoutAddress(bare))
+        org.junit.Assert.assertFalse(Util.isValidBitcoinPayoutAddress(workerAddress))
+    }
+
     @Test fun difficultyOneProducesPositiveTarget() {
         val target = Util.difficultyToTarget(1.0)
         assertTrue(target.any { it.toInt() != 0 })

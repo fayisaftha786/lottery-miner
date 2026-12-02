@@ -77,7 +77,9 @@ class BitcoinP2pSoloEngine(
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
 
     init {
-        require(Util.isValidBitcoinAddress(payoutAddress)) { "valid Bitcoin Mainnet payout address required" }
+        require(Util.isValidBitcoinPayoutAddress(payoutAddress)) {
+            "valid bare Bitcoin Mainnet payout address required; Stratum .worker suffixes are not payout destinations"
+        }
         require(configuredWorkers in 1..8) { "choose 1..8 phone workers" }
         require(maxTemperatureC in 30.0..45.0)
         require(maximumBatteryPercent in 10..100)
