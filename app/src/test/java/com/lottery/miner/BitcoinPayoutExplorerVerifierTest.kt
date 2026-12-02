@@ -24,19 +24,28 @@ class BitcoinPayoutExplorerVerifierTest {
         tipHeight = if (confirmed) tip else null
     )
 
-    @Test fun bothExplorersAgreeAtOneHundredConfirmationsMeansStillImmature() {
+    @Test fun bothExplorersAgreeAtNinetyNineConfirmationsMeansStillImmature() {
         val result = BitcoinPayoutExplorerVerifier.combine(
-            source("Blockstream"),
-            source("mempool.space", tip = 900_100L)
+            source("Blockstream", tip = 900_098L),
+            source("mempool.space", tip = 900_098L)
         )
         assertEquals(MinedPayoutRecord.STATUS_IMMATURE, result.status)
+        assertEquals(99, result.confirmations)
+    }
+
+    @Test fun bothExplorersAgreeAtOneHundredConfirmationsMeansMature() {
+        val result = BitcoinPayoutExplorerVerifier.combine(
+            source("Blockstream", tip = 900_099L),
+            source("mempool.space", tip = 900_099L)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_MATURE, result.status)
         assertEquals(100, result.confirmations)
     }
 
-    @Test fun bothExplorersAgreeAtOneHundredAndOneConfirmationsMeansMature() {
+    @Test fun oneHundredAndOneConfirmationsRemainMature() {
         val result = BitcoinPayoutExplorerVerifier.combine(
             source("Blockstream", tip = 900_100L),
-            source("mempool.space", tip = 900_101L)
+            source("mempool.space", tip = 900_100L)
         )
         assertEquals(MinedPayoutRecord.STATUS_MATURE, result.status)
         assertEquals(101, result.confirmations)
