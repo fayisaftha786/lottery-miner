@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         etTemp.setText(p.getFloat("maxTemp", 40f).toString())
         etBatt.setText(p.getInt("maxBatt", 100).toString())
         lastBenchmarkHps = p.getString("lastBenchmarkHps", "0.0")?.toDoubleOrNull() ?: 0.0
+        restoreBenchmarkResults()
         etMiningPower.setText(p.getString("miningPowerWatts", ""))
         etElectricityTariff.setText(p.getString("electricityTariff", ""))
         etPoolFee.setText(p.getString("poolFeePercent", "2.0"))
@@ -197,11 +198,80 @@ class MainActivity : AppCompatActivity() {
 
 
 
+    private fun restoreBenchmarkResults() {
+        val preferences = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        val singleRate = preferences.getString("lastBenchmarkHps", null)?.toDoubleOrNull()
+        val singleHashes = preferences.getLong("lastBenchmarkHashes", 0L)
+        val singleDuration = preferences.getLong("lastBenchmarkElapsedMillis", 0L)
+        val singleAt = preferences.getLong("lastBenchmarkAtMillis", 0L)
+        if (singleRate != null && singleRate.isFinite() && singleRate > 0.0 &&
+            singleHashes > 0L && singleDuration > 0L
+        ) {
+            val hardware = if (preferences.getBoolean("lastBenchmarkHardwareSha", false)) "ON" else "OFF"
+            val recordedAt = if (singleAt > 0L) {
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                    .format(java.util.Date(singleAt))
+            } else "time unavailable"
+            tvBenchmark.text = buildString {
+                appendLine("ADAPTIVE MINING LAB · SAVED LOCAL MEASUREMENT")
+                appendLine("Algorithm: Bitcoin SHA-256d · 1 physical CPU worker")
+                appendLine("Measured: ${Util.fmtRate(singleRate)} · hashes: $singleHashes · duration: $singleDuration ms")
+                appendLine("Hardware SHA-256: $hardware · recorded: $recordedAt")
+                appendLine("Local synthetic-header benchmark; no P2P, block, shares, or earnings.")
+            }
+        }
+
+        val rows = preferences.getString("lastMultiCoreBenchmarkMeasurements", "").orEmpty()
+            .split(';')
+            .mapNotNull { row ->
+                val fields = row.split(',')
+                if (fields.size != 4) return@mapNotNull null
+                val workers = fields[0].toIntOrNull()
+                val hashes = fields[1].toLongOrNull()
+                val elapsed = fields[2].toLongOrNull()
+                val rate = fields[3].toDoubleOrNull()
+                if (workers !in 1..8 || hashes == null || hashes <= 0L ||
+                    elapsed == null || elapsed <= 0L || rate == null ||
+                    !rate.isFinite() || rate <= 0.0
+                ) null else Triple(workers, hashes, elapsed to rate)
+            }
+        val recommendedWorkers = preferences.getInt("lastMultiCoreBenchmarkWorkers", 0)
+        val recommendedRate = preferences.getString("lastMultiCoreBenchmarkHps", null)?.toDoubleOrNull()
+        val multiAt = preferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
+        if (rows.isNotEmpty() && recommendedWorkers in 1..8 &&
+            recommendedRate != null && recommendedRate.isFinite() && recommendedRate > 0.0
+        ) {
+            val hardware = if (preferences.getBoolean("lastMultiCoreBenchmarkHardwareSha", false)) "ON" else "OFF"
+            val recordedAt = if (multiAt > 0L) {
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                    .format(java.util.Date(multiAt))
+            } else "time unavailable"
+            tvMultiCoreBenchmark.text = buildString {
+                appendLine("ADAPTIVE MINING LAB · SAVED MULTI-CORE MEASUREMENTS")
+                rows.forEach { (workers, hashes, timedRate) ->
+                    appendLine(
+                        "$workers worker(s): ${String.format(Locale.US, "%.2f MH/s", timedRate.second / 1_000_000.0)} " +
+                            "· $hashes hashes · ${timedRate.first} ms"
+                    )
+                }
+                appendLine("Recommended: $recommendedWorkers workers · ${Util.fmtRate(recommendedRate)}")
+                appendLine("Hardware SHA-256: $hardware · recorded: $recordedAt")
+                appendLine("Local benchmark only; no P2P, block, shares, or earnings.")
+            }
+        }
+    }
+
     private fun runSafeBenchmark() {
         if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
             MultiCoreSha256dBenchmark.isRunning()
         ) {
             Toast.makeText(this, "Benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val configuredTemperatureLimit = etTemp.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
+        if (!benchmarkSafetyAllowed(configuredTemperatureLimit)) {
+            Toast.makeText(this, "Battery/thermal safety guard കാരണം benchmark ഇപ്പോൾ അനുവദിക്കുന്നില്ല.", Toast.LENGTH_LONG).show()
             return
         }
         benchmarkRunning = true
@@ -211,7 +281,9 @@ class MainActivity : AppCompatActivity() {
         tvBenchmark.text = "ADAPTIVE MINING LAB\nSHA-256d benchmark നടക്കുന്നു…\nPool connection ഇല്ല; share submit ചെയ്യില്ല."
         Thread {
             try {
-                val result = Sha256dBenchmark.run(5_000L)
+                val result = Sha256dBenchmark.run(5_000L) {
+                    benchmarkSafetyAllowed(configuredTemperatureLimit)
+                }
                 runOnUiThread {
                     lastBenchmarkHps = result.hashesPerSecond
                     getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
