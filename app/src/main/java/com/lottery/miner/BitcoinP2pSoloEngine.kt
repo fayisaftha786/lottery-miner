@@ -168,6 +168,7 @@ class BitcoinP2pSoloEngine(
                     safety.workers + " physical CPU thread(s)")
 
                 P2pSoloState.allowedWorkers = safety.workers
+                P2pSoloState.candidateWorkerCount = safety.workers
                 P2pSoloState.activeWorkers = 0
                 P2pSoloState.updateCandidateProgress(
                     0L,
