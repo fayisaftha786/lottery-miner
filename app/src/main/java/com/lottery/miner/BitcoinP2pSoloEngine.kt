@@ -173,7 +173,7 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.updateCandidateProgress(
                     0L,
                     List(NonceLanes.DEFAULT_LANES) { 0L },
-                    List(configuredWorkers) { 0L }
+                    List(safety.workers) { 0L }
                 )
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = safety.workers,
