@@ -18,7 +18,9 @@ object MultiCoreSha256dBenchmark {
         val workers: Int,
         val hashes: Long,
         val elapsedMillis: Long,
-        val hashesPerSecond: Double
+        val hashesPerSecond: Double,
+        /** Per-round rates; hashesPerSecond is the median, not a single run. */
+        val sampleRatesHps: List<Double> = emptyList()
     )
 
     data class Result(
@@ -32,7 +34,9 @@ object MultiCoreSha256dBenchmark {
     private const val NONCE_MAX = 0xffff_ffffL
     private const val BATCH_SIZE = 32_768
     private const val SAFETY_POLL_MS = 100L
-    private const val INTER_STAGE_PAUSE_MS = 250L
+    private const val INTER_STAGE_PAUSE_MS = 750L
+    private const val WARMUP_MILLIS = 750L
+    private const val DEFAULT_ROUNDS = 3
     private val running = AtomicBoolean(false)
 
     fun isRunning(): Boolean = running.get()
@@ -40,31 +44,65 @@ object MultiCoreSha256dBenchmark {
     fun run(
         maxWorkers: Int,
         durationPerWorkerMillis: Long = 2_500L,
+        rounds: Int = DEFAULT_ROUNDS,
         shouldContinue: () -> Boolean = { true },
         onStageComplete: (WorkerResult) -> Unit = {}
     ): Result {
         require(maxWorkers in 1..MAX_PHONE_WORKERS)
         require(durationPerWorkerMillis in 1_000L..5_000L)
+        require(rounds in 2..5) { "benchmark requires 2..5 repeated rounds" }
         check(running.compareAndSet(false, true)) { "A multi-core benchmark is already running" }
 
         try {
             val hardware = Native.initCore()
             check(hardware >= 0) { "Native SHA-256 self-test failed" }
-            val measurements = ArrayList<WorkerResult>(maxWorkers)
-
+            val ratesByWorkers = (1..maxWorkers).associateWith { mutableListOf<WorkerResult>() }
+            // Warm each worker configuration before collecting scored samples.
             for (workers in 1..maxWorkers) {
                 check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
-                val measurement = measure(workers, durationPerWorkerMillis, shouldContinue)
-                measurements += measurement
-                onStageComplete(measurement)
+                measure(workers, WARMUP_MILLIS.coerceAtLeast(1_000L), shouldContinue)
+            }
 
-                if (workers < maxWorkers) {
-                    val pauseUntil = System.nanoTime() + INTER_STAGE_PAUSE_MS * 1_000_000L
-                    while (System.nanoTime() < pauseUntil) {
-                        check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
-                        Thread.sleep(50L)
+            // Rotate and reverse the order between rounds to reduce systematic
+            // bias from battery, temperature, and background-load drift.
+            for (round in 0 until rounds) {
+                val order = (1..maxWorkers).toList().let { base ->
+                    val shift = round % base.size
+                    val rotated = base.drop(shift) + base.take(shift)
+                    if (round % 2 == 1) rotated.reversed() else rotated
+                }
+                for (workers in order) {
+                    check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
+                    ratesByWorkers.getValue(workers).add(
+                        measure(workers, durationPerWorkerMillis, shouldContinue)
+                    )
+                    if (workers != order.last()) {
+                        val pauseUntil = System.nanoTime() + INTER_STAGE_PAUSE_MS * 1_000_000L
+                        while (System.nanoTime() < pauseUntil) {
+                            check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
+                            Thread.sleep(50L)
+                        }
                     }
                 }
+            }
+
+            val measurements = (1..maxWorkers).map { workers ->
+                val samples = ratesByWorkers.getValue(workers)
+                val sortedRates = samples.map { it.hashesPerSecond }.sorted()
+                val median = if (sortedRates.size % 2 == 1) {
+                    sortedRates[sortedRates.size / 2]
+                } else {
+                    (sortedRates[sortedRates.size / 2 - 1] + sortedRates[sortedRates.size / 2]) / 2.0
+                }
+                val aggregateHashes = samples.sumOf { it.hashes }
+                val aggregateElapsed = samples.sumOf { it.elapsedMillis }
+                WorkerResult(
+                    workers = workers,
+                    hashes = aggregateHashes,
+                    elapsedMillis = aggregateElapsed,
+                    hashesPerSecond = median,
+                    sampleRatesHps = sortedRates
+                ).also(onStageComplete)
             }
 
             val recommended = recommendWorkerCount(measurements)
