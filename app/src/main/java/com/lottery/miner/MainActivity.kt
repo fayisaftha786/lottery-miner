@@ -668,7 +668,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
             appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
-            appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
+            appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
             appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
             appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
@@ -1021,7 +1021,8 @@ class MainActivity : AppCompatActivity() {
                 p.currentCandidateHashes.toDouble() * 100.0 / p.currentCandidateExpectedHashes.toDouble()
             } else 0.0
             sb.append("Candidate ID: height=").append(p.currentCandidateHeight)
-                .append(" · ExtraNonce=").append(p.currentCandidateExtraNonce.toString(16))
+                .append(" · parent=").append(p.currentCandidateParentHash.take(16).ifBlank { "N/A" })
+                .append("… · ExtraNonce=").append(p.currentCandidateExtraNonce.toString(16))
                 .append(" · status=").append(p.currentCandidateScanStatus).append('\n')
             sb.append("Candidate scan coverage: ").append(p.currentCandidateHashes)
                 .append('/').append(p.currentCandidateExpectedHashes).append(" hashes · ")
