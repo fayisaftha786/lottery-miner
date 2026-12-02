@@ -135,9 +135,15 @@ object P2pSoloState {
         perLane: List<Long>,
         perWorker: List<Long>
     ) {
-        require(candidateTotal >= 0L) { "candidate hash count cannot be negative" }
+        require(candidateTotal in 0L..NonceLanes.NONCE_SPACE) {
+            "candidate hash count is outside the uint32 nonce domain"
+        }
         require(perLane.size == configuredLanes) { "candidate lane count does not match configuration" }
         require(perWorker.size == candidateWorkerCount) { "worker count does not match physical threads allocated to this candidate" }
+        val nonceLanes = NonceLanes(configuredLanes)
+        require(perLane.indices.all { perLane[it] <= nonceLanes.nonceCount(it) }) {
+            "a logical lane cannot report more hashes than its assigned nonce range"
+        }
         require(perLane.all { it >= 0L } && perWorker.all { it >= 0L }) {
             "lane and worker hashes cannot be negative"
         }
