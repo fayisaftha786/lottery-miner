@@ -22,22 +22,41 @@ class P2pSoloStateTest {
             if (index % 10 == 0) 10L else 0L
         }
 
-        P2pSoloState.updateCandidateProgress(laneCounts.sum(), laneCounts)
+        val workerCounts = listOf(20L, 15L, 15L, 10L, 10L, 10L, 10L, 10L)
+        P2pSoloState.updateCandidateProgress(laneCounts.sum(), laneCounts, workerCounts)
 
         assertEquals(100L, P2pSoloState.currentCandidateHashes)
         assertEquals(100L, P2pSoloState.laneHashes.sum())
+        assertEquals(100L, P2pSoloState.workerHashes.sum())
+        assertEquals(workerCounts, P2pSoloState.workerHashes)
         assertEquals(10, P2pSoloState.progressedLanes)
 
         P2pSoloState.stop("Peer quorum lost")
         assertEquals(100L, P2pSoloState.currentCandidateHashes)
         assertEquals(100L, P2pSoloState.laneHashes.sum())
+        assertEquals(100L, P2pSoloState.workerHashes.sum())
         assertEquals(10, P2pSoloState.progressedLanes)
     }
 
     @Test fun candidateProgressRejectsMismatchedLaneTotals() {
         P2pSoloState.reset(8)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            P2pSoloState.updateCandidateProgress(100L, List(NonceLanes.DEFAULT_LANES) { 0L })
+            P2pSoloState.updateCandidateProgress(
+                100L,
+                List(NonceLanes.DEFAULT_LANES) { 0L },
+                List(8) { 0L }
+            )
+        }
+    }
+
+    @Test fun candidateProgressRejectsMismatchedWorkerTotals() {
+        P2pSoloState.reset(8)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                100L,
+                List(NonceLanes.DEFAULT_LANES) { if (it == 0) 100L else 0L },
+                List(8) { 0L }
+            )
         }
     }
 
