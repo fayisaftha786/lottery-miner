@@ -275,12 +275,13 @@ class MainActivity : AppCompatActivity() {
                 val result = MultiCoreSha256dBenchmark.run(
                     maxWorkers = maxWorkers,
                     durationPerWorkerMillis = 2_500L,
+                    rounds = 3,
                     shouldContinue = { benchmarkSafetyAllowed(configuredTemperatureLimit) },
                     onStageComplete = { stage ->
                         runOnUiThread {
                             tvMultiCoreBenchmark.text =
                                 "ADAPTIVE MINING LAB · MULTI-CORE\n" +
-                                "Completed " + stage.workers + "/" + maxWorkers + " workers: " +
+                                "Completed " + stage.workers + "/" + maxWorkers + " workers (3-round median): " +
                                 String.format(Locale.US, "%.2f MH/s", stage.hashesPerSecond / 1_000_000.0)
                         }
                     }
@@ -313,7 +314,8 @@ class MainActivity : AppCompatActivity() {
                             appendLine(
                                 measurement.workers.toString() + " worker(s): " +
                                 String.format(Locale.US, "%.2f MH/s", measurement.hashesPerSecond / 1_000_000.0) +
-                                " · " + measurement.elapsedMillis + " ms · " + measurement.hashes + " hashes"
+                                " · " + measurement.elapsedMillis + " ms · " + measurement.hashes + " hashes · " +
+                                measurement.sampleRatesHps.size + " samples"
                             )
                         }
                         appendLine("Suggested setting: " + suggestedWorkers + " workers")
@@ -321,9 +323,11 @@ class MainActivity : AppCompatActivity() {
                             "Suggested rate: " +
                             String.format(Locale.US, "%.2f MH/s", suggestedRate / 1_000_000.0)
                         )
-                        appendLine("Rule: fewest workers within 3% of the fastest measured rate, to avoid needless heat.")
+                        appendLine("Method: 1 warm-up + 3 scored rounds per worker count; order rotated/reversed; rate shown is median.")
+                        appendLine("Rule: fewest workers within 3% of the fastest median rate, to avoid needless heat.")
                         appendLine("CPU threads field updated; review it before starting mining.")
                         appendLine("Local synthetic-header benchmark only. No P2P, pool shares, block, or earnings.")
+                        appendLine("Repeat later under similar battery/temperature conditions; phone thermal throttling can change results.")
                     }
                     benchmarkRunning = false
                     btnBenchmark.isEnabled = true
