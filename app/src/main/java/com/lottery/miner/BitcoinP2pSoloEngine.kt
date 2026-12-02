@@ -161,10 +161,15 @@ class BitcoinP2pSoloEngine(
                     extraNonce = encodeExtraNonce(extraNonce),
                     nowSeconds = System.currentTimeMillis() / 1000L
                 )
+                val candidateParentHash = candidate.headerWithoutNonce
+                    .copyOfRange(4, 36)
+                    .reversedArray()
+                    .joinToString("") { String.format(java.util.Locale.US, "%02x", it.toInt() and 0xff) }
                 P2pSoloState.currentBlockTarget = candidate.target
                 P2pSoloState.currentNetworkDifficulty =
                     Util.DIFF1.toDouble() / candidate.target.toDouble()
                 P2pSoloState.currentCandidateHeight = candidate.height
+                P2pSoloState.currentCandidateParentHash = candidateParentHash
                 P2pSoloState.currentCandidateExtraNonce = extraNonce
                 P2pSoloState.currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
                 P2pSoloState.currentCandidateScanStatus = "SCANNING"
@@ -264,6 +269,7 @@ class BitcoinP2pSoloEngine(
                 val coveragePercent = candidateHashes.toDouble() * 100.0 /
                     P2pSoloState.currentCandidateExpectedHashes.toDouble()
                 val candidateIdentity = "height=" + candidate.height +
+                    " parent=" + candidateParentHash +
                     " extraNonce=" + extraNonce.toString(16)
                 P2pSoloState.log(
                     "Candidate scan result (" + candidateIdentity + "): " + terminalScanStatus + " · " +
