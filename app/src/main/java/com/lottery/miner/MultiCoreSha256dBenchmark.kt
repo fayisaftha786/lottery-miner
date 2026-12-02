@@ -133,6 +133,9 @@ object MultiCoreSha256dBenchmark {
             require(it.workers in 1..MAX_PHONE_WORKERS)
             require(it.hashes > 0L && it.elapsedMillis > 0L)
             require(it.hashesPerSecond.isFinite() && it.hashesPerSecond > 0.0)
+            require(it.sampleRatesHps.all { rate -> rate.isFinite() && rate > 0.0 }) {
+                "sample rates must be finite and positive"
+            }
         }
         val fastest = measurements.maxOf { it.hashesPerSecond }
         val threshold = fastest * (1.0 - tolerance)
