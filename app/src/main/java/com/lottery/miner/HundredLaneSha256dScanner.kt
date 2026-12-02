@@ -28,6 +28,8 @@ class HundredLaneSha256dScanner(
         val elapsedSeconds: Double,
         /** Hash counts for each logical nonce lane, not CPU threads. */
         val laneHashes: List<Long>,
+        /** Hashes completed by each physical executor worker, indexed by worker ID. */
+        val workerHashes: List<Long>,
         val activeExecutionWorkers: Int,
         val nonceSpaceCompleted: Boolean
     )
@@ -68,6 +70,7 @@ class HundredLaneSha256dScanner(
         val nextBatchTicket = AtomicLong(0L)
         val total = AtomicLong(0L)
         val laneHashes = AtomicLongArray(laneCount)
+        val workerHashes = AtomicLongArray(workerCount)
         val activeExecutionWorkers = AtomicInteger(0)
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
@@ -100,6 +103,7 @@ class HundredLaneSha256dScanner(
                         if (elapsed > 0.0) snapshotTotal / elapsed else 0.0,
                         elapsed,
                         List(laneCount) { laneHashes.get(it) },
+                        List(workerCount) { workerHashes.get(it) },
                         activeExecutionWorkers.get(),
                         false
                     ))
@@ -107,7 +111,7 @@ class HundredLaneSha256dScanner(
             }
         }
 
-        repeat(workerCount) {
+        repeat(workerCount) { workerId ->
             pool.execute {
                 activeExecutionWorkers.incrementAndGet()
                 // Reuse per-CPU-thread native result buffers instead of allocating
@@ -130,6 +134,7 @@ class HundredLaneSha256dScanner(
                         synchronized(progressLock) {
                             total.addAndGet(batch.count.toLong())
                             laneHashes.addAndGet(batch.laneId, batch.count.toLong())
+                            workerHashes.addAndGet(workerId, batch.count.toLong())
                         }
 
                         if (countFound > 0) {
@@ -194,6 +199,7 @@ class HundredLaneSha256dScanner(
                 if (elapsed > 0.0) count / elapsed else 0.0,
                 elapsed,
                 List(laneCount) { laneHashes.get(it) },
+                List(workerCount) { workerHashes.get(it) },
                 activeExecutionWorkers.get(),
                 result == null && !stopRequested.get() && completedLanes
             ))
