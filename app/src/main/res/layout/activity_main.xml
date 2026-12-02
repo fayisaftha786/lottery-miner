@@ -3,264 +3,453 @@
     android:id="@+id/rootScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="@color/app_background"
+    android:fillViewport="true"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="18dp"
+        android:paddingBottom="28dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Lottery Miner"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:text="ഫോൺ മാത്രം ഉപയോഗിച്ചുള്ള Bitcoin Mainnet Direct P2P mining പരീക്ഷണം. Pool, Gateway, Proxy എന്നിവ ഉപയോഗിക്കുന്നില്ല. Block കണ്ടെത്താനുള്ള സാധ്യത വളരെ കുറവാണ്."
-            android:textSize="13sp" />
-
-        <EditText
-            android:id="@+id/etAddress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="നിങ്ങളുടെ BTC വിലാസം (bc1…)"
-            android:inputType="textNoSuggestions"
-            android:singleLine="true" />
-
+        <!-- Brand header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/etHost"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="2"
-                android:hint="പൂൾ ഹോസ്റ്റ്"
-                android:inputType="textNoSuggestions"
-                android:singleLine="true" />
+            <TextView
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:background="@drawable/bg_brand_mark"
+                android:gravity="center"
+                android:text="LM"
+                android:textColor="@color/text_on_accent"
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
-            <EditText
-                android:id="@+id/etPort"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:hint="പോർട്ട്"
-                android:inputType="number"
-                android:singleLine="true" />
+                android:orientation="vertical"
+                android:paddingStart="14dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="LOTTERY MINER"
+                    android:textColor="@color/text_primary"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.06" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="PHONE-POWERED BITCOIN SHA-256d"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.08" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/etThreads"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="CPU threads (1–8) · 100 logical lanes"
-                android:inputType="number"
-                android:singleLine="true" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_pill"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="BITCOIN MAINNET"
+                android:textColor="@color/accent"
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
-            <EditText
-                android:id="@+id/etTemp"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="പരമാവധി °C"
-                android:inputType="numberDecimal"
-                android:singleLine="true" />
-
-            <EditText
-                android:id="@+id/etBatt"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="ബാറ്ററി പരിധി %"
-                android:inputType="number"
-                android:singleLine="true" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_pill"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="DIRECT P2P · NO POOL"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <TextView
-            android:id="@+id/tvChargingPolicy"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="8dp"
-            android:text="ചാർജർ കണക്ട് ചെയ്യുമ്പോഴും ഊരുമ്പോഴും mining തുടരും. ബാറ്ററി, temperature, Android thermal safety മാത്രം pause ചെയ്യാം."
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnToggle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Start direct P2P mining" />
-
-        <ProgressBar
-            android:id="@+id/pbSyncProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="4dp"
-            android:layout_marginTop="4dp"
-            android:indeterminate="true"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/tvSyncProgress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="18dp"
+            android:text="നിങ്ങളുടെ ഫോണിലെ യഥാർത്ഥ CPU ഉപയോഗിച്ച് Bitcoin Mainnet-ൽ SHA-256d പരീക്ഷണം. 100 logical lanes എന്നത് 100 CPU workers അല്ല; പരമാവധി 8 physical workers മാത്രം."
+            android:textColor="@color/text_secondary"
             android:textSize="12sp"
-            android:visibility="gone" />
+            android:lineSpacingExtra="2dp" />
 
-        <Button
-            android:id="@+id/btnPoolStats"
+        <!-- Mining configuration -->
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="CKPool Live Statistics തുറക്കുക" />
+            android:layout_marginBottom="9dp"
+            android:text="MINING CONFIGURATION"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.08" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="PUBLIC BITCOIN PAYOUT ADDRESS"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etAddress"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_field"
+                android:hint="bc1… Bitcoin Mainnet address"
+                android:inputType="textNoSuggestions"
+                android:paddingStart="13dp"
+                android:paddingEnd="13dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etThreads"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_field"
+                    android:hint="CPU workers (1–8)"
+                    android:inputType="number"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="6dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/etTemp"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_field"
+                    android:hint="Max temp °C"
+                    android:inputType="numberDecimal"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="6dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/etBatt"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_field"
+                    android:hint="Battery %"
+                    android:inputType="number"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="6dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvChargingPolicy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="11dp"
+                android:text="SAFETY · Charging state does not control mining. Battery and Android thermal safeguards can reduce or pause CPU work."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+
+            <Button
+                android:id="@+id/btnToggle"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="15dp"
+                android:background="@drawable/bg_primary_button"
+                android:elevation="0dp"
+                android:stateListAnimator="@null"
+                android:text="Start direct P2P mining"
+                android:textAllCaps="false"
+                android:textColor="@color/text_on_accent"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <ProgressBar
+                android:id="@+id/pbSyncProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginTop="12dp"
+                android:indeterminate="true"
+                android:progressTint="@color/accent"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvSyncProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Live telemetry -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:layout_marginBottom="9dp"
+            android:text="LIVE MINING TELEMETRY"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.08" />
+
+        <TextView
+            android:id="@+id/tvStats"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_panel"
+            android:fontFamily="monospace"
+            android:padding="16dp"
+            android:text="MODE: DIRECT BITCOIN MAINNET P2P ONLY&#10;Status: Stopped"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:lineSpacingExtra="2dp"
+            android:textIsSelectable="true" />
+
+        <!-- Local benchmark lab -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:layout_marginBottom="9dp"
+            android:text="ADAPTIVE MINING LAB"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.08" />
 
         <Button
             android:id="@+id/btnBenchmark"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Run safe SHA-256d benchmark" />
+            android:layout_height="50dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Measure single CPU worker"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/tvBenchmark"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:padding="12dp"
-            android:background="#18242D"
-            android:text="ADAPTIVE MINING LAB\nSHA-256d is the only installed algorithm. Benchmark runs locally while mining is stopped; no pool shares are submitted."
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:background="@drawable/bg_panel"
+            android:padding="14dp"
+            android:text="SHA-256d local benchmark. Runs only while mining is stopped; does not connect to peers or create shares."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
+            android:lineSpacingExtra="2dp"
+            android:textIsSelectable="true" />
 
         <Button
             android:id="@+id/btnMultiCoreBenchmark"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Measure 1–8 CPU worker scaling" />
+            android:layout_height="50dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Measure 1–8 CPU worker scaling"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/tvMultiCoreBenchmark"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:padding="12dp"
-            android:background="#18242D"
-            android:text="ADAPTIVE MINING LAB\nMulti-core benchmark measures real native SHA-256d at each CPU worker count. Mining must be stopped; no network or shares are used."
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:background="@drawable/bg_panel"
+            android:padding="14dp"
+            android:text="Multi-core measurements use actual native SHA-256d work and are separate from live mining telemetry."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
+            android:lineSpacingExtra="2dp"
+            android:textIsSelectable="true" />
 
+        <!-- Diagnostics and payout -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:id="@+id/tvProfitabilityHeader"
-            android:text="BITCOIN PROFITABILITY ESTIMATOR"
+            android:layout_marginTop="22dp"
+            android:layout_marginBottom="9dp"
+            android:text="VERIFICATION &amp; PAYOUT WATCH"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
             android:textStyle="bold"
-            android:textSize="15sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:id="@+id/tvProfitabilityHelp"
-            android:text="Legacy pool profitability tools are disabled in direct-P2P mode."
-            android:textSize="12sp" />
-
-        <EditText
-            android:id="@+id/etMiningPower"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Mining power draw (W) — measured"
-            android:inputType="numberDecimal"
-            android:singleLine="true" />
-
-        <EditText
-            android:id="@+id/etElectricityTariff"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Electricity tariff (₹ per kWh)"
-            android:inputType="numberDecimal"
-            android:singleLine="true" />
-
-        <EditText
-            android:id="@+id/etPoolFee"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Pool fee (%) — CKPool default 2"
-            android:inputType="numberDecimal"
-            android:singleLine="true" />
-
-        <Button
-            android:id="@+id/btnRefreshProfitability"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Refresh live BTC profitability estimate" />
-
-        <TextView
-            android:id="@+id/tvProfitability"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:padding="12dp"
-            android:background="#18242D"
-            android:text="PROFITABILITY: Not calculated\nRun a benchmark and enter measured power + tariff."
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:letterSpacing="0.08" />
 
         <Button
             android:id="@+id/btnExportDiagnostics"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Export direct-P2P verification report" />
+            android:layout_height="50dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Export device verification report"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnVerifyPayout"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Verify last mined payout (2 explorers)" />
-
-        <TextView
-            android:id="@+id/tvExternalStats"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:padding="12dp"
-            android:background="#18242D"
-            android:text="OCEAN EXTERNAL WORKER MONITOR\nWallet address നൽകുക.\nMonitoring സൗജന്യമാണ്; external mining power അല്ല."
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvStats"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:fontFamily="monospace"
+            android:layout_height="50dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Verify last payout with 2 explorers"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/tvLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_panel"
             android:fontFamily="monospace"
-            android:textSize="11sp" />
+            android:padding="14dp"
+            android:textColor="@color/text_muted"
+            android:textSize="10sp"
+            android:lineSpacingExtra="2dp"
+            android:textIsSelectable="true" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="BITCOIN CONSENSUS SHA-256d · PHONE-ONLY P2P EXPERIMENT&#10;No block discovery, reward, or payout is guaranteed."
+            android:textColor="@color/text_muted"
+            android:textSize="10sp"
+            android:lineSpacingExtra="3dp" />
+
+        <!-- Retained hidden legacy views to keep old state references safe. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            android:orientation="vertical">
+
+            <EditText
+                android:id="@+id/etHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <EditText
+                android:id="@+id/etPort"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/btnPoolStats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <EditText
+                android:id="@+id/etMiningPower"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <EditText
+                android:id="@+id/etElectricityTariff"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <EditText
+                android:id="@+id/etPoolFee"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/btnRefreshProfitability"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/tvProfitabilityHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/tvProfitabilityHelp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/tvProfitability"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/tvExternalStats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
