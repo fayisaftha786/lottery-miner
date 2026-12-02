@@ -64,6 +64,33 @@ class P2pSoloStateTest {
         }
     }
 
+    @Test fun candidateProgressRejectsCountsOutsideTheAssignedNonceDomain() {
+        P2pSoloState.reset(8)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                NonceLanes.NONCE_SPACE + 1L,
+                List(NonceLanes.DEFAULT_LANES) { 0L },
+                List(8) { 0L }
+            )
+        }
+
+        P2pSoloState.reset(8)
+        val lanes = NonceLanes()
+        val laneCounts = (0 until NonceLanes.DEFAULT_LANES)
+            .map(lanes::nonceCount).toMutableList()
+        laneCounts[0]++
+        laneCounts[1]--
+        val workerCounts = List(7) { NonceLanes.NONCE_SPACE / 8L } +
+            (NonceLanes.NONCE_SPACE / 8L)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateCandidateProgress(
+                NonceLanes.NONCE_SPACE,
+                laneCounts,
+                workerCounts
+            )
+        }
+    }
+
     @Test fun candidateProgressRejectsMismatchedWorkerTotals() {
         P2pSoloState.reset(8)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
