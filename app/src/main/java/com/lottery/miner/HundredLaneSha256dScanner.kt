@@ -194,18 +194,23 @@ class HundredLaneSha256dScanner(
         val result = found.get()
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
         val count = total.get()
-        val completedLanes = (0 until laneCount).all { lane ->
-            laneHashes.get(lane) == lanes.nonceCount(lane)
-        }
+        // All executor threads have terminated here. Take one final immutable
+        // snapshot and prove the exact planned domain was covered before marking
+        // a candidate as fully exhausted.
+        val finalLaneHashes = List(laneCount) { laneHashes.get(it) }
+        val finalWorkerHashes = List(workerCount) { workerHashes.get(it) }
+        val nonceSpaceCompleted =
+            result == null && !stopRequested.get() &&
+                batchPlan.isFullyCovered(count, finalLaneHashes, finalWorkerHashes)
         try {
             onProgress(Progress(
                 count,
                 if (elapsed > 0.0) count / elapsed else 0.0,
                 elapsed,
-                List(laneCount) { laneHashes.get(it) },
-                List(workerCount) { workerHashes.get(it) },
+                finalLaneHashes,
+                finalWorkerHashes,
                 activeExecutionWorkers.get(),
-                result == null && !stopRequested.get() && completedLanes
+                nonceSpaceCompleted
             ))
         } catch (problem: Throwable) {
             callbackFailure.compareAndSet(null, problem)
