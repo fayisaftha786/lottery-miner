@@ -14,6 +14,8 @@ object P2pSoloState {
     @Volatile var activeWorkers = 0
     @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
+    /** Physical worker count allocated to the current/last candidate scan. */
+    @Volatile var candidateWorkerCount = 8
     /** Logical nonce partitions, independent of the physical CPU thread count. */
     @Volatile var progressedLanes = 0
     @Volatile var configuredLanes = NonceLanes.DEFAULT_LANES
@@ -81,6 +83,7 @@ object P2pSoloState {
         activeWorkers = 0
         allowedWorkers = 0
         configuredWorkers = workers
+        candidateWorkerCount = workers
         progressedLanes = 0
         configuredLanes = NonceLanes.DEFAULT_LANES
         hashrate = 0.0
@@ -89,7 +92,7 @@ object P2pSoloState {
         currentCandidateHashes = 0L
         totalHashes = 0L
         laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
-        workerHashes = List(workers) { 0L }
+        workerHashes = List(candidateWorkerCount) { 0L }
         bestHashDiff = 0.0
         lastBlockHash = ""
         blocksAnnounced = 0
@@ -125,7 +128,7 @@ object P2pSoloState {
     ) {
         require(candidateTotal >= 0L) { "candidate hash count cannot be negative" }
         require(perLane.size == configuredLanes) { "candidate lane count does not match configuration" }
-        require(perWorker.size == configuredWorkers) { "worker count does not match configured physical threads" }
+        require(perWorker.size == candidateWorkerCount) { "worker count does not match physical threads allocated to this candidate" }
         require(perLane.all { it >= 0L } && perWorker.all { it >= 0L }) {
             "lane and worker hashes cannot be negative"
         }
