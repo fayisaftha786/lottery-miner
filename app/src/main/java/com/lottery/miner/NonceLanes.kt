@@ -67,15 +67,42 @@ internal class NonceBatchTicketPlan(
     private val laneCount = lanes.laneCount
     private val maxBatchesPerLane: Long
 
+    /** Exact number of distinct uint32 nonce values assigned by this lane plan. */
+    val expectedHashCount: Long
+
+    /** Upper bound of round-robin tickets; exhausted short lanes may yield null at the tail. */
     val totalTickets: Long
 
     init {
         require(batchSize in 1..1_000_000)
+        expectedHashCount = (0 until laneCount).fold(0L) { sum, lane ->
+            Math.addExact(sum, lanes.nonceCount(lane))
+        }
         maxBatchesPerLane = (0 until laneCount).maxOf { lane ->
             val count = lanes.nonceCount(lane)
             (count - 1L) / batchSize.toLong() + 1L
         }
-        totalTickets = maxBatchesPerLane * laneCount.toLong()
+        totalTickets = Math.multiplyExact(maxBatchesPerLane, laneCount.toLong())
+    }
+
+    /**
+     * Completion is true only when the aggregate, every logical lane, and all
+     * physical-worker counters agree with the exact planned nonce domain.
+     */
+    fun isFullyCovered(
+        totalHashes: Long,
+        perLaneHashes: List<Long>,
+        perWorkerHashes: List<Long>
+    ): Boolean {
+        if (totalHashes != expectedHashCount ||
+            perLaneHashes.size != laneCount ||
+            perLaneHashes.indices.any { perLaneHashes[it] != lanes.nonceCount(it) } ||
+            perWorkerHashes.isEmpty()
+        ) return false
+
+        val laneTotal = perLaneHashes.fold(0L) { sum, value -> Math.addExact(sum, value) }
+        val workerTotal = perWorkerHashes.fold(0L) { sum, value -> Math.addExact(sum, value) }
+        return laneTotal == expectedHashCount && workerTotal == expectedHashCount
     }
 
     fun batchForTicket(ticket: Long): NonceLanes.Batch? {
