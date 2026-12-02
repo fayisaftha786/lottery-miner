@@ -41,12 +41,14 @@ class P2pSoloStateTest {
     @Test fun candidateIdentityAndScanOutcomeResetBetweenSessions() {
         P2pSoloState.reset(8)
         P2pSoloState.currentCandidateHeight = 978_500L
+        P2pSoloState.currentCandidateParentHash = "0123456789abcdef".repeat(4)
         P2pSoloState.currentCandidateExtraNonce = 7L
         P2pSoloState.currentCandidateScanStatus = "STALE_TIP_CANCELLED"
 
         P2pSoloState.reset(4)
 
         assertEquals(0L, P2pSoloState.currentCandidateHeight)
+        assertEquals("", P2pSoloState.currentCandidateParentHash)
         assertEquals(0L, P2pSoloState.currentCandidateExtraNonce)
         assertEquals(NonceLanes.NONCE_SPACE, P2pSoloState.currentCandidateExpectedHashes)
         assertEquals("NOT_STARTED", P2pSoloState.currentCandidateScanStatus)
