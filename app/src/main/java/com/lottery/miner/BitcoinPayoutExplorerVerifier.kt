@@ -46,7 +46,9 @@ internal object BitcoinPayoutExplorerVerifier {
     )
 
     fun verify(record: MinedPayoutRecord): PayoutVerification {
-        require(record.transactionId.length == 64 && record.transactionId.all { it.lowercaseChar() in 'a'..'f' || it in '0'..'9' })
+        require(isHash(record.transactionId)) { "payout transaction ID must be a 32-byte hexadecimal hash" }
+        require(isHash(record.blockHash)) { "candidate block hash must be a 32-byte hexadecimal hash" }
+        require(record.blockHeight > 0L && record.amountSats > 0L) { "payout record height and amount must be positive" }
         val results = endpoints.map { (name, base) ->
             try {
                 inspect(name, base, record)
@@ -60,7 +62,7 @@ internal object BitcoinPayoutExplorerVerifier {
                 )
             }
         }
-        return combine(results[0], results[1], record.blockHeight)
+        return combine(results[0], results[1], record.blockHeight, record.blockHash)
     }
 
     private fun inspect(source: String, base: String, record: MinedPayoutRecord): SourceSnapshot {
@@ -114,7 +116,15 @@ internal object BitcoinPayoutExplorerVerifier {
         )
     }
 
-    internal fun combine(first: SourceSnapshot, second: SourceSnapshot, expectedBlockHeight: Long? = null): PayoutVerification {
+    internal fun combine(
+        first: SourceSnapshot,
+        second: SourceSnapshot,
+        expectedBlockHeight: Long? = null,
+        expectedBlockHash: String? = null
+    ): PayoutVerification {
+        require(expectedBlockHash == null || isHash(expectedBlockHash)) {
+            "expected candidate block hash must be a 32-byte hexadecimal hash"
+        }
         val checked = System.currentTimeMillis()
         val sources = listOf(first, second)
         val summary = sources.joinToString(" · ") { snapshot ->
@@ -178,6 +188,17 @@ internal object BitcoinPayoutExplorerVerifier {
                 return PayoutVerification(
                     MinedPayoutRecord.STATUS_DISAGREEMENT, 0, first.blockHash, first.blockHeight ?: 0L,
                     summary, "The explorers do not both confirm that the block is in their best chain.", checked
+                )
+            }
+            if (expectedBlockHash != null &&
+                (!first.blockHash.equals(expectedBlockHash, ignoreCase = true) ||
+                    !second.blockHash.equals(expectedBlockHash, ignoreCase = true))
+            ) {
+                return PayoutVerification(
+                    MinedPayoutRecord.STATUS_BLOCK_HASH_MISMATCH, 0, first.blockHash, first.blockHeight ?: 0L,
+                    summary,
+                    "Both explorers report the coinbase output in a best-chain block, but its block hash differs from the locally found candidate. The local candidate is not verified as accepted.",
+                    checked
                 )
             }
             val height = first.blockHeight ?: 0L
