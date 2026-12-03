@@ -1317,9 +1317,8 @@ class BitcoinP2pSoloEngine(
             P2pSoloState.log(
                 "Worker policy: configured=" + configuredWorkers +
                     " requested=" + safety.requestedWorkers +
-                    " thermal/power cap=" + safety.maximumAllowedWorkers +
+                    " thermal cap=" + safety.maximumAllowedWorkers +
                     " allowed=" + safety.workers +
-                    " active=" + P2pSoloState.activeWorkers +
                     "; thermal=" + safety.thermalLabel +
                     "; reason=" + safety.reason.ifBlank { "none" }
             )
