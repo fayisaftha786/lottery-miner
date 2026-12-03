@@ -32,6 +32,7 @@ internal data class MinedPayoutRecord(
         const val STATUS_DISAGREEMENT = "SOURCE_DISAGREEMENT"
         const val STATUS_PAYOUT_MISMATCH = "PAYOUT_MISMATCH"
         const val STATUS_BLOCK_HASH_MISMATCH = "BLOCK_HASH_MISMATCH"
+        const val STATUS_RECHECK_REQUIRED = "RECHECK_REQUIRED"
         const val STATUS_IMMATURE = "IMMATURE"
         const val STATUS_MATURE = "MATURE"
         const val STATUS_ORPHANED = "ORPHANED"
@@ -148,7 +149,7 @@ internal object PayoutWatchStore {
             record.blockHeight <= 0L || record.amountSats <= 0L ||
             !record.payoutScriptHex.matches(Regex("(?i)([0-9a-f]{2}){2,100}")) ||
             record.confirmations < 0
-        ) null else record
+        ) null else PayoutRecordIdentityMigration.normalize(record)
     } catch (_: Exception) {
         null
     }
@@ -175,5 +176,83 @@ internal object PayoutVerificationScheduler {
                 .thenBy { it.foundAtMillis }
                 .thenBy { it.blockHash }
         ).take(batchSize)
+    }
+}
+
+
+/**
+ * v2.4 requires a best-chain block hash to match the local candidate exactly.
+ * Older IMMATURE/MATURE records were persisted without this candidate-identity
+ * check, so they are downgraded until a fresh verification passes the new gate.
+ */
+internal object PayoutRecordIdentityMigration {
+    fun normalize(record: MinedPayoutRecord): MinedPayoutRecord {
+        if (record.status != MinedPayoutRecord.STATUS_IMMATURE &&
+            record.status != MinedPayoutRecord.STATUS_MATURE
+        ) return record
+
+        val storedHashIsValid = record.verifiedBlockHash.length == 64 &&
+            record.verifiedBlockHash.all {
+                it in '0'..'9' || it.lowercaseChar() in 'a'..'f'
+            }
+        if (storedHashIsValid &&
+            record.verifiedBlockHash.equals(record.blockHash, ignoreCase = true)
+        ) return record
+
+        return record.copy(
+            status = MinedPayoutRecord.STATUS_RECHECK_REQUIRED,
+            confirmations = 0,
+            detail = "A previous app version stored this confirmation without checking the exact local candidate block hash. Recheck required before treating it as a reward."
+        )
+    }
+}
+package com.lottery.miner
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PayoutRecordIdentityMigrationTest {
+    private fun record(status: String, verifiedHash: String) = MinedPayoutRecord(
+        blockHash = "a".repeat(64),
+        transactionId = "b".repeat(64),
+        blockHeight = 900_001L,
+        amountSats = 312_500_000L,
+        payoutScriptHex = "0014" + "11".repeat(20),
+        payoutAddressMasked = "bc1q…uses",
+        foundAtMillis = 1L,
+        status = status,
+        confirmations = 101,
+        verifiedBlockHash = verifiedHash
+    )
+
+    @Test fun legacyMatureRecordWithDifferentExplorerBlockIsDowngraded() {
+        val migrated = PayoutRecordIdentityMigration.normalize(
+            record(MinedPayoutRecord.STATUS_MATURE, "c".repeat(64))
+        )
+        assertEquals(MinedPayoutRecord.STATUS_RECHECK_REQUIRED, migrated.status)
+        assertEquals(0, migrated.confirmations)
+    }
+
+    @Test fun legacyImmatureRecordWithoutExplorerHashIsDowngraded() {
+        val migrated = PayoutRecordIdentityMigration.normalize(
+            record(MinedPayoutRecord.STATUS_IMMATURE, "")
+        )
+        assertEquals(MinedPayoutRecord.STATUS_RECHECK_REQUIRED, migrated.status)
+        assertEquals(0, migrated.confirmations)
+    }
+
+    @Test fun recordWithVerifiedHashEqualToLocalCandidateKeepsItsStatus() {
+        val migrated = PayoutRecordIdentityMigration.normalize(
+            record(MinedPayoutRecord.STATUS_MATURE, "a".repeat(64))
+        )
+        assertEquals(MinedPayoutRecord.STATUS_MATURE, migrated.status)
+        assertEquals(101, migrated.confirmations)
+    }
+
+    @Test fun nonConfirmedHistoricalStatusesAreNotChanged() {
+        val migrated = PayoutRecordIdentityMigration.normalize(
+            record(MinedPayoutRecord.STATUS_LOCAL_CANDIDATE, "")
+        )
+        assertEquals(MinedPayoutRecord.STATUS_LOCAL_CANDIDATE, migrated.status)
     }
 }
