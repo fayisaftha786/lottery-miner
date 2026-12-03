@@ -73,6 +73,7 @@ class BitcoinP2pSoloEngine(
     @Volatile private var worker: Thread? = null
     @Volatile private var temperatureHot = false
     @Volatile private var batteryLimitHit = false
+    @Volatile private var lowBatteryLimitHit = false
     @Volatile private var cachedThermalThresholds: Map<Int, Float>? = null
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
 
@@ -1177,13 +1178,19 @@ class BitcoinP2pSoloEngine(
             if (!batteryLimitHit && battery >= maximumBatteryPercent) batteryLimitHit = true
             else if (batteryLimitHit && battery < maximumBatteryPercent - 2) batteryLimitHit = false
         }
+        if (battery != null) {
+            lowBatteryLimitHit = BatteryMiningSafetyPolicy.shouldPause(
+                batteryPercent = battery,
+                alreadyPaused = lowBatteryLimitHit
+            )
+        }
         if (temperature != null) {
             if (temperature >= maxTemperatureC) temperatureHot = true
             else if (temperature <= maxTemperatureC - 4.0) temperatureHot = false
         }
         val requested = when {
             battery == null -> 0
-            batteryLimitHit || temperatureHot -> 0
+            lowBatteryLimitHit || batteryLimitHit || temperatureHot -> 0
             else -> configuredWorkers
         }
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -1222,6 +1229,7 @@ class BitcoinP2pSoloEngine(
         )
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
+            lowBatteryLimitHit -> "Battery below 20%; mining paused until 25%"
             batteryLimitHit -> "Battery limit reached; cooling/power pause"
             temperatureHot -> "Battery temperature high; cooling pause"
             decision.reason.isNotEmpty() -> decision.reason
