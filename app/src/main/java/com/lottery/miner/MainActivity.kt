@@ -206,6 +206,97 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQUEST_EXPORT_BACKUP -> exportAppBackup(uri)
+            REQUEST_IMPORT_BACKUP -> confirmBackupRestore(uri)
+        }
+    }
+
+    private fun chooseBackupExport() {
+        if (MinerState.running) {
+            Toast.makeText(this, "Backup എടുക്കുന്നതിന് മുമ്പ് mining stop ചെയ്യുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(Intent.EXTRA_TITLE, "LotteryMiner-backup-v2.5.zip")
+        }
+        startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
+    }
+
+    private fun chooseBackupRestore() {
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
+            Toast.makeText(this, "Restore ചെയ്യുന്നതിന് മുമ്പ് mining/benchmark stop ചെയ്യുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+        }
+        startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+    }
+
+    private fun exportAppBackup(uri: Uri) {
+        Thread {
+            val result = try {
+                val output = contentResolver.openOutputStream(uri, "w")
+                    ?: error("Backup destination തുറക്കാൻ കഴിഞ്ഞില്ല.")
+                output.use { AppDataBackup.export(this, it) }
+            } catch (failure: Exception) {
+                "Backup പരാജയപ്പെട്ടു: " + (failure.message ?: failure.javaClass.simpleName)
+            }
+            runOnUiThread {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun confirmBackupRestore(uri: Uri) {
+        AlertDialog.Builder(this)
+            .setTitle("Restore Lottery Miner backup?")
+            .setMessage(
+                "ഈ backup-ലെ settings, payout history എന്നിവ നിലവിലെ values-ുമായി merge ചെയ്യും. " +
+                    "Header journal SHA-256 checksum-നും Mainnet genesis മുതൽ ഓരോ header-ന്റെയും validation-നും ശേഷം മാത്രമേ സ്വീകരിക്കൂ. " +
+                    "Mining നിർത്തിയിരിക്കണം. നിലവിലെ chain-നോട് പൊരുത്തമില്ലെങ്കിൽ അത് overwrite ചെയ്യില്ല."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Restore") { _, _ -> restoreAppBackup(uri) }
+            .show()
+    }
+
+    private fun restoreAppBackup(uri: Uri) {
+        if (MinerState.running) {
+            Toast.makeText(this, "Mining പ്രവർത്തിക്കുമ്പോൾ restore അനുവദനീയമല്ല.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread {
+            val result = try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Backup file തുറക്കാൻ കഴിഞ്ഞില്ല.")
+                input.use { AppDataBackup.restore(this, it) }
+            } catch (failure: Exception) {
+                "Restore നിർത്തി; നിലവിലെ data സംരക്ഷിച്ചു: " +
+                    (failure.message ?: failure.javaClass.simpleName)
+            }
+            runOnUiThread {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                if (result.startsWith("Restore വിജയിച്ചു")) {
+                    PayoutWatchStore.latest(this)?.let(P2pSoloState::applyPayoutRecord)
+                    restoreBenchmarkResults()
+                }
+            }
+        }.start()
+    }
+
+
 
     private fun restoreBenchmarkResults() {
         val preferences = getSharedPreferences("cfg", Context.MODE_PRIVATE)
