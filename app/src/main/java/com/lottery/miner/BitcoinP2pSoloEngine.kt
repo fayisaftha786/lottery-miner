@@ -72,6 +72,9 @@ class BitcoinP2pSoloEngine(
     private val payoutWatchSignal = Object()
     @Volatile private var payoutMonitorThread: Thread? = null
     @Volatile private var chain: BitcoinMainnetHeaderChain? = null
+    /** Session-only cache; never trusted after process restart or journal mutation. */
+    @Volatile private var validatedJournalChain: BitcoinMainnetHeaderChain? = null
+    @Volatile private var validatedJournalSnapshot: BitcoinHeaderStore.ValidatedSnapshot? = null
     @Volatile private var worker: Thread? = null
     @Volatile private var temperatureHot = false
     @Volatile private var batteryLimitHit = false
@@ -536,26 +539,49 @@ class BitcoinP2pSoloEngine(
             P2pSoloState.failHeaderReplay(failure.message ?: failure.javaClass.simpleName)
             throw failure
         }
-        P2pSoloState.beginHeaderReplay(savedJournalRecords)
-        val resumeChain = try {
-            headerStore.loadChain(
-                nowSeconds = System.currentTimeMillis() / 1000L
-            ) { tip ->
-                waitForSyncSafety("Saved header revalidation")
-                P2pSoloState.updateHeaderReplay(tip.height)
-                P2pSoloState.status = "Revalidating saved Mainnet headers: " +
-                    tip.height + "/" + savedJournalRecords
+        val cachedChain = validatedJournalChain
+        val cachedSnapshot = validatedJournalSnapshot
+        val resumeChain = if (
+            cachedChain != null &&
+            cachedSnapshot != null &&
+            headerStore.matchesValidatedSnapshot(cachedSnapshot, cachedChain)
+        ) {
+            // Same process + same exact journal: reuse the chain state that was
+            // already replayed from genesis and successfully quorum-confirmed.
+            P2pSoloState.beginHeaderReplay(savedJournalRecords)
+            P2pSoloState.completeHeaderReplay(cachedChain.tip().height)
+            P2pSoloState.log(
+                "Reused session-validated Mainnet header chain at height " +
+                    cachedChain.tip().height + "; journal identity and tip matched"
+            )
+            cachedChain.forkCopy()
+        } else {
+            // Cold start, modified journal, or mismatched tip: retain the strict
+            // full genesis replay path. Never trust an unverified disk snapshot.
+            validatedJournalChain = null
+            validatedJournalSnapshot = null
+            P2pSoloState.beginHeaderReplay(savedJournalRecords)
+            val replayed = try {
+                headerStore.loadChain(
+                    nowSeconds = System.currentTimeMillis() / 1000L
+                ) { tip ->
+                    waitForSyncSafety("Saved header revalidation")
+                    P2pSoloState.updateHeaderReplay(tip.height)
+                    P2pSoloState.status = "Revalidating saved Mainnet headers: " +
+                        tip.height + "/" + savedJournalRecords
+                }
+            } catch (failure: Exception) {
+                val detail = failure.message ?: failure.javaClass.simpleName
+                if (!running.get() || failure is InterruptedException) {
+                    P2pSoloState.cancelHeaderReplay(detail)
+                } else {
+                    P2pSoloState.failHeaderReplay(detail)
+                }
+                throw failure
             }
-        } catch (failure: Exception) {
-            val detail = failure.message ?: failure.javaClass.simpleName
-            if (!running.get() || failure is InterruptedException) {
-                P2pSoloState.cancelHeaderReplay(detail)
-            } else {
-                P2pSoloState.failHeaderReplay(detail)
-            }
-            throw failure
+            P2pSoloState.completeHeaderReplay(replayed.tip().height)
+            replayed
         }
-        P2pSoloState.completeHeaderReplay(resumeChain.tip().height)
         P2pSoloState.log(
             "Revalidated " + resumeChain.tip().height +
                 " saved Mainnet headers from app-private storage"
@@ -744,6 +770,23 @@ class BitcoinP2pSoloEngine(
             " network-prefix-diverse peers verified selected header ancestry"
         P2pSoloState.log("Mobile sync quorum passed: " + agreeingPeers +
             " network-prefix-diverse peers; selected height " + tip.height)
+        val validatedSnapshot = headerStore.captureValidatedSnapshot(bestChain)
+        if (validatedSnapshot != null) {
+            validatedJournalChain = bestChain.forkCopy()
+            validatedJournalSnapshot = validatedSnapshot
+            P2pSoloState.log(
+                "Cached session-validated Mainnet header chain at height " +
+                    tip.height + " for fast reconnect recovery"
+            )
+        } else {
+            // A journal/chain mismatch is not a reason to relax validation. It only
+            // disables the optimization, so the next recovery performs full replay.
+            validatedJournalChain = null
+            validatedJournalSnapshot = null
+            P2pSoloState.log(
+                "Session header cache disabled: durable journal does not exactly match the selected chain tip"
+            )
+        }
         return bestChain
     }
 
