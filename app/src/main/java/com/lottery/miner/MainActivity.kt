@@ -655,6 +655,13 @@ class MainActivity : AppCompatActivity() {
         val probability24h = if (candidateTarget != null && measuredRate > 0.0) {
             BitcoinMiningProbability.probabilityWithinSeconds(candidateTarget, measuredRate, 86_400.0)
         } else null
+        val headerReplayPercent = when {
+            P2pSoloState.headerReplayTotal > 0L ->
+                P2pSoloState.headerReplayHeight.toDouble() * 100.0 /
+                    P2pSoloState.headerReplayTotal.toDouble()
+            P2pSoloState.headerReplayStatus == "NOT_REQUIRED" -> 100.0
+            else -> null
+        }
         val report = buildString {
             appendLine("LOTTERY MINER — REAL DEVICE VERIFICATION")
             appendLine("Generated: ${df.format(java.util.Date())}")
@@ -665,7 +672,15 @@ class MainActivity : AppCompatActivity() {
             appendLine("Wallet (masked): $maskedAddress")
             appendLine("Mode: Direct Bitcoin Mainnet P2P; no pool/Gateway")
             appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
-            appendLine("Header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash}")
+            appendLine("Peer-sync header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash.ifBlank { "not peer-synchronized" }}")
+            appendLine(
+                "Saved journal replay: ${P2pSoloState.headerReplayStatus} · " +
+                    "${P2pSoloState.headerReplayHeight}/${P2pSoloState.headerReplayTotal} records" +
+                    (headerReplayPercent?.let { " · ${String.format(Locale.US, "%.2f%%", it)}" } ?: "")
+            )
+            if (P2pSoloState.headerReplayError.isNotBlank()) {
+                appendLine("Header replay error: ${P2pSoloState.headerReplayError}")
+            }
             appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
             appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
@@ -1007,8 +1022,19 @@ class MainActivity : AppCompatActivity() {
             sb.append("Status: ").append(p.status).append('\n')
             sb.append("Direct peers: ").append(p.peerCount).append('/').append(2).append(" minimum\n")
             if (p.peerAddresses.isNotEmpty()) sb.append("Peer IPs: ").append(p.peerAddresses).append('\n')
-            sb.append("Header height: ").append(p.headerHeight).append('\n')
-            sb.append("Header-chain tip: ").append(p.headerHash.ifBlank { "not synchronized" }).append('\n')
+            sb.append("Header sync height: ").append(p.headerHeight).append('\n')
+            sb.append("Header-chain tip: ").append(p.headerHash.ifBlank { "not peer-synchronized" }).append('\n')
+            if (p.headerReplayStatus != "NOT_STARTED") {
+                val replayPercent = if (p.headerReplayTotal > 0L) {
+                    p.headerReplayHeight.toDouble() * 100.0 / p.headerReplayTotal.toDouble()
+                } else if (p.headerReplayStatus == "NOT_REQUIRED") 100.0 else 0.0
+                sb.append("Saved journal replay: ").append(p.headerReplayStatus)
+                    .append(" · ").append(p.headerReplayHeight).append('/').append(p.headerReplayTotal)
+                    .append(" records · ").append(String.format(Locale.US, "%.2f%%", replayPercent)).append('\n')
+                if (p.headerReplayError.isNotBlank()) {
+                    sb.append("Header replay error: ").append(p.headerReplayError).append('\n')
+                }
+            }
             sb.append("Peer agreement: ").append(p.peerAgreement).append('\n')
             sb.append("Phone SHA256d: ").append(Util.fmtRate(p.hashrate))
                 .append(if (s.hwSha) " [ARM SHA2]" else " [software SHA256]").append('\n')
