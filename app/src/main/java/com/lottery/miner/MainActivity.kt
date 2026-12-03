@@ -290,6 +290,14 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, result, Toast.LENGTH_LONG).show()
                 if (result.startsWith("Restore വിജയിച്ചു")) {
                     PayoutWatchStore.latest(this)?.let(P2pSoloState::applyPayoutRecord)
+                    val restored = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                    etAddress.setText(restored.getString("address", MinerDefaults.DEFAULT_PAYOUT_ADDRESS))
+                    etThreads.setText(restored.getInt("threads", minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))).toString())
+                    etTemp.setText(restored.getFloat("maxTemp", 40f).toString())
+                    etBatt.setText(restored.getInt("maxBatt", 100).toString())
+                    etMiningPower.setText(restored.getString("miningPowerWatts", ""))
+                    etElectricityTariff.setText(restored.getString("electricityTariff", ""))
+                    etPoolFee.setText(restored.getString("poolFeePercent", "2.0"))
                     restoreBenchmarkResults()
                 }
             }
