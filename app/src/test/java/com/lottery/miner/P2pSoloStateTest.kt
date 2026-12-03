@@ -104,6 +104,56 @@ class P2pSoloStateTest {
         }
     }
 
+    @Test fun savedHeaderReplayProgressIsMonotonicAndCompletesAtJournalHeight() {
+        P2pSoloState.reset(8)
+        P2pSoloState.beginHeaderReplay(978_545L)
+
+        assertEquals("RUNNING", P2pSoloState.headerReplayStatus)
+        assertEquals(0L, P2pSoloState.headerReplayHeight)
+        assertEquals(978_545L, P2pSoloState.headerReplayTotal)
+
+        P2pSoloState.updateHeaderReplay(776_000L)
+        assertEquals(776_000L, P2pSoloState.headerReplayHeight)
+        P2pSoloState.updateHeaderReplay(978_545L)
+        P2pSoloState.completeHeaderReplay(978_545L)
+
+        assertEquals("COMPLETE", P2pSoloState.headerReplayStatus)
+        assertEquals(P2pSoloState.headerReplayTotal, P2pSoloState.headerReplayHeight)
+        assertEquals("", P2pSoloState.headerReplayError)
+    }
+
+    @Test fun savedHeaderReplayRejectsRegressingAndOutOfRangeProgress() {
+        P2pSoloState.reset(8)
+        P2pSoloState.beginHeaderReplay(100L)
+        P2pSoloState.updateHeaderReplay(40L)
+
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateHeaderReplay(39L)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.updateHeaderReplay(101L)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pSoloState.completeHeaderReplay(99L)
+        }
+    }
+
+    @Test fun savedHeaderReplayFailureAndResetAreExplicit() {
+        P2pSoloState.reset(8)
+        P2pSoloState.beginHeaderReplay(20L)
+        P2pSoloState.updateHeaderReplay(10L)
+        P2pSoloState.failHeaderReplay("invalid saved header")
+
+        assertEquals("FAILED", P2pSoloState.headerReplayStatus)
+        assertEquals("invalid saved header", P2pSoloState.headerReplayError)
+
+        P2pSoloState.reset(4)
+        assertEquals("NOT_STARTED", P2pSoloState.headerReplayStatus)
+        assertEquals(0L, P2pSoloState.headerReplayHeight)
+        assertEquals(0L, P2pSoloState.headerReplayTotal)
+        assertEquals("", P2pSoloState.headerReplayError)
+    }
+
     @Test fun screenLogSnapshotCanBeBoundedWithoutTruncatingDiagnosticsLog() {
         P2pSoloState.reset(8)
         repeat(25) { index -> P2pSoloState.log("event-$index") }
