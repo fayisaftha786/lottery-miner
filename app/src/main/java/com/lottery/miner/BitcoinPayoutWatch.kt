@@ -31,6 +31,8 @@ internal data class MinedPayoutRecord(
         const val STATUS_ONE_SOURCE = "ONE_SOURCE"
         const val STATUS_DISAGREEMENT = "SOURCE_DISAGREEMENT"
         const val STATUS_PAYOUT_MISMATCH = "PAYOUT_MISMATCH"
+        const val STATUS_BLOCK_HASH_MISMATCH = "BLOCK_HASH_MISMATCH"
+        const val STATUS_RECHECK_REQUIRED = "RECHECK_REQUIRED"
         const val STATUS_IMMATURE = "IMMATURE"
         const val STATUS_MATURE = "MATURE"
         const val STATUS_ORPHANED = "ORPHANED"
@@ -99,9 +101,12 @@ internal object PayoutWatchStore {
     @Synchronized
     fun update(context: Context, updated: MinedPayoutRecord): Boolean {
         val records = all(context)
-        if (records.none { it.blockHash.equals(updated.blockHash, true) }) return false
+        val current = records.firstOrNull { it.blockHash.equals(updated.blockHash, true) } ?: return false
+        // Manual verification and the background watcher may finish out of order.
+        // Never let an older response overwrite a result that was checked later.
+        val replacement = if (PayoutVerificationUpdatePolicy.shouldApply(current, updated)) updated else current
         val json = JSONArray()
-        records.map { if (it.blockHash.equals(updated.blockHash, true)) updated else it }
+        records.map { if (it.blockHash.equals(updated.blockHash, true)) replacement else it }
             .sortedByDescending { it.foundAtMillis }
             .take(MAX_RECORDS)
             .forEach { json.put(encode(it)) }
@@ -147,11 +152,72 @@ internal object PayoutWatchStore {
             record.blockHeight <= 0L || record.amountSats <= 0L ||
             !record.payoutScriptHex.matches(Regex("(?i)([0-9a-f]{2}){2,100}")) ||
             record.confirmations < 0
-        ) null else record
+        ) null else PayoutRecordIdentityMigration.normalize(record)
     } catch (_: Exception) {
         null
     }
 
     private fun isValidHash(value: String): Boolean =
         value.length == 64 && value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }
+}
+
+
+/**
+ * Fair bounded payout-monitor scheduling. Oldest/never-checked records go first,
+ * so a stream of newer candidates cannot starve an older payout record forever.
+ */
+internal object PayoutVerificationUpdatePolicy {
+    /** Only a strictly newer completed verification may replace the persisted result. */
+    fun shouldApply(current: MinedPayoutRecord, candidate: MinedPayoutRecord): Boolean =
+        current.blockHash.equals(candidate.blockHash, ignoreCase = true) &&
+            candidate.lastCheckedAtMillis > current.lastCheckedAtMillis
+}
+
+/**
+ * Fair bounded payout-monitor scheduling. Oldest/never-checked records go first,
+ * so a stream of newer candidates cannot starve an older payout record forever.
+ */
+internal object PayoutVerificationScheduler {
+    const val DEFAULT_BATCH_SIZE = 3
+
+    fun nextBatch(
+        records: List<MinedPayoutRecord>,
+        batchSize: Int = DEFAULT_BATCH_SIZE
+    ): List<MinedPayoutRecord> {
+        require(batchSize > 0) { "payout verification batch size must be positive" }
+        return records.sortedWith(
+            compareBy<MinedPayoutRecord> { it.lastCheckedAtMillis }
+                .thenBy { it.foundAtMillis }
+                .thenBy { it.blockHash }
+        ).take(batchSize)
+    }
+}
+
+
+/**
+ * v2.4 requires a best-chain block hash to match the local candidate exactly.
+ * Older IMMATURE/MATURE records were persisted without this candidate-identity
+ * check, so they are downgraded until a fresh verification passes the new gate.
+ */
+internal object PayoutRecordIdentityMigration {
+    fun normalize(record: MinedPayoutRecord): MinedPayoutRecord {
+        if (record.status != MinedPayoutRecord.STATUS_IMMATURE &&
+            record.status != MinedPayoutRecord.STATUS_MATURE
+        ) return record
+
+        val storedHashIsValid = record.verifiedBlockHash.length == 64 &&
+            record.verifiedBlockHash.all {
+                it in '0'..'9' || it.lowercaseChar() in 'a'..'f'
+            }
+        if (storedHashIsValid &&
+            record.verifiedBlockHash.equals(record.blockHash, ignoreCase = true) &&
+            record.verifiedBlockHeight == record.blockHeight
+        ) return record
+
+        return record.copy(
+            status = MinedPayoutRecord.STATUS_RECHECK_REQUIRED,
+            confirmations = 0,
+            detail = "A previous app version stored this confirmation without checking the exact local candidate block hash. Recheck required before treating it as a reward."
+        )
+    }
 }

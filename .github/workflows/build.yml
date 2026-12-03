@@ -43,6 +43,9 @@ jobs:
         with:
           gradle-version: 8.11.1
 
+      - name: Run ADB migration converter tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+
       - name: Run host native core tests
         run: |
           cmake -S app/src/main/cpp -B build/native-tests -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug

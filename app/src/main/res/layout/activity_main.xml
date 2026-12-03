@@ -187,7 +187,7 @@
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_field"
-                    android:hint="Battery %"
+                    android:hint="Pause above battery %"
                     android:inputType="number"
                     android:paddingStart="10dp"
                     android:paddingEnd="6dp"
@@ -202,7 +202,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="11dp"
-                android:text="SAFETY · Charging state does not control mining. Battery and Android thermal safeguards can reduce or pause CPU work."
+                android:text="SAFETY · Mining pauses below 20% battery and resumes at 25%; the battery setting is an upper pause limit. Android thermal safeguards may also pause CPU work."
                 android:textColor="@color/text_muted"
                 android:textSize="11sp"
                 android:lineSpacingExtra="2dp" />
@@ -349,6 +349,32 @@
             android:elevation="0dp"
             android:stateListAnimator="@null"
             android:text="Export device verification report"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnExportBackup"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Export safe app data backup"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnRestoreBackup"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Restore app data backup"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />

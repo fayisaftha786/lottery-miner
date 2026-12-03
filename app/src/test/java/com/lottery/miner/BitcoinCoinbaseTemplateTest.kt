@@ -20,6 +20,21 @@ class BitcoinCoinbaseTemplateTest {
         assertEquals(20, script[1].toInt())
     }
 
+    @Test fun decodesUppercaseMainnetNativeSegwitPayoutScript() {
+        val lower = BitcoinCoinbaseTemplate.payoutScriptForAddress(payout)
+        val uppercase = payout.uppercase(java.util.Locale.US)
+        assertTrue(Util.isValidBitcoinPayoutAddress(uppercase))
+        assertArrayEquals(lower, BitcoinCoinbaseTemplate.payoutScriptForAddress(uppercase))
+    }
+
+    @Test fun rejectsMixedCaseSegwitPayoutAddress() {
+        val mixed = payout.replaceRange(0, 1, "B")
+        assertFalse(Util.isValidBitcoinPayoutAddress(mixed))
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinCoinbaseTemplate.payoutScriptForAddress(mixed)
+        }
+    }
+
     @Test fun buildsBip34CoinbaseAndSingleTransactionMerkleRoot() {
         val candidate = BitcoinCoinbaseTemplate.build(
             height = 900_000,

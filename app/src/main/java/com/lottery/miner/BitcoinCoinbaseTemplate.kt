@@ -50,7 +50,7 @@ object BitcoinCoinbaseTemplate {
 
     fun payoutScriptForAddress(address: String): ByteArray {
         require(address.isNotBlank() && address.length <= 90) { "invalid payout address length" }
-        return if (address.lowercase(Locale.US).startsWith("bc1")) segwitScript(address)
+        return if (address.take(3).equals("bc1", ignoreCase = true)) segwitScript(address)
         else base58Script(address)
     }
 

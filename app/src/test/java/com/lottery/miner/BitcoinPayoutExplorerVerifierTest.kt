@@ -24,8 +24,17 @@ class BitcoinPayoutExplorerVerifierTest {
         tipHeight = if (confirmed) tip else null
     )
 
+    private fun combine(
+        first: BitcoinPayoutExplorerVerifier.SourceSnapshot,
+        second: BitcoinPayoutExplorerVerifier.SourceSnapshot,
+        expectedBlockHeight: Long = 900_000L,
+        expectedBlockHash: String = "a".repeat(64)
+    ) = BitcoinPayoutExplorerVerifier.combine(
+        first, second, expectedBlockHeight, expectedBlockHash
+    )
+
     @Test fun bothExplorersAgreeAtNinetyNineConfirmationsMeansStillImmature() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", tip = 900_098L),
             source("mempool.space", tip = 900_098L)
         )
@@ -34,7 +43,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun bothExplorersAgreeAtOneHundredConfirmationsMeansStillImmature() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", tip = 900_099L),
             source("mempool.space", tip = 900_099L)
         )
@@ -43,7 +52,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun oneHundredAndOneConfirmationsMeansMature() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", tip = 900_100L),
             source("mempool.space", tip = 900_100L)
         )
@@ -52,7 +61,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun differentBlockHashesNeverProduceConfirmedPayout() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream"),
             source("mempool.space", hash = "b".repeat(64))
         )
@@ -61,7 +70,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun oneExplorerAloneIsNotEnoughToDeclareConfirmation() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream"),
             source("mempool.space", found = false, matched = false, confirmed = false)
         )
@@ -70,7 +79,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun payoutOutputMismatchIsCriticalAndNeverMature() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", matched = false),
             source("mempool.space")
         )
@@ -79,7 +88,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun bothExplorersReportingNonBestChainMarksCandidateOrphaned() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", best = false),
             source("mempool.space", best = false)
         )
@@ -88,7 +97,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun twoNotIndexedExplorersKeepCandidatePending() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", found = false, matched = false, confirmed = false),
             source("mempool.space", found = false, matched = false, confirmed = false)
         )
@@ -96,7 +105,7 @@ class BitcoinPayoutExplorerVerifierTest {
     }
 
     @Test fun twoIndexedButUnconfirmedExplorersUseDistinctUnconfirmedStatus() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", confirmed = false),
             source("mempool.space", confirmed = false)
         )
@@ -104,8 +113,32 @@ class BitcoinPayoutExplorerVerifierTest {
         assertEquals(0, result.confirmations)
     }
 
+    @Test fun bothExplorersAgreeOnBestChainButNotTheLocallyFoundBlockHash() {
+        val result = combine(
+            source("Blockstream", hash = "a".repeat(64), tip = 900_100L),
+            source("mempool.space", hash = "a".repeat(64), tip = 900_100L),
+            expectedBlockHeight = 900_000L,
+            expectedBlockHash = "b".repeat(64)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_BLOCK_HASH_MISMATCH, result.status)
+        assertEquals(0, result.confirmations)
+        assertEquals("a".repeat(64), result.blockHash)
+    }
+
+    @Test fun exactCandidateBlockHashFromBothExplorersCanMature() {
+        val expectedHash = "a".repeat(64)
+        val result = combine(
+            source("Blockstream", hash = expectedHash, tip = 900_100L),
+            source("mempool.space", hash = expectedHash, tip = 900_100L),
+            expectedBlockHeight = 900_000L,
+            expectedBlockHash = expectedHash.uppercase()
+        )
+        assertEquals(MinedPayoutRecord.STATUS_MATURE, result.status)
+        assertEquals(101, result.confirmations)
+    }
+
     @Test fun confirmationAtWrongCoinbaseHeightIsRejected() {
-        val result = BitcoinPayoutExplorerVerifier.combine(
+        val result = combine(
             source("Blockstream", height = 900_001L),
             source("mempool.space", height = 900_001L),
             expectedBlockHeight = 900_000L

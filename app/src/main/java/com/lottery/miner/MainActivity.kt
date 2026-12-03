@@ -1,6 +1,7 @@
 package com.lottery.miner
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -32,6 +33,8 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_POOL_PORT = MinerDefaults.POOL_PORT
         private const val LEGACY_DEFAULT_POOL_HOST = "solo.ckpool.org"
         private const val EXTERNAL_REFRESH_MS = 30_000L
+        private const val REQUEST_EXPORT_BACKUP = 7401
+        private const val REQUEST_IMPORT_BACKUP = 7402
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -44,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btn: Button
     private lateinit var btnPoolStats: Button
     private lateinit var btnExportDiagnostics: Button
+    private lateinit var btnExportBackup: Button
+    private lateinit var btnRestoreBackup: Button
     private lateinit var btnVerifyPayout: Button
     private lateinit var btnBenchmark: Button
     private lateinit var tvBenchmark: TextView
@@ -101,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         btn = findViewById(R.id.btnToggle)
         btnPoolStats = findViewById(R.id.btnPoolStats)
         btnExportDiagnostics = findViewById(R.id.btnExportDiagnostics)
+        btnExportBackup = findViewById(R.id.btnExportBackup)
+        btnRestoreBackup = findViewById(R.id.btnRestoreBackup)
         btnVerifyPayout = findViewById(R.id.btnVerifyPayout)
         btnBenchmark = findViewById(R.id.btnBenchmark)
         tvBenchmark = findViewById(R.id.tvBenchmark)
@@ -140,6 +147,8 @@ class MainActivity : AppCompatActivity() {
         btn.setOnClickListener { if (MinerState.running) stopMining() else startMining() }
         btnPoolStats.setOnClickListener { openPoolStatistics() }
         btnExportDiagnostics.setOnClickListener { exportVerificationReport() }
+        btnExportBackup.setOnClickListener { chooseBackupExport() }
+        btnRestoreBackup.setOnClickListener { chooseBackupRestore() }
         btnVerifyPayout.setOnClickListener { verifyLatestPayout() }
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
@@ -194,6 +203,105 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(refresher)
+    }
+
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQUEST_EXPORT_BACKUP -> exportAppBackup(uri)
+            REQUEST_IMPORT_BACKUP -> confirmBackupRestore(uri)
+        }
+    }
+
+    private fun chooseBackupExport() {
+        if (MinerState.running) {
+            Toast.makeText(this, "Backup എടുക്കുന്നതിന് മുമ്പ് mining stop ചെയ്യുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(Intent.EXTRA_TITLE, "LotteryMiner-backup-v2.5.zip")
+        }
+        startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
+    }
+
+    private fun chooseBackupRestore() {
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
+            Toast.makeText(this, "Restore ചെയ്യുന്നതിന് മുമ്പ് mining/benchmark stop ചെയ്യുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+        }
+        startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+    }
+
+    private fun exportAppBackup(uri: Uri) {
+        Thread {
+            val result = try {
+                val output = contentResolver.openOutputStream(uri, "w")
+                    ?: error("Backup destination തുറക്കാൻ കഴിഞ്ഞില്ല.")
+                output.use { AppDataBackup.export(this, it) }
+            } catch (failure: Exception) {
+                "Backup പരാജയപ്പെട്ടു: " + (failure.message ?: failure.javaClass.simpleName)
+            }
+            runOnUiThread {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun confirmBackupRestore(uri: Uri) {
+        AlertDialog.Builder(this)
+            .setTitle("Restore Lottery Miner backup?")
+            .setMessage(
+                "ഈ backup-ലെ settings, payout history എന്നിവ നിലവിലെ values-ുമായി merge ചെയ്യും. " +
+                    "Header journal SHA-256 checksum-നും Mainnet genesis മുതൽ ഓരോ header-ന്റെയും validation-നും ശേഷം മാത്രമേ സ്വീകരിക്കൂ. " +
+                    "Mining നിർത്തിയിരിക്കണം. നിലവിലെ chain-നോട് പൊരുത്തമില്ലെങ്കിൽ അത് overwrite ചെയ്യില്ല."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Restore") { _, _ -> restoreAppBackup(uri) }
+            .show()
+    }
+
+    private fun restoreAppBackup(uri: Uri) {
+        if (MinerState.running) {
+            Toast.makeText(this, "Mining പ്രവർത്തിക്കുമ്പോൾ restore അനുവദനീയമല്ല.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread {
+            val result = try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Backup file തുറക്കാൻ കഴിഞ്ഞില്ല.")
+                input.use { AppDataBackup.restore(this, it) }
+            } catch (failure: Exception) {
+                "Restore നിർത്തി; നിലവിലെ data സംരക്ഷിച്ചു: " +
+                    (failure.message ?: failure.javaClass.simpleName)
+            }
+            runOnUiThread {
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                if (result.startsWith("Restore വിജയിച്ചു")) {
+                    PayoutWatchStore.latest(this)?.let(P2pSoloState::applyPayoutRecord)
+                    val restored = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                    etAddress.setText(restored.getString("address", MinerDefaults.DEFAULT_PAYOUT_ADDRESS))
+                    etThreads.setText(restored.getInt("threads", minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))).toString())
+                    etTemp.setText(restored.getFloat("maxTemp", 40f).toString())
+                    etBatt.setText(restored.getInt("maxBatt", 100).toString())
+                    etMiningPower.setText(restored.getString("miningPowerWatts", ""))
+                    etElectricityTariff.setText(restored.getString("electricityTariff", ""))
+                    etPoolFee.setText(restored.getString("poolFeePercent", "2.0"))
+                    restoreBenchmarkResults()
+                }
+            }
+        }.start()
     }
 
 
@@ -896,6 +1004,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMining() {
+        if (!AppDataBackup.isAutomaticTimeEnabled(this)) {
+            Toast.makeText(
+                this,
+                "Bitcoin Mainnet header time validation-ന് Android Settings-ൽ Automatic date & time ON ചെയ്യണം.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (benchmarkRunning || Sha256dBenchmark.isRunning() ||
             MultiCoreSha256dBenchmark.isRunning()
         ) {

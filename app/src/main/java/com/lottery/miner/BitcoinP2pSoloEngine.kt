@@ -73,6 +73,7 @@ class BitcoinP2pSoloEngine(
     @Volatile private var worker: Thread? = null
     @Volatile private var temperatureHot = false
     @Volatile private var batteryLimitHit = false
+    @Volatile private var lowBatteryLimitHit = false
     @Volatile private var cachedThermalThresholds: Map<Int, Float>? = null
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
 
@@ -339,6 +340,19 @@ class BitcoinP2pSoloEngine(
                         expectedCoinbaseTransaction = candidate.coinbaseTransaction,
                         payoutAddress = payoutAddress
                     )
+                    // Payout auditing allocates and hashes transaction data. A new header may
+                    // arrive while that work is in progress, so re-check the parent/quorum
+                    // immediately before persisting or relaying this candidate.
+                    val postAuditTip = chain?.tip()
+                    if (tipChanged.get() || quorumLost.get() ||
+                        peers.size < MIN_INDEPENDENT_PEERS || postAuditTip == null ||
+                        candidate.height != postAuditTip.height + 1L ||
+                        !candidatePreviousHash.contentEquals(postAuditTip.hashInternal)
+                    ) {
+                        extraNonce = 1L
+                        P2pSoloState.log("Stale candidate discarded after payout audit; no payout record or relay created")
+                        continue
+                    }
                     val payoutRecord = MinedPayoutRecord(
                         blockHash = verifiedPayout.blockHash,
                         transactionId = verifiedPayout.transactionId,
@@ -848,7 +862,7 @@ class BitcoinP2pSoloEngine(
             while (running.get()) {
                 // Keep checking mature outputs too: deep confirmations reduce reorg
                 // risk but never make the record immune to a later chain reorganization.
-                val records = PayoutWatchStore.all(context).take(3)
+                val records = PayoutVerificationScheduler.nextBatch(PayoutWatchStore.all(context))
                 for (record in records) {
                     if (!running.get()) break
                     try {
@@ -1177,13 +1191,19 @@ class BitcoinP2pSoloEngine(
             if (!batteryLimitHit && battery >= maximumBatteryPercent) batteryLimitHit = true
             else if (batteryLimitHit && battery < maximumBatteryPercent - 2) batteryLimitHit = false
         }
+        if (battery != null) {
+            lowBatteryLimitHit = BatteryMiningSafetyPolicy.shouldPause(
+                batteryPercent = battery,
+                alreadyPaused = lowBatteryLimitHit
+            )
+        }
         if (temperature != null) {
             if (temperature >= maxTemperatureC) temperatureHot = true
             else if (temperature <= maxTemperatureC - 4.0) temperatureHot = false
         }
         val requested = when {
             battery == null -> 0
-            batteryLimitHit || temperatureHot -> 0
+            lowBatteryLimitHit || batteryLimitHit || temperatureHot -> 0
             else -> configuredWorkers
         }
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -1222,6 +1242,7 @@ class BitcoinP2pSoloEngine(
         )
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
+            lowBatteryLimitHit -> "Battery below 20%; mining paused until 25%"
             batteryLimitHit -> "Battery limit reached; cooling/power pause"
             temperatureHot -> "Battery temperature high; cooling pause"
             decision.reason.isNotEmpty() -> decision.reason
