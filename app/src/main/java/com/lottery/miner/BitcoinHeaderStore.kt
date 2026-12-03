@@ -14,6 +14,20 @@ import java.io.RandomAccessFile
  * record is never silently trusted or erased.
  */
 internal class BitcoinHeaderStore(private val file: File) {
+    /**
+     * A process-local proof that this exact journal file was replayed and validated
+     * into an in-memory chain. The snapshot is deliberately cheap to re-check:
+     * file identity metadata, record count, and the final consensus-checked header.
+     * It is never persisted across process starts.
+     */
+    internal data class ValidatedSnapshot(
+        val existed: Boolean,
+        val lengthBytes: Long,
+        val modifiedAtMillis: Long,
+        val height: Long,
+        val tipHash: ByteArray
+    )
+
     companion object {
         const val HEADER_BYTES = 80
         const val MAX_STORED_HEADERS = 1_500_000L
@@ -121,6 +135,72 @@ internal class BitcoinHeaderStore(private val file: File) {
             }
         }
         return chain
+    }
+
+    /**
+     * Capture a cheap identity for a journal that has already been fully replayed
+     * and validated in this process. The selected chain must end at the journal tip.
+     */
+    @Synchronized
+    fun captureValidatedSnapshot(chain: BitcoinMainnetHeaderChain): ValidatedSnapshot? {
+        val tip = chain.tip()
+        val exists = file.exists()
+        val length = if (exists) file.length() else 0L
+        if (length % HEADER_BYTES != 0L || length / HEADER_BYTES != tip.height) return null
+        if (tip.height > 0L) {
+            if (!exists || length < HEADER_BYTES) return null
+            val finalHeader = ByteArray(HEADER_BYTES)
+            RandomAccessFile(file, "r").use { input ->
+                input.seek(length - HEADER_BYTES)
+                input.readFully(finalHeader)
+            }
+            val parsed = try {
+                BitcoinHeader.parseAndCheck(finalHeader)
+            } catch (_: Exception) {
+                return null
+            }
+            if (!parsed.hashInternal.contentEquals(tip.hashInternal)) return null
+        }
+        return ValidatedSnapshot(
+            existed = exists,
+            lengthBytes = length,
+            modifiedAtMillis = if (exists) file.lastModified() else 0L,
+            height = tip.height,
+            tipHash = tip.hashInternal.copyOf()
+        )
+    }
+
+    /**
+     * Reuse is allowed only while the on-disk journal still matches the snapshot
+     * captured after successful full replay + peer quorum. Any file change forces
+     * the normal genesis replay path.
+     */
+    @Synchronized
+    fun matchesValidatedSnapshot(
+        snapshot: ValidatedSnapshot,
+        chain: BitcoinMainnetHeaderChain
+    ): Boolean {
+        val tip = chain.tip()
+        if (tip.height != snapshot.height ||
+            !tip.hashInternal.contentEquals(snapshot.tipHash)) return false
+        val exists = file.exists()
+        if (exists != snapshot.existed) return false
+        val length = if (exists) file.length() else 0L
+        if (length != snapshot.lengthBytes ||
+            (exists && file.lastModified() != snapshot.modifiedAtMillis) ||
+            length % HEADER_BYTES != 0L ||
+            length / HEADER_BYTES != snapshot.height) return false
+        if (snapshot.height == 0L) return true
+        return try {
+            val finalHeader = ByteArray(HEADER_BYTES)
+            RandomAccessFile(file, "r").use { input ->
+                input.seek(length - HEADER_BYTES)
+                input.readFully(finalHeader)
+            }
+            BitcoinHeader.parseAndCheck(finalHeader).hashInternal.contentEquals(snapshot.tipHash)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** True only when every exact 80-byte header in this journal is a prefix of other. */
