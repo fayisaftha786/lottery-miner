@@ -514,7 +514,12 @@ class BitcoinP2pSoloEngine(
                     tip.height + "/" + savedJournalRecords
             }
         } catch (failure: Exception) {
-            P2pSoloState.failHeaderReplay(failure.message ?: failure.javaClass.simpleName)
+            val detail = failure.message ?: failure.javaClass.simpleName
+            if (!running.get() || failure is InterruptedException) {
+                P2pSoloState.cancelHeaderReplay(detail)
+            } else {
+                P2pSoloState.failHeaderReplay(detail)
+            }
             throw failure
         }
         P2pSoloState.completeHeaderReplay(resumeChain.tip().height)
