@@ -354,6 +354,32 @@
             android:textSize="13sp" />
 
         <Button
+            android:id="@+id/btnExportBackup"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Export safe app data backup"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnRestoreBackup"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_secondary_button"
+            android:elevation="0dp"
+            android:stateListAnimator="@null"
+            android:text="Restore app data backup"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <Button
             android:id="@+id/btnVerifyPayout"
             android:layout_width="match_parent"
             android:layout_height="50dp"
