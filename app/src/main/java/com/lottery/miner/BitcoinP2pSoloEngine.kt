@@ -340,6 +340,19 @@ class BitcoinP2pSoloEngine(
                         expectedCoinbaseTransaction = candidate.coinbaseTransaction,
                         payoutAddress = payoutAddress
                     )
+                    // Payout auditing allocates and hashes transaction data. A new header may
+                    // arrive while that work is in progress, so re-check the parent/quorum
+                    // immediately before persisting or relaying this candidate.
+                    val postAuditTip = chain?.tip()
+                    if (tipChanged.get() || quorumLost.get() ||
+                        peers.size < MIN_INDEPENDENT_PEERS || postAuditTip == null ||
+                        candidate.height != postAuditTip.height + 1L ||
+                        !candidatePreviousHash.contentEquals(postAuditTip.hashInternal)
+                    ) {
+                        extraNonce = 1L
+                        P2pSoloState.log("Stale candidate discarded after payout audit; no payout record or relay created")
+                        continue
+                    }
                     val payoutRecord = MinedPayoutRecord(
                         blockHash = verifiedPayout.blockHash,
                         transactionId = verifiedPayout.transactionId,
