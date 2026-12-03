@@ -453,15 +453,12 @@ class BitcoinP2pSoloEngine(
         var pauseLogged = false
         while (running.get()) {
             val safety = readSafety()
-            P2pSoloState.batteryPercent = safety.battery
-            P2pSoloState.batteryTemperatureC = safety.temperatureC
-            P2pSoloState.thermalStatus = safety.thermalLabel
+            applySafety(safety)
 
             if (safety.workers > 0) {
                 if (pauseLogged) {
                     P2pSoloState.log("Safety pause cleared; resuming $stage from the validated checkpoint")
                 }
-                P2pSoloState.pauseReason = ""
                 return
             }
 
