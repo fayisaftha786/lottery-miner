@@ -119,10 +119,11 @@ internal object BitcoinPayoutExplorerVerifier {
     internal fun combine(
         first: SourceSnapshot,
         second: SourceSnapshot,
-        expectedBlockHeight: Long? = null,
-        expectedBlockHash: String? = null
+        expectedBlockHeight: Long,
+        expectedBlockHash: String
     ): PayoutVerification {
-        require(expectedBlockHash == null || isHash(expectedBlockHash)) {
+        require(expectedBlockHeight > 0L) { "expected candidate block height must be positive" }
+        require(isHash(expectedBlockHash)) {
             "expected candidate block hash must be a 32-byte hexadecimal hash"
         }
         val checked = System.currentTimeMillis()
@@ -170,9 +171,7 @@ internal object BitcoinPayoutExplorerVerifier {
                     "The two explorers disagree about the confirmation block. No payout confirmation is declared.", checked
                 )
             }
-            if (expectedBlockHeight != null &&
-                (first.blockHeight != expectedBlockHeight || second.blockHeight != expectedBlockHeight)
-            ) {
+            if (first.blockHeight != expectedBlockHeight || second.blockHeight != expectedBlockHeight) {
                 return PayoutVerification(
                     MinedPayoutRecord.STATUS_DISAGREEMENT, 0, first.blockHash, first.blockHeight ?: 0L,
                     summary, "Explorer confirmation height does not match the BIP34 height in the locally audited coinbase.", checked
