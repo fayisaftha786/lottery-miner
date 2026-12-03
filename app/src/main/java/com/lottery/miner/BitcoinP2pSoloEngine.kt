@@ -497,16 +497,32 @@ class BitcoinP2pSoloEngine(
         // cannot leave a partially-applied batch in this resume chain.
         waitForSyncSafety("Saved header revalidation")
         P2pSoloState.status = "Revalidating saved Mainnet headers from private storage"
-        val resumeChain = headerStore.loadChain(
-            nowSeconds = System.currentTimeMillis() / 1000L
-        ) { tip ->
-            waitForSyncSafety("Saved header revalidation")
-            P2pSoloState.headerHeight = tip.height
-            P2pSoloState.headerHash = tip.hashDisplay
-            P2pSoloState.status = "Revalidating saved Mainnet headers: height " + tip.height
+        val savedJournalRecords = try {
+            headerStore.storedHeight()
+        } catch (failure: Exception) {
+            P2pSoloState.failHeaderReplay(failure.message ?: failure.javaClass.simpleName)
+            throw failure
         }
-        P2pSoloState.headerHeight = resumeChain.tip().height
-        P2pSoloState.headerHash = resumeChain.tip().hashDisplay
+        P2pSoloState.beginHeaderReplay(savedJournalRecords)
+        val resumeChain = try {
+            headerStore.loadChain(
+                nowSeconds = System.currentTimeMillis() / 1000L
+            ) { tip ->
+                waitForSyncSafety("Saved header revalidation")
+                P2pSoloState.updateHeaderReplay(tip.height)
+                P2pSoloState.status = "Revalidating saved Mainnet headers: " +
+                    tip.height + "/" + savedJournalRecords
+            }
+        } catch (failure: Exception) {
+            val detail = failure.message ?: failure.javaClass.simpleName
+            if (!running.get() || failure is InterruptedException) {
+                P2pSoloState.cancelHeaderReplay(detail)
+            } else {
+                P2pSoloState.failHeaderReplay(detail)
+            }
+            throw failure
+        }
+        P2pSoloState.completeHeaderReplay(resumeChain.tip().height)
         P2pSoloState.log(
             "Revalidated " + resumeChain.tip().height +
                 " saved Mainnet headers from app-private storage"

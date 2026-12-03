@@ -7,8 +7,14 @@ object P2pSoloState {
     @Volatile var status = "Stopped"
     @Volatile var peerCount = 0
     @Volatile var peerAddresses = ""
+    /** Peer-sync chain progress; independent quorum is reported separately. */
     @Volatile var headerHeight = 0L
     @Volatile var headerHash = ""
+    /** Replay of the durable local 80-byte header journal, not network-sync progress. */
+    @Volatile var headerReplayStatus = "NOT_STARTED"
+    @Volatile var headerReplayHeight = 0L
+    @Volatile var headerReplayTotal = 0L
+    @Volatile var headerReplayError = ""
     @Volatile var peerAgreement = "not checked"
     /** Physical CPU execution threads (normally limited to the phone's available cores). */
     @Volatile var activeWorkers = 0
@@ -77,6 +83,44 @@ object P2pSoloState {
         return logs.reversed().take(maxEntries).joinToString("\n")
     }
 
+    /** Begin a genesis-to-tip replay of the exact durable header journal. */
+    @Synchronized internal fun beginHeaderReplay(totalRecords: Long) {
+        require(totalRecords >= 0L) { "header replay record count cannot be negative" }
+        headerReplayHeight = 0L
+        headerReplayTotal = totalRecords
+        headerReplayError = ""
+        headerReplayStatus = if (totalRecords == 0L) "NOT_REQUIRED" else "RUNNING"
+    }
+
+    /** Publish strictly monotonic, bounded replay progress from validated batches. */
+    @Synchronized internal fun updateHeaderReplay(validatedHeight: Long) {
+        require(headerReplayStatus == "RUNNING") { "header replay is not active" }
+        require(validatedHeight in headerReplayHeight..headerReplayTotal) {
+            "header replay progress must be monotonic and within the saved journal"
+        }
+        headerReplayHeight = validatedHeight
+    }
+
+    /** Mark replay complete only when every saved record has been validated. */
+    @Synchronized internal fun completeHeaderReplay(validatedHeight: Long) {
+        require(validatedHeight == headerReplayTotal) {
+            "completed header replay height must equal the saved journal record count"
+        }
+        headerReplayHeight = validatedHeight
+        headerReplayStatus = if (validatedHeight == 0L) "NOT_REQUIRED" else "COMPLETE"
+        headerReplayError = ""
+    }
+
+    @Synchronized internal fun cancelHeaderReplay(message: String) {
+        headerReplayStatus = "CANCELLED"
+        headerReplayError = message.take(240)
+    }
+
+    @Synchronized internal fun failHeaderReplay(message: String) {
+        headerReplayStatus = "FAILED"
+        headerReplayError = message.take(240)
+    }
+
     @Synchronized fun reset(workers: Int) {
         modeSelected = true
         running = true
@@ -85,6 +129,10 @@ object P2pSoloState {
         peerAddresses = ""
         headerHeight = 0L
         headerHash = ""
+        headerReplayStatus = "NOT_STARTED"
+        headerReplayHeight = 0L
+        headerReplayTotal = 0L
+        headerReplayError = ""
         peerAgreement = "not checked"
         activeWorkers = 0
         allowedWorkers = 0
