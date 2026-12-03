@@ -31,6 +31,7 @@ internal data class MinedPayoutRecord(
         const val STATUS_ONE_SOURCE = "ONE_SOURCE"
         const val STATUS_DISAGREEMENT = "SOURCE_DISAGREEMENT"
         const val STATUS_PAYOUT_MISMATCH = "PAYOUT_MISMATCH"
+        const val STATUS_BLOCK_HASH_MISMATCH = "BLOCK_HASH_MISMATCH"
         const val STATUS_IMMATURE = "IMMATURE"
         const val STATUS_MATURE = "MATURE"
         const val STATUS_ORPHANED = "ORPHANED"
