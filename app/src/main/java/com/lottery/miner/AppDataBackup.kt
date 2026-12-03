@@ -121,10 +121,6 @@ internal object AppDataBackup {
 
     fun restore(context: Context, input: InputStream): String {
         check(!MinerState.running) { "Backup restore ചെയ്യുന്നതിന് മുമ്പ് mining നിർത്തുക." }
-        check(isAutomaticTimeEnabled(context)) {
-            "Android Settings-ൽ Automatic date & time ON ചെയ്ത ശേഷം വീണ്ടും restore ചെയ്യുക. Header validation-ന് ശരിയായ system clock ആവശ്യമാണ്."
-        }
-
         val staged = linkedMapOf<String, ImportedEntry>()
         var manifestBytes: ByteArray? = null
         var totalBytes = 0L
@@ -202,6 +198,9 @@ internal object AppDataBackup {
                 require(stagedJournal.length() > 0L &&
                     stagedJournal.length() % BitcoinHeaderStore.HEADER_BYTES == 0L) {
                     "Backup header journal length is invalid."
+                }
+                check(isAutomaticTimeEnabled(context)) {
+                    "Android Settings-ൽ Automatic date & time ON ചെയ്ത ശേഷം header journal restore ചെയ്യുക."
                 }
                 val importedStore = BitcoinHeaderStore(stagedJournal)
                 stagedHeight = importedStore.storedHeight()
