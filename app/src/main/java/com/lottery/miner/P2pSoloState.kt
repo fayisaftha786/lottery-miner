@@ -111,6 +111,11 @@ object P2pSoloState {
         headerReplayError = ""
     }
 
+    @Synchronized internal fun cancelHeaderReplay(message: String) {
+        headerReplayStatus = "CANCELLED"
+        headerReplayError = message.take(240)
+    }
+
     @Synchronized internal fun failHeaderReplay(message: String) {
         headerReplayStatus = "FAILED"
         headerReplayError = message.take(240)
