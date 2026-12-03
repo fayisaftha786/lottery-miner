@@ -1,5 +1,8 @@
 package com.lottery.miner
 
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +21,40 @@ class AppDataBackupTest {
         assertFalse(AppDataBackup.isAllowedBackupEntry("folder/header-journal.bin"))
         assertFalse(AppDataBackup.isAllowedBackupEntry("..\\settings.json"))
         assertFalse(AppDataBackup.isAllowedBackupEntry("unknown.bin"))
+    }
+
+    @Test fun importedConfirmationClaimsAlwaysRequireFreshLiveVerification() {
+        val candidateHash = "a".repeat(64)
+        val imported = JSONArray()
+            .put(JSONObject()
+                .put("blockHash", candidateHash)
+                .put("status", MinedPayoutRecord.STATUS_MATURE)
+                .put("confirmations", 101)
+                .put("verifiedBlockHash", candidateHash)
+                .put("verifiedBlockHeight", 900_001L)
+                .put("lastCheckedAtMillis", 1234L))
+            .put(JSONObject()
+                .put("blockHash", "b".repeat(64))
+                .put("status", MinedPayoutRecord.STATUS_IMMATURE)
+                .put("confirmations", 40)
+                .put("verifiedBlockHash", "b".repeat(64))
+                .put("verifiedBlockHeight", 900_002L)
+                .put("lastCheckedAtMillis", 2345L))
+            .put(JSONObject()
+                .put("blockHash", "c".repeat(64))
+                .put("status", MinedPayoutRecord.STATUS_LOCAL_CANDIDATE))
+
+        val restored = AppDataBackup.requireFreshVerificationForImportedPayouts(imported)
+
+        assertEquals(MinedPayoutRecord.STATUS_RECHECK_REQUIRED,
+            restored.getJSONObject(0).getString("status"))
+        assertEquals(0, restored.getJSONObject(0).getInt("confirmations"))
+        assertEquals("", restored.getJSONObject(0).getString("verifiedBlockHash"))
+        assertEquals(0L, restored.getJSONObject(0).getLong("lastCheckedAtMillis"))
+        assertEquals(MinedPayoutRecord.STATUS_RECHECK_REQUIRED,
+            restored.getJSONObject(1).getString("status"))
+        assertEquals(MinedPayoutRecord.STATUS_LOCAL_CANDIDATE,
+            restored.getJSONObject(2).getString("status"))
     }
 
     @Test fun acceptsOnlyACompleteSha256HexHash() {

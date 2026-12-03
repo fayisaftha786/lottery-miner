@@ -196,7 +196,8 @@ internal object PayoutRecordIdentityMigration {
                 it in '0'..'9' || it.lowercaseChar() in 'a'..'f'
             }
         if (storedHashIsValid &&
-            record.verifiedBlockHash.equals(record.blockHash, ignoreCase = true)
+            record.verifiedBlockHash.equals(record.blockHash, ignoreCase = true) &&
+            record.verifiedBlockHeight == record.blockHeight
         ) return record
 
         return record.copy(

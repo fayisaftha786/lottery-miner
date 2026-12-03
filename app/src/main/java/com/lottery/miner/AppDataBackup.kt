@@ -187,7 +187,9 @@ internal object AppDataBackup {
                 parsePreferences(String(readSmallFile(it.file), Charsets.UTF_8))
             }.orEmpty()
             val importedPayouts = staged["payout-watch.json"]?.let {
-                JSONArray(String(readSmallFile(it.file), Charsets.UTF_8)).also(::validatePayoutArray)
+                JSONArray(String(readSmallFile(it.file), Charsets.UTF_8))
+                    .also(::validatePayoutArray)
+                    .let(::requireFreshVerificationForImportedPayouts)
             } ?: JSONArray()
 
             val targetJournal = File(context.filesDir, HEADER_FILE)
@@ -382,6 +384,34 @@ internal object AppDataBackup {
                 "Payout metadata text exceeds safe limits."
             }
         }
+    }
+
+    /**
+     * A backup checksum detects accidental damage, but it is not a signature and
+     * cannot authenticate explorer verification claims. Never import IMMATURE/MATURE
+     * as trusted payout states; require a fresh two-source verification on this device.
+     */
+    internal fun requireFreshVerificationForImportedPayouts(array: JSONArray): JSONArray {
+        val result = JSONArray()
+        for (index in 0 until array.length()) {
+            val record = JSONObject(array.getJSONObject(index).toString())
+            val status = record.optString("status", MinedPayoutRecord.STATUS_LOCAL_CANDIDATE)
+            if (status == MinedPayoutRecord.STATUS_IMMATURE || status == MinedPayoutRecord.STATUS_MATURE) {
+                record.put("status", MinedPayoutRecord.STATUS_RECHECK_REQUIRED)
+                    .put("confirmations", 0)
+                    .put("verifiedBlockHash", "")
+                    .put("verifiedBlockHeight", 0L)
+                    .put("lastCheckedAtMillis", 0L)
+                    .put("sourceAgreement", "Imported backup; fresh live verification required")
+                    .put(
+                        "detail",
+                        "Imported confirmation metadata is not authenticated by the backup checksum. " +
+                            "Run live verification against both explorers before treating this as a reward."
+                    )
+            }
+            result.put(record)
+        }
+        return result
     }
 
     private fun boundedText(value: String, maxLength: Int): Boolean =

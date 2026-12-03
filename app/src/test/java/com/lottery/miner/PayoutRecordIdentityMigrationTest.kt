@@ -14,7 +14,8 @@ class PayoutRecordIdentityMigrationTest {
         foundAtMillis = 1L,
         status = status,
         confirmations = 101,
-        verifiedBlockHash = verifiedHash
+        verifiedBlockHash = verifiedHash,
+        verifiedBlockHeight = if (verifiedHash.isNotBlank()) 900_001L else 0L
     )
 
     @Test fun legacyMatureRecordWithDifferentExplorerBlockIsDowngraded() {
@@ -39,6 +40,14 @@ class PayoutRecordIdentityMigrationTest {
         )
         assertEquals(MinedPayoutRecord.STATUS_MATURE, migrated.status)
         assertEquals(101, migrated.confirmations)
+    }
+
+    @Test fun recordWithMatchingHashButDifferentVerifiedHeightIsDowngraded() {
+        val migrated = PayoutRecordIdentityMigration.normalize(
+            record(MinedPayoutRecord.STATUS_MATURE, "a".repeat(64)).copy(verifiedBlockHeight = 900_000L)
+        )
+        assertEquals(MinedPayoutRecord.STATUS_RECHECK_REQUIRED, migrated.status)
+        assertEquals(0, migrated.confirmations)
     }
 
     @Test fun nonConfirmedHistoricalStatusesAreNotChanged() {
