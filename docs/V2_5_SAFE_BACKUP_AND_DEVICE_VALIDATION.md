@@ -33,6 +33,26 @@ Therefore:
 
 A certificate from an APK is public and cannot recreate the private signing key. Signing secrets must be configured in the repository's protected Actions secrets, never pasted into chat or committed.
 
+### Optional ADB extraction route for an older debuggable install
+
+Only attempt this while the old app is still installed, mining is stopped, and you have authorized USB or wireless debugging. The app must be debuggable for `run-as` to work. From an ADB host with the Android platform tools installed:
+
+```sh
+adb devices
+adb shell run-as com.lottery.miner ls files
+mkdir -p lottery-miner-v23-export
+adb exec-out run-as com.lottery.miner cat files/bitcoin-mainnet-headers.dat > lottery-miner-v23-export/bitcoin-mainnet-headers.dat
+adb exec-out run-as com.lottery.miner cat shared_prefs/cfg.xml > lottery-miner-v23-export/cfg.xml
+adb exec-out run-as com.lottery.miner cat shared_prefs/mined_payout_watch_v1.xml > lottery-miner-v23-export/mined_payout_watch_v1.xml
+python3 tools/make_adb_migration_backup.py \
+  --header-journal lottery-miner-v23-export/bitcoin-mainnet-headers.dat \
+  --config-xml lottery-miner-v23-export/cfg.xml \
+  --payout-xml lottery-miner-v23-export/mined_payout_watch_v1.xml \
+  --output LotteryMiner-v2.5-migration.zip
+```
+
+If any `run-as` command reports that the package is not debuggable, or any required file cannot be read, stop. Do not uninstall the old app or assume its data has been exported. The converter whitelists only known settings and public payout metadata, creates the same checksum-bound ZIP format used by the app, and does not itself prove the headers are valid. The v2.5 app replays the journal from Mainnet genesis during restore.
+
 ## Release signing
 
 The CI workflow intentionally produces an unsigned release artifact when protected signing material is not configured. Configure these repository secrets to sign a production release:
