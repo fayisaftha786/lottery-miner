@@ -156,3 +156,24 @@ internal object PayoutWatchStore {
     private fun isValidHash(value: String): Boolean =
         value.length == 64 && value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }
 }
+
+
+/**
+ * Fair bounded payout-monitor scheduling. Oldest/never-checked records go first,
+ * so a stream of newer candidates cannot starve an older payout record forever.
+ */
+internal object PayoutVerificationScheduler {
+    const val DEFAULT_BATCH_SIZE = 3
+
+    fun nextBatch(
+        records: List<MinedPayoutRecord>,
+        batchSize: Int = DEFAULT_BATCH_SIZE
+    ): List<MinedPayoutRecord> {
+        require(batchSize > 0) { "payout verification batch size must be positive" }
+        return records.sortedWith(
+            compareBy<MinedPayoutRecord> { it.lastCheckedAtMillis }
+                .thenBy { it.foundAtMillis }
+                .thenBy { it.blockHash }
+        ).take(batchSize)
+    }
+}
