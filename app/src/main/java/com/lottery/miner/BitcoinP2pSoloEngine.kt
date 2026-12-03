@@ -848,7 +848,7 @@ class BitcoinP2pSoloEngine(
             while (running.get()) {
                 // Keep checking mature outputs too: deep confirmations reduce reorg
                 // risk but never make the record immune to a later chain reorganization.
-                val records = PayoutWatchStore.all(context).take(3)
+                val records = PayoutVerificationScheduler.nextBatch(PayoutWatchStore.all(context))
                 for (record in records) {
                     if (!running.get()) break
                     try {
