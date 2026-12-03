@@ -55,6 +55,26 @@ class P2pSoloStateTest {
         assertEquals(4, P2pSoloState.candidateWorkerCount)
     }
 
+    @Test fun workerPolicyTelemetryResetsBetweenSessions() {
+        P2pSoloState.reset(8)
+        P2pSoloState.requestedWorkers = 8
+        P2pSoloState.maximumAllowedWorkers = 4
+        P2pSoloState.allowedWorkers = 4
+        P2pSoloState.workerPolicyReason = "Android thermal MODERATE; worker cap 4/8"
+
+        assertEquals(8, P2pSoloState.configuredWorkers)
+        assertEquals(8, P2pSoloState.requestedWorkers)
+        assertEquals(4, P2pSoloState.maximumAllowedWorkers)
+        assertEquals(4, P2pSoloState.allowedWorkers)
+        assertTrue(P2pSoloState.workerPolicyReason.contains("MODERATE"))
+
+        P2pSoloState.reset(8)
+        assertEquals(0, P2pSoloState.requestedWorkers)
+        assertEquals(0, P2pSoloState.maximumAllowedWorkers)
+        assertEquals(0, P2pSoloState.allowedWorkers)
+        assertEquals("not evaluated", P2pSoloState.workerPolicyReason)
+    }
+
     @Test fun candidateProgressRejectsMismatchedLaneTotals() {
         P2pSoloState.reset(8)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
