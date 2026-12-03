@@ -49,6 +49,38 @@ class BitcoinPayoutVerificationSchedulerTest {
         assertEquals(records.map { it.blockHash }.toSet(), visited)
     }
 
+    @Test fun olderVerificationCannotOverwriteANewerResult() {
+        val latest = record("a", 1L, 20_000L).copy(
+            status = MinedPayoutRecord.STATUS_MATURE,
+            confirmations = 101
+        )
+        val stale = latest.copy(
+            status = MinedPayoutRecord.STATUS_UNAVAILABLE,
+            confirmations = 0,
+            lastCheckedAtMillis = 10_000L
+        )
+
+        assertEquals(false, PayoutVerificationUpdatePolicy.shouldApply(latest, stale))
+    }
+
+    @Test fun equalTimestampDoesNotReplaceAnExistingVerificationResult() {
+        val current = record("a", 1L, 20_000L)
+        val duplicate = current.copy(status = MinedPayoutRecord.STATUS_UNAVAILABLE)
+
+        assertEquals(false, PayoutVerificationUpdatePolicy.shouldApply(current, duplicate))
+    }
+
+    @Test fun newerVerificationCanReplaceAnOlderResult() {
+        val current = record("a", 1L, 20_000L)
+        val newer = current.copy(
+            status = MinedPayoutRecord.STATUS_MATURE,
+            confirmations = 101,
+            lastCheckedAtMillis = 20_001L
+        )
+
+        assertTrue(PayoutVerificationUpdatePolicy.shouldApply(current, newer))
+    }
+
     @Test fun invalidBatchSizeIsRejected() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             PayoutVerificationScheduler.nextBatch(emptyList(), 0)

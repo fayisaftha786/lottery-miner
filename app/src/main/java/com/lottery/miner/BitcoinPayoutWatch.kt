@@ -101,9 +101,12 @@ internal object PayoutWatchStore {
     @Synchronized
     fun update(context: Context, updated: MinedPayoutRecord): Boolean {
         val records = all(context)
-        if (records.none { it.blockHash.equals(updated.blockHash, true) }) return false
+        val current = records.firstOrNull { it.blockHash.equals(updated.blockHash, true) } ?: return false
+        // Manual verification and the background watcher may finish out of order.
+        // Never let an older response overwrite a result that was checked later.
+        val replacement = if (PayoutVerificationUpdatePolicy.shouldApply(current, updated)) updated else current
         val json = JSONArray()
-        records.map { if (it.blockHash.equals(updated.blockHash, true)) updated else it }
+        records.map { if (it.blockHash.equals(updated.blockHash, true)) replacement else it }
             .sortedByDescending { it.foundAtMillis }
             .take(MAX_RECORDS)
             .forEach { json.put(encode(it)) }
@@ -158,6 +161,17 @@ internal object PayoutWatchStore {
         value.length == 64 && value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }
 }
 
+
+/**
+ * Fair bounded payout-monitor scheduling. Oldest/never-checked records go first,
+ * so a stream of newer candidates cannot starve an older payout record forever.
+ */
+internal object PayoutVerificationUpdatePolicy {
+    /** Only a strictly newer completed verification may replace the persisted result. */
+    fun shouldApply(current: MinedPayoutRecord, candidate: MinedPayoutRecord): Boolean =
+        current.blockHash.equals(candidate.blockHash, ignoreCase = true) &&
+            candidate.lastCheckedAtMillis > current.lastCheckedAtMillis
+}
 
 /**
  * Fair bounded payout-monitor scheduling. Oldest/never-checked records go first,
