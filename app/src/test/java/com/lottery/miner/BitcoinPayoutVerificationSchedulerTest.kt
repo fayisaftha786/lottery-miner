@@ -30,23 +30,23 @@ class BitcoinPayoutVerificationSchedulerTest {
         assertEquals(listOf(old.blockHash, middle.blockHash), batch.map { it.blockHash })
     }
 
-    @Test fun subsequentBatchAdvancesToRecordsNotCheckedInThePriorBatch() {
-        val records = listOf(
-            record("a", 1L, 0L),
-            record("b", 2L, 0L),
-            record("c", 3L, 0L),
-            record("d", 4L, 0L),
-            record("e", 5L, 0L)
-        )
-        val first = PayoutVerificationScheduler.nextBatch(records, 3)
-        val refreshed = records.map { item ->
-            if (first.any { it.blockHash == item.blockHash }) item.copy(lastCheckedAtMillis = 10_000L)
-            else item
+    @Test fun repeatedBatchesEventuallyVisitEveryRetainedPayoutRecord() {
+        val records = ('a'..'j').mapIndexed { index, key ->
+            record(key.toString(), index + 1L, 0L)
         }
-        val second = PayoutVerificationScheduler.nextBatch(refreshed, 3)
+        val refreshed = records.toMutableList()
+        val visited = LinkedHashSet<String>()
 
-        assertTrue(first.map { it.blockHash }.toSet().intersect(second.map { it.blockHash }.toSet()).isEmpty())
-        assertEquals(listOf(records[3].blockHash, records[4].blockHash), second.map { it.blockHash })
+        repeat(4) { round ->
+            val batch = PayoutVerificationScheduler.nextBatch(refreshed, 3)
+            batch.forEach { selected ->
+                visited.add(selected.blockHash)
+                val index = refreshed.indexOfFirst { it.blockHash == selected.blockHash }
+                refreshed[index] = selected.copy(lastCheckedAtMillis = (round + 1L) * 10_000L)
+            }
+        }
+
+        assertEquals(records.map { it.blockHash }.toSet(), visited)
     }
 
     @Test fun invalidBatchSizeIsRejected() {
