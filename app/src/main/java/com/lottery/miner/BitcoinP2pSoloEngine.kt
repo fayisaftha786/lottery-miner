@@ -40,6 +40,8 @@ class BitcoinP2pSoloEngine(
 
     private data class Safety(
         val workers: Int,
+        val requestedWorkers: Int,
+        val maximumAllowedWorkers: Int,
         val reason: String,
         val battery: Int?,
         val temperatureC: Double?,
@@ -76,6 +78,7 @@ class BitcoinP2pSoloEngine(
     @Volatile private var lowBatteryLimitHit = false
     @Volatile private var cachedThermalThresholds: Map<Int, Float>? = null
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
+    @Volatile private var lastWorkerPolicySignature: String? = null
 
     init {
         require(Util.isValidBitcoinPayoutAddress(payoutAddress)) {
@@ -89,6 +92,7 @@ class BitcoinP2pSoloEngine(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         P2pSoloState.reset(configuredWorkers)
+        lastWorkerPolicySignature = null
         PayoutWatchStore.latest(context)?.let(P2pSoloState::applyPayoutRecord)
         MinerState.reset()
         MinerState.running = true
@@ -196,6 +200,7 @@ class BitcoinP2pSoloEngine(
                 val lastProgressHashes = AtomicLong(0L)
                 val lastPolicyCheck = AtomicLong(0L)
                 val nonceSpaceCompleted = AtomicBoolean(false)
+                val candidateCancelReason = AtomicReference<String?>(null)
                 var scanFailure: Exception? = null
                 val found = try {
                     scanner.scan(candidate) { progress ->
@@ -209,7 +214,15 @@ class BitcoinP2pSoloEngine(
                         val sessionHashes = totalHashes.get() + progress.totalHashes
                         P2pSoloState.totalHashes = sessionHashes
                         MinerState.totalHashes = sessionHashes
-                        if (tipChanged.get() || quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS || !running.get()) {
+                        val externalCancelReason = when {
+                            tipChanged.get() -> "Mainnet tip changed; stale candidate cancelled"
+                            quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS ->
+                                "peer quorum lost; independent ancestry revalidation required"
+                            !running.get() -> "miner stop requested"
+                            else -> null
+                        }
+                        if (externalCancelReason != null) {
+                            candidateCancelReason.compareAndSet(null, externalCancelReason)
                             scanner.cancel()
                         } else {
                             val now = SystemClock.elapsedRealtime()
@@ -222,7 +235,13 @@ class BitcoinP2pSoloEngine(
                                 // A thermal/power policy reduction must stop this scan immediately.
                                 // A policy increase is safe to defer until the next candidate:
                                 // restarting here would discard already searched nonce work.
-                                if (nextSafety.workers < safety.workers) scanner.cancel()
+                                if (nextSafety.workers < safety.workers) {
+                                    val detail = "Worker policy reduced physical workers " +
+                                        safety.workers + " -> " + nextSafety.workers +
+                                        ": " + nextSafety.reason.ifBlank { "safety limit changed" }
+                                    candidateCancelReason.compareAndSet(null, detail)
+                                    scanner.cancel()
+                                }
                             }
                             MinerState.hashrate = progress.hashesPerSecond
                             MinerState.activeThreads = progress.activeExecutionWorkers
@@ -263,6 +282,7 @@ class BitcoinP2pSoloEngine(
                     quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS -> "PEER_QUORUM_PAUSED"
                     !running.get() -> "STOPPED"
                     P2pSoloState.pauseReason.isNotBlank() -> "SAFETY_PAUSED"
+                    candidateCancelReason.get()?.startsWith("Worker policy reduced") == true -> "WORKER_POLICY_REDUCED"
                     scanFailure != null -> "SCAN_FAILED"
                     else -> "INTERRUPTED"
                 }
@@ -272,10 +292,11 @@ class BitcoinP2pSoloEngine(
                 val candidateIdentity = "height=" + candidate.height +
                     " parent=" + candidateParentHash +
                     " extraNonce=" + extraNonce.toString(16)
+                val cancellationDetail = candidateCancelReason.get()?.let { " · reason=" + it }.orEmpty()
                 P2pSoloState.log(
                     "Candidate scan result (" + candidateIdentity + "): " + terminalScanStatus + " · " +
                         candidateHashes + "/" + P2pSoloState.currentCandidateExpectedHashes + " hashes · " +
-                        String.format(java.util.Locale.US, "%.4f%%", coveragePercent)
+                        String.format(java.util.Locale.US, "%.4f%%", coveragePercent) + cancellationDetail
                 )
 
                 if (!running.get()) break
@@ -287,11 +308,12 @@ class BitcoinP2pSoloEngine(
                     continue
                 }
                 if (found == null) {
-                    val scanReason = P2pSoloState.pauseReason.ifBlank {
-                        if (terminalScanStatus == "PEER_QUORUM_PAUSED") "peer quorum loss"
-                        else if (terminalScanStatus == "STALE_TIP_CANCELLED") "stale Mainnet tip"
-                        else "worker-policy change or scan interruption"
-                    }
+                    val scanReason = candidateCancelReason.get()
+                        ?: P2pSoloState.pauseReason.ifBlank {
+                            if (terminalScanStatus == "PEER_QUORUM_PAUSED") "peer quorum loss"
+                            else if (terminalScanStatus == "STALE_TIP_CANCELLED") "stale Mainnet tip"
+                            else "unclassified scan interruption"
+                        }
                     if (nonceSpaceCompleted.get()) {
                         P2pSoloState.log(
                             "Full uint32 nonce space exhausted without a block (" + candidateIdentity + "); " +
@@ -431,15 +453,12 @@ class BitcoinP2pSoloEngine(
         var pauseLogged = false
         while (running.get()) {
             val safety = readSafety()
-            P2pSoloState.batteryPercent = safety.battery
-            P2pSoloState.batteryTemperatureC = safety.temperatureC
-            P2pSoloState.thermalStatus = safety.thermalLabel
+            applySafety(safety)
 
             if (safety.workers > 0) {
                 if (pauseLogged) {
                     P2pSoloState.log("Safety pause cleared; resuming $stage from the validated checkpoint")
                 }
-                P2pSoloState.pauseReason = ""
                 return
             }
 
@@ -1180,7 +1199,16 @@ class BitcoinP2pSoloEngine(
     @Synchronized
     private fun readSafety(): Safety {
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?: return Safety(0, "Battery information unavailable; mining paused", null, null, false, "UNKNOWN")
+            ?: return Safety(
+                workers = 0,
+                requestedWorkers = 0,
+                maximumAllowedWorkers = 0,
+                reason = "Battery information unavailable; mining paused",
+                battery = null,
+                temperatureC = null,
+                plugged = false,
+                thermalLabel = "UNKNOWN"
+            )
         val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         val battery = if (level >= 0 && scale > 0) level * 100 / scale else null
@@ -1249,15 +1277,50 @@ class BitcoinP2pSoloEngine(
             temperature == null -> "Battery temperature unavailable; relying on Android thermal telemetry"
             else -> ""
         }
-        return Safety(decision.workerCount, reason, battery, temperature, plugged, decision.statusLabel)
+        return Safety(
+            workers = decision.workerCount,
+            requestedWorkers = requested,
+            maximumAllowedWorkers = decision.maximumAllowedWorkers,
+            reason = reason,
+            battery = battery,
+            temperatureC = temperature,
+            plugged = plugged,
+            thermalLabel = decision.statusLabel
+        )
     }
 
+    @Synchronized
     private fun applySafety(safety: Safety) {
         P2pSoloState.batteryPercent = safety.battery
         P2pSoloState.batteryTemperatureC = safety.temperatureC
         P2pSoloState.thermalStatus = safety.thermalLabel
         P2pSoloState.pauseReason = if (safety.workers == 0) safety.reason else ""
+        P2pSoloState.requestedWorkers = safety.requestedWorkers
+        P2pSoloState.maximumAllowedWorkers = safety.maximumAllowedWorkers
         P2pSoloState.allowedWorkers = safety.workers
+        P2pSoloState.workerPolicyReason = safety.reason.ifBlank {
+            "No battery/thermal worker cap; configured workers permitted"
+        }
+        val thermalCategory = safety.thermalLabel.substringBefore(" ·")
+        val reasonCategory = safety.reason.substringBefore(" (").substringBefore(" ·")
+        val policySignature = listOf(
+            safety.requestedWorkers.toString(),
+            safety.maximumAllowedWorkers.toString(),
+            safety.workers.toString(),
+            thermalCategory,
+            reasonCategory
+        ).joinToString("|")
+        if (policySignature != lastWorkerPolicySignature) {
+            P2pSoloState.log(
+                "Worker policy: configured=" + configuredWorkers +
+                    " requested=" + safety.requestedWorkers +
+                    " thermal cap=" + safety.maximumAllowedWorkers +
+                    " allowed=" + safety.workers +
+                    "; thermal=" + safety.thermalLabel +
+                    "; reason=" + safety.reason.ifBlank { "none" }
+            )
+            lastWorkerPolicySignature = policySignature
+        }
         if (safety.workers == 0) {
             // No scanner should be active after a fail-safe pause. Report actual
             // execution as zero; allowedWorkers is maintained separately below.

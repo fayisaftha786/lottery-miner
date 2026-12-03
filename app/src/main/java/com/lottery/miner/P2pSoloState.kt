@@ -20,6 +20,10 @@ object P2pSoloState {
     @Volatile var activeWorkers = 0
     @Volatile var allowedWorkers = 0
     @Volatile var configuredWorkers = 8
+    /** Requested workers, maximum policy cap, and effective allowance from the latest live safety sample. */
+    @Volatile var requestedWorkers = 0
+    @Volatile var maximumAllowedWorkers = 0
+    @Volatile var workerPolicyReason = "not evaluated"
     /** Physical worker count allocated to the current/last candidate scan. */
     @Volatile var candidateWorkerCount = 8
     /** Logical nonce partitions, independent of the physical CPU thread count. */
@@ -137,6 +141,9 @@ object P2pSoloState {
         activeWorkers = 0
         allowedWorkers = 0
         configuredWorkers = workers
+        requestedWorkers = 0
+        maximumAllowedWorkers = 0
+        workerPolicyReason = "not evaluated"
         candidateWorkerCount = workers
         progressedLanes = 0
         configuredLanes = NonceLanes.DEFAULT_LANES
