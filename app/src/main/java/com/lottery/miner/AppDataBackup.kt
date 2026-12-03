@@ -229,7 +229,7 @@ internal object AppDataBackup {
             val oldPayoutRaw = payoutPrefs.getString(PAYOUT_KEY, "[]") ?: "[]"
             require(writePreferences(configPrefs, settings)) { "Settings restore commit failed." }
             if (!payoutPrefs.edit().putString(PAYOUT_KEY, mergedPayouts.toString()).commit()) {
-                writePreferences(configPrefs, oldConfig)
+                writePreferences(configPrefs, oldConfig, clearExisting = true)
                 error("Payout history restore commit failed; settings rollback attempted.")
             }
 
@@ -317,8 +317,9 @@ internal object AppDataBackup {
         return restored
     }
 
-    private fun writePreferences(preferences: SharedPreferences, values: Map<String, Any>): Boolean {
+    private fun writePreferences(preferences: SharedPreferences, values: Map<String, Any>, clearExisting: Boolean = false): Boolean {
         val editor = preferences.edit()
+        if (clearExisting) editor.clear()
         values.forEach { (key, value) ->
             when (value) {
                 is String -> editor.putString(key, value)
