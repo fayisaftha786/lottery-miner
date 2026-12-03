@@ -832,6 +832,11 @@ class MainActivity : AppCompatActivity() {
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
+            appendLine(
+                "Worker policy: configured=${P2pSoloState.configuredWorkers} requested=${P2pSoloState.requestedWorkers} " +
+                    "maximumAllowed=${P2pSoloState.maximumAllowedWorkers} effectiveAllowed=${P2pSoloState.allowedWorkers}; " +
+                    "reason=${P2pSoloState.workerPolicyReason}"
+            )
             appendLine("Lanes with hashes on last/current candidate: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
@@ -1156,6 +1161,10 @@ class MainActivity : AppCompatActivity() {
                 .append(if (s.hwSha) " [ARM SHA2]" else " [software SHA256]").append('\n')
             sb.append("CPU execution threads: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
+            sb.append("Worker policy: requested ").append(p.requestedWorkers)
+                .append(" · thermal/power cap ").append(p.maximumAllowedWorkers)
+                .append(" · effective ").append(p.allowedWorkers)
+                .append(" · ").append(p.workerPolicyReason).append('\n')
             sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
             sb.append("Total real hashes (P2P session): ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
