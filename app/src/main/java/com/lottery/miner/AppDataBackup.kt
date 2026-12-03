@@ -225,7 +225,7 @@ internal object AppDataBackup {
                 JSONArray(payoutPrefs.getString(PAYOUT_KEY, "[]") ?: "[]").also(::validatePayoutArray),
                 importedPayouts
             )
-            val oldConfig = configPrefs.all.toMap()
+            val oldConfig: Map<String, Any> = configPrefs.all.entries.mapNotNull { entry -> entry.value?.let { entry.key to it } }.toMap()
             val oldPayoutRaw = payoutPrefs.getString(PAYOUT_KEY, "[]") ?: "[]"
             require(writePreferences(configPrefs, settings)) { "Settings restore commit failed." }
             if (!payoutPrefs.edit().putString(PAYOUT_KEY, mergedPayouts.toString()).commit()) {
