@@ -1,6 +1,7 @@
 package com.lottery.miner
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -32,6 +33,8 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_POOL_PORT = MinerDefaults.POOL_PORT
         private const val LEGACY_DEFAULT_POOL_HOST = "solo.ckpool.org"
         private const val EXTERNAL_REFRESH_MS = 30_000L
+        private const val REQUEST_EXPORT_BACKUP = 7401
+        private const val REQUEST_IMPORT_BACKUP = 7402
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -44,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btn: Button
     private lateinit var btnPoolStats: Button
     private lateinit var btnExportDiagnostics: Button
+    private lateinit var btnExportBackup: Button
+    private lateinit var btnRestoreBackup: Button
     private lateinit var btnVerifyPayout: Button
     private lateinit var btnBenchmark: Button
     private lateinit var tvBenchmark: TextView
@@ -101,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         btn = findViewById(R.id.btnToggle)
         btnPoolStats = findViewById(R.id.btnPoolStats)
         btnExportDiagnostics = findViewById(R.id.btnExportDiagnostics)
+        btnExportBackup = findViewById(R.id.btnExportBackup)
+        btnRestoreBackup = findViewById(R.id.btnRestoreBackup)
         btnVerifyPayout = findViewById(R.id.btnVerifyPayout)
         btnBenchmark = findViewById(R.id.btnBenchmark)
         tvBenchmark = findViewById(R.id.tvBenchmark)
@@ -140,6 +147,8 @@ class MainActivity : AppCompatActivity() {
         btn.setOnClickListener { if (MinerState.running) stopMining() else startMining() }
         btnPoolStats.setOnClickListener { openPoolStatistics() }
         btnExportDiagnostics.setOnClickListener { exportVerificationReport() }
+        btnExportBackup.setOnClickListener { chooseBackupExport() }
+        btnRestoreBackup.setOnClickListener { chooseBackupRestore() }
         btnVerifyPayout.setOnClickListener { verifyLatestPayout() }
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
