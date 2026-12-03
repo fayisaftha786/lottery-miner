@@ -238,7 +238,7 @@ internal object AppDataBackup {
                     BitcoinHeaderStore(targetJournal).promoteFrom(BitcoinHeaderStore(stagedJournal))
                 }
             } catch (failure: Exception) {
-                writePreferences(configPrefs, oldConfig)
+                writePreferences(configPrefs, oldConfig, clearExisting = true)
                 payoutPrefs.edit().putString(PAYOUT_KEY, oldPayoutRaw).commit()
                 throw failure
             }
