@@ -189,9 +189,8 @@ internal object BitcoinPayoutExplorerVerifier {
                     summary, "The explorers do not both confirm that the block is in their best chain.", checked
                 )
             }
-            if (expectedBlockHash != null &&
-                (!first.blockHash.equals(expectedBlockHash, ignoreCase = true) ||
-                    !second.blockHash.equals(expectedBlockHash, ignoreCase = true))
+            if (!first.blockHash.equals(expectedBlockHash, ignoreCase = true) ||
+                !second.blockHash.equals(expectedBlockHash, ignoreCase = true)
             ) {
                 return PayoutVerification(
                     MinedPayoutRecord.STATUS_BLOCK_HASH_MISMATCH, 0, first.blockHash, first.blockHeight ?: 0L,
