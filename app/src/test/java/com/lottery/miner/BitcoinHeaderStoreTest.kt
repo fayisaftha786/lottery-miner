@@ -12,6 +12,20 @@ class BitcoinHeaderStoreTest {
     private fun tempFile(): File =
         Files.createTempDirectory("lottery-miner-header-store").resolve("mainnet-headers.dat").toFile()
 
+    @Test fun validatedSnapshotCanBeReusedOnlyWhileTheJournalIdentityIsUnchanged() {
+        val file = tempFile()
+        val store = BitcoinHeaderStore(file)
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val snapshot = store.captureValidatedSnapshot(chain)!!
+
+        assertTrue(store.matchesValidatedSnapshot(snapshot, chain))
+
+        // A durable journal change invalidates the process-local cache, even if
+        // its contents have not yet been replayed into a new chain object.
+        file.writeBytes(ByteArray(BitcoinHeaderStore.HEADER_BYTES))
+        assertFalse(store.matchesValidatedSnapshot(snapshot, chain))
+    }
+
     @Test fun emptyStoreStartsAtTheCompiledMainnetGenesis() {
         val file = tempFile()
         val chain = BitcoinHeaderStore(file).loadChain(1_800_000_000L)
