@@ -69,7 +69,10 @@ This check makes the status stricter; it cannot force miners or full nodes to ac
 - Measure sustained native SHA-256d throughput at 1, 2, 4, 6 and 8 physical workers on the actual phone, with repeated rounds and thermal telemetry. Use the fastest stable setting, not a short burst.
 - Profile the native hot loop before changing it. Prioritize measured bottlenecks: compression scheduling, worker batch size, allocation/locking and thermal throttling.
 - Prototype multi-buffer ARM SHA-256 or Vulkan compute separately. Require identical SHA-256d vectors, exhaustive nonce/accounting tests, and a real-device sustained-rate improvement before enabling.
-- Verify every candidate's parent tip and nBits immediately before relay; stop stale work promptly.
+- Verify every candidate's parent tip and nBits immediately before relay; stop stale work promptly. The engine repeats the parent/quorum/stale check after the local coinbase audit and before persisting or relaying a found candidate.
+- Accept all-uppercase Bech32 payout addresses as the same destination script as lowercase addresses, while continuing to reject mixed-case Bech32.
+- Pause direct P2P CPU mining below 20% battery and resume only at 25%, in addition to the configured upper battery threshold and Android thermal guards.
+- Revisit all retained payout-watch records fairly rather than checking only the newest three; legacy v2.3 IMMATURE/MATURE records whose stored explorer block hash does not match the local candidate hash are downgraded to RECHECK_REQUIRED.
 - Persist and monitor local candidate metadata without ever calling it a payout before network confirmation and candidate block-hash match.
 - Keep safety pauses enabled. Phone temperature, battery and Android thermal policy limit sustainable throughput.
 
