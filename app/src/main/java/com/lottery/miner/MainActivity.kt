@@ -996,6 +996,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMining() {
+        if (!AppDataBackup.isAutomaticTimeEnabled(this)) {
+            Toast.makeText(
+                this,
+                "Bitcoin Mainnet header time validation-ന് Android Settings-ൽ Automatic date & time ON ചെയ്യണം.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (benchmarkRunning || Sha256dBenchmark.isRunning() ||
             MultiCoreSha256dBenchmark.isRunning()
         ) {
