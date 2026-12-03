@@ -15,6 +15,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -99,6 +100,7 @@ internal object AppDataBackup {
             .toByteArray(Charsets.UTF_8)
 
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest)
             zip.closeEntry()
@@ -384,7 +386,7 @@ internal object AppDataBackup {
     }
 
     private fun boundedText(value: String, maxLength: Int): Boolean =
-        value.length <= maxLength && value.none { it.isISOControl() }
+        value.length <= maxLength && value.none { it.code < 0x20 || it.code in 0x7f..0x9f }
 
     private fun mergePayoutArrays(existing: JSONArray, imported: JSONArray): JSONArray {
         val byHash = linkedMapOf<String, JSONObject>()
@@ -455,5 +457,5 @@ internal object AppDataBackup {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xff) }
 }
