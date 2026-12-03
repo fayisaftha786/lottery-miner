@@ -194,11 +194,13 @@ def build_backup(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--header-journal", type=Path, help="run-as exported files/bitcoin-mainnet-headers.dat")
-    parser.add_argument("--config-xml", type=Path, help="run-as exported shared_prefs/cfg.xml")
+    parser.add_argument("--header-journal", type=Path, required=True, help="run-as exported files/bitcoin-mainnet-headers.dat")
+    parser.add_argument("--config-xml", type=Path, required=True, help="run-as exported shared_prefs/cfg.xml")
     parser.add_argument("--payout-xml", type=Path, help="run-as exported shared_prefs/mined_payout_watch_v1.xml")
     parser.add_argument("--output", type=Path, required=True, help="Output .zip backup")
     args = parser.parse_args()
+    if args.header_journal is None or args.config_xml is None:
+        parser.error("--header-journal and --config-xml are required for a complete legacy migration")
 
     for path in (args.header_journal, args.config_xml, args.payout_xml):
         if path is not None and not path.is_file():
