@@ -181,6 +181,9 @@ internal object AppDataBackup {
                 }
             }
             require(declaredNames == staged.keys) { "Backup-ൽ പ്രഖ്യാപിക്കാത്ത data entry ഉണ്ട്." }
+            require("settings.json" in staged && "payout-watch.json" in staged) {
+                "Backup settings or payout history entry is missing."
+            }
 
             val settings = staged["settings.json"]?.let {
                 parsePreferences(String(readSmallFile(it.file), Charsets.UTF_8))
@@ -336,18 +339,52 @@ internal object AppDataBackup {
 
     private fun validatePayoutArray(array: JSONArray) {
         require(array.length() <= 100) { "Backup payout history is unexpectedly large." }
+        val validStatuses = setOf(
+            MinedPayoutRecord.STATUS_LOCAL_CANDIDATE,
+            MinedPayoutRecord.STATUS_NOT_INDEXED,
+            MinedPayoutRecord.STATUS_UNCONFIRMED,
+            MinedPayoutRecord.STATUS_ONE_SOURCE,
+            MinedPayoutRecord.STATUS_DISAGREEMENT,
+            MinedPayoutRecord.STATUS_PAYOUT_MISMATCH,
+            MinedPayoutRecord.STATUS_BLOCK_HASH_MISMATCH,
+            MinedPayoutRecord.STATUS_RECHECK_REQUIRED,
+            MinedPayoutRecord.STATUS_IMMATURE,
+            MinedPayoutRecord.STATUS_MATURE,
+            MinedPayoutRecord.STATUS_ORPHANED,
+            MinedPayoutRecord.STATUS_UNAVAILABLE
+        )
         for (index in 0 until array.length()) {
             val record = array.optJSONObject(index) ?: error("Invalid payout record.")
             require(isValidHash(record.optString("blockHash")) &&
                 isValidHash(record.optString("transactionId"))) { "Invalid payout record hash." }
-            require(record.optLong("blockHeight", 0L) > 0L &&
+            require(record.optLong("blockHeight", 0L) in 1L..BitcoinHeaderStore.MAX_STORED_HEADERS &&
                 record.optLong("amountSats", 0L) > 0L) { "Invalid payout record amount/height." }
             require(record.optString("payoutScriptHex").matches(Regex("(?i)([0-9a-f]{2}){2,100}"))) {
                 "Invalid payout script in backup."
             }
-            require(record.optInt("confirmations", 0) >= 0) { "Invalid payout confirmation count." }
+            require(record.optInt("confirmations", 0) >= 0 &&
+                record.optLong("verifiedBlockHeight", 0L) >= 0L &&
+                record.optLong("foundAtMillis", 0L) >= 0L &&
+                record.optLong("lastCheckedAtMillis", 0L) >= 0L) {
+                "Invalid payout confirmation/time metadata."
+            }
+            val verifiedHash = record.optString("verifiedBlockHash", "")
+            require(verifiedHash.isEmpty() || isValidHash(verifiedHash)) {
+                "Invalid verified block hash in backup."
+            }
+            require(record.optString("status", MinedPayoutRecord.STATUS_LOCAL_CANDIDATE) in validStatuses) {
+                "Unknown payout status in backup."
+            }
+            require(boundedText(record.optString("payoutAddressMasked", ""), 128) &&
+                boundedText(record.optString("sourceAgreement", ""), 512) &&
+                boundedText(record.optString("detail", ""), 4096)) {
+                "Payout metadata text exceeds safe limits."
+            }
         }
     }
+
+    private fun boundedText(value: String, maxLength: Int): Boolean =
+        value.length <= maxLength && value.none { it.isISOControl() }
 
     private fun mergePayoutArrays(existing: JSONArray, imported: JSONArray): JSONArray {
         val byHash = linkedMapOf<String, JSONObject>()
