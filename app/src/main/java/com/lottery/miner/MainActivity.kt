@@ -831,7 +831,8 @@ class MainActivity : AppCompatActivity() {
             appendLine("Expected block interval at current measured rate: " + (expectedBlockSeconds?.let { BitcoinMiningProbability.formatExpectedInterval(it) } ?: "N/A"))
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
-            appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; allowed: ${P2pSoloState.allowedWorkers}")
+            appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; " +
+                "candidate allocation: ${P2pSoloState.candidateWorkerCount}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine(
                 "Worker policy: configured=${P2pSoloState.configuredWorkers} requested=${P2pSoloState.requestedWorkers} " +
                     "maximumAllowed=${P2pSoloState.maximumAllowedWorkers} effectiveAllowed=${P2pSoloState.allowedWorkers}; " +
@@ -857,7 +858,8 @@ class MainActivity : AppCompatActivity() {
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
             appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${P2pSoloState.laneHashes.joinToString()}")
             appendLine("Per-physical-worker hashes (worker IDs 0.. ${(P2pSoloState.workerHashes.size - 1).coerceAtLeast(0)}; sum=${P2pSoloState.workerHashes.sum()}): ${P2pSoloState.workerHashes.joinToString()}")
-            appendLine("Worker accounting: ${if (P2pSoloState.workerHashes.sum() == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
+            appendLine("Lane accounting: ${if (P2pSoloState.laneHashes.size == P2pSoloState.configuredLanes && candidateLaneTotal == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
+            appendLine("Worker accounting: ${if (P2pSoloState.workerHashes.size == P2pSoloState.candidateWorkerCount && P2pSoloState.workerHashes.sum() == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
@@ -1160,6 +1162,7 @@ class MainActivity : AppCompatActivity() {
             sb.append("Phone SHA256d: ").append(Util.fmtRate(p.hashrate))
                 .append(if (s.hwSha) " [ARM SHA2]" else " [software SHA256]").append('\n')
             sb.append("CPU execution threads: ").append(p.activeWorkers).append('/').append(p.configuredWorkers)
+                .append(" · candidate allocation: ").append(p.candidateWorkerCount)
                 .append(" · allowed: ").append(p.allowedWorkers).append('\n')
             sb.append("Worker policy: requested ").append(p.requestedWorkers)
                 .append(" · thermal/power cap ").append(p.maximumAllowedWorkers)
