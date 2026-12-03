@@ -154,6 +154,17 @@ class P2pSoloStateTest {
         assertEquals("", P2pSoloState.headerReplayError)
     }
 
+    @Test fun savedHeaderReplayCancellationIsNotReportedAsCorruption() {
+        P2pSoloState.reset(8)
+        P2pSoloState.beginHeaderReplay(200L)
+        P2pSoloState.updateHeaderReplay(100L)
+        P2pSoloState.cancelHeaderReplay("service stopped")
+
+        assertEquals("CANCELLED", P2pSoloState.headerReplayStatus)
+        assertEquals("service stopped", P2pSoloState.headerReplayError)
+        assertEquals(100L, P2pSoloState.headerReplayHeight)
+    }
+
     @Test fun screenLogSnapshotCanBeBoundedWithoutTruncatingDiagnosticsLog() {
         P2pSoloState.reset(8)
         repeat(25) { index -> P2pSoloState.log("event-$index") }
