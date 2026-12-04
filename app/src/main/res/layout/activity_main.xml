@@ -410,7 +410,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:gravity="center"
-            android:text="BITCOIN CONSENSUS SHA-256d · PHONE-ONLY P2P EXPERIMENT&#10;No block discovery, reward, or payout is guaranteed."
+            android:text="REAL BITCOIN MAINNET SHA-256d MINING ATTEMPT&#10;The phone hashes real Mainnet-target block candidates over direct P2P. No block is guaranteed; a coinbase reward requires network acceptance and 100 confirmations."
             android:textColor="@color/text_muted"
             android:textSize="10sp"
             android:lineSpacingExtra="3dp" />
