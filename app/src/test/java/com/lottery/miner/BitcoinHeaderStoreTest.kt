@@ -54,11 +54,16 @@ class BitcoinHeaderStoreTest {
         assertFalse(file.exists())
     }
 
-    @Test fun repairsOnlyAnIncompleteTrailingRecord() {
+    @Test fun startupHeightCheckDoesNotBlockRepairOfAnIncompleteTrailingRecord() {
         val file = tempFile()
         file.writeBytes(ByteArray(23) { it.toByte() })
+        val store = BitcoinHeaderStore(file)
 
-        val chain = BitcoinHeaderStore(file).loadChain(1_800_000_000L)
+        // This mirrors synchronizeIndependentPeers(): startup checks the record
+        // count before loadChain() gets the chance to repair the partial tail.
+        assertEquals(0L, store.storedHeight())
+
+        val chain = store.loadChain(1_800_000_000L)
 
         assertEquals(0L, chain.tip().height)
         assertEquals(0L, file.length())
@@ -100,14 +105,20 @@ class BitcoinHeaderStoreTest {
         assertFalse(file.exists())
     }
 
-    @Test fun storedHeightRefusesToTreatPartialRecordAsCommitted() {
+    @Test fun storedHeightCountsOnlyCompleteRecordsWhenTailIsPartial() {
         val file = tempFile()
-        file.writeBytes(ByteArray(5))
+        file.writeBytes(ByteArray(85))
         val store = BitcoinHeaderStore(file)
 
+        assertEquals(1L, store.storedHeight())
+
+        // A subsequent replay discards only the incomplete tail. The complete
+        // record is still subjected to full consensus validation and will fail
+        // closed here because these test bytes are not a valid Mainnet header.
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            store.storedHeight()
+            store.loadChain(1_800_000_000L)
         }
+        assertEquals(85L, file.length())
     }
 }
 
