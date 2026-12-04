@@ -1,5 +1,6 @@
 #include "miner_core.h"
 #include <string.h>
+#include <stdatomic.h>
 
 const uint32_t SHA256_K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -271,32 +272,50 @@ static int selftest(compress_fn_t fn) {
     return 1;
 }
 
+/* Single-publication initialization: scanner and benchmark may enter concurrently. */
+static atomic_int g_init_state = ATOMIC_VAR_INIT(0); /* 0=uninitialized, 1=initializing, 2=ready */
+
 void miner_core_init(void) {
-    g_fn = compress_scalar;
-    g_hw = 0;
-    g_ok = selftest(compress_scalar);
+    int expected = 0;
+    if (atomic_compare_exchange_strong_explicit(
+            &g_init_state, &expected, 1,
+            memory_order_acq_rel, memory_order_acquire)) {
+        g_fn = compress_scalar;
+        g_hw = 0;
+        g_ok = selftest(compress_scalar);
 #ifdef HAVE_ARM_SHA2
-    if (arm_sha2_supported() && selftest(compress_arm)) {
-        g_fn = compress_arm;
-        g_hw = 1;
-    }
+        if (arm_sha2_supported() && selftest(compress_arm)) {
+            g_fn = compress_arm;
+            g_hw = 1;
+        }
 #endif
+        atomic_store_explicit(&g_init_state, 2, memory_order_release);
+        return;
+    }
+    while (atomic_load_explicit(&g_init_state, memory_order_acquire) != 2) {
+        /* Self-tests are short; wait for the initializing thread to publish. */
+    }
 }
 
-int miner_core_uses_hw(void) { return g_hw; }
-int miner_core_selftest_ok(void) { return g_ok; }
+int miner_core_uses_hw(void) { miner_core_init(); return g_hw; }
+int miner_core_selftest_ok(void) { miner_core_init(); return g_ok; }
 
-void miner_sha256d_header(const uint8_t header[80], uint8_t out[32]) { hash_with(g_fn, header, out); }
+void miner_sha256d_header(const uint8_t header[80], uint8_t out[32]) {
+    miner_core_init();
+    hash_with(g_fn, header, out);
+}
 
 uint32_t miner_scan(const uint8_t header[80], uint32_t start, uint32_t count,
                     const uint8_t target[32], uint32_t *found, uint32_t max_found,
                     double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
+    miner_core_init();
     return scan_impl(g_fn, header, start, 1u, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
 }
 
 uint32_t miner_scan_strided(const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
                             const uint8_t target[32], uint32_t *found, uint32_t max_found,
                             double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
+    miner_core_init();
     if (stride == 0u) return 0u;
     return scan_impl(g_fn, header, start, stride, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
 }
@@ -305,6 +324,7 @@ uint32_t miner_scan_strided_with_best_hash(const uint8_t header[80], uint32_t st
                                             const uint8_t target[32], uint32_t *found, uint32_t max_found,
                                             double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count,
                                             uint8_t best_hash_display[32]) {
+    miner_core_init();
     if (stride == 0u || best_hash_display == NULL) return 0u;
     return scan_impl(g_fn, header, start, stride, count, target, found, max_found,
                      best_diff, best_nonce, overflow_count, best_hash_display);
