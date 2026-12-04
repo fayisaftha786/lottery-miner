@@ -214,6 +214,17 @@ class BitcoinP2pSoloEngine(
                         P2pSoloState.updateCandidateProgress(
                             progress.totalHashes, progress.laneHashes, progress.workerHashes
                         )
+                        val bestNonce = progress.bestHashNonce
+                        val bestHash = progress.bestHashDisplay
+                        if (bestNonce != null && bestHash != null) {
+                            P2pSoloState.considerBestHash(
+                                hashDisplay = bestHash,
+                                difficulty = progress.bestHashDifficulty,
+                                nonce = bestNonce,
+                                candidateHeight = candidate.height,
+                                extraNonce = extraNonce
+                            )
+                        }
                         val sessionHashes = totalHashes.get() + progress.totalHashes
                         P2pSoloState.totalHashes = sessionHashes
                         MinerState.totalHashes = sessionHashes
