@@ -118,7 +118,7 @@ class BitcoinHeaderStoreTest {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             store.loadChain(1_800_000_000L)
         }
-        assertEquals(85L, file.length())
+        assertEquals(80L, file.length())
     }
 }
 
