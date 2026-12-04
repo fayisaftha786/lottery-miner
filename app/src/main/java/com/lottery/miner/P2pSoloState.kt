@@ -96,6 +96,17 @@ object P2pSoloState {
         headerReplayStatus = if (totalRecords == 0L) "NOT_REQUIRED" else "RUNNING"
     }
 
+    /** Mark a previously replayed and quorum-validated in-memory chain as reused. */
+    @Synchronized internal fun markHeaderReplayReused(totalRecords: Long, validatedHeight: Long) {
+        require(totalRecords >= 0L && validatedHeight == totalRecords) {
+            "reused header chain must match the exact saved journal height"
+        }
+        headerReplayHeight = validatedHeight
+        headerReplayTotal = totalRecords
+        headerReplayStatus = "REUSED_SESSION_CACHE"
+        headerReplayError = ""
+    }
+
     /** Publish strictly monotonic, bounded replay progress from validated batches. */
     @Synchronized internal fun updateHeaderReplay(validatedHeight: Long) {
         require(headerReplayStatus == "RUNNING") { "header replay is not active" }

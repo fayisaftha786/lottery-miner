@@ -548,8 +548,10 @@ class BitcoinP2pSoloEngine(
         ) {
             // Same process + same exact journal: reuse the chain state that was
             // already replayed from genesis and successfully quorum-confirmed.
-            P2pSoloState.beginHeaderReplay(savedJournalRecords)
-            P2pSoloState.completeHeaderReplay(cachedChain.tip().height)
+            P2pSoloState.markHeaderReplayReused(
+                savedJournalRecords,
+                cachedChain.tip().height
+            )
             P2pSoloState.log(
                 "Reused session-validated Mainnet header chain at height " +
                     cachedChain.tip().height + "; journal identity and tip matched"
@@ -580,12 +582,12 @@ class BitcoinP2pSoloEngine(
                 throw failure
             }
             P2pSoloState.completeHeaderReplay(replayed.tip().height)
+            P2pSoloState.log(
+                "Revalidated " + replayed.tip().height +
+                    " saved Mainnet headers from app-private storage"
+            )
             replayed
         }
-        P2pSoloState.log(
-            "Revalidated " + resumeChain.tip().height +
-                " saved Mainnet headers from app-private storage"
-        )
         for ((index, peer) in peers.toList().withIndex()) {
             if (!running.get()) error("Mining stopped during header synchronization")
             try {

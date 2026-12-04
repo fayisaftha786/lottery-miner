@@ -25,8 +25,15 @@ internal class BitcoinHeaderStore(private val file: File) {
         val lengthBytes: Long,
         val modifiedAtMillis: Long,
         val height: Long,
-        val tipHash: ByteArray
+        val tipHash: ByteArray,
+        val mutationGeneration: Long
     )
+
+    /**
+     * Every write made through this store increments the process-local generation.
+     * This catches same-size rewrites even if file timestamps are restored.
+     */
+    private var mutationGeneration = 0L
 
     companion object {
         const val HEADER_BYTES = 80
@@ -112,6 +119,7 @@ internal class BitcoinHeaderStore(private val file: File) {
             if (completeLength != originalLength) {
                 input.setLength(completeLength)
                 input.fd.sync()
+                mutationGeneration++
             }
             val recordCount = completeLength / HEADER_BYTES
             require(recordCount <= MAX_STORED_HEADERS) { "header store exceeds the configured safety limit" }
@@ -166,7 +174,8 @@ internal class BitcoinHeaderStore(private val file: File) {
             lengthBytes = length,
             modifiedAtMillis = if (exists) file.lastModified() else 0L,
             height = tip.height,
-            tipHash = tip.hashInternal.copyOf()
+            tipHash = tip.hashInternal.copyOf(),
+            mutationGeneration = mutationGeneration
         )
     }
 
@@ -181,7 +190,8 @@ internal class BitcoinHeaderStore(private val file: File) {
         chain: BitcoinMainnetHeaderChain
     ): Boolean {
         val tip = chain.tip()
-        if (tip.height != snapshot.height ||
+        if (snapshot.mutationGeneration != mutationGeneration ||
+            tip.height != snapshot.height ||
             !tip.hashInternal.contentEquals(snapshot.tipHash)) return false
         val exists = file.exists()
         if (exists != snapshot.existed) return false
@@ -261,6 +271,7 @@ internal class BitcoinHeaderStore(private val file: File) {
                 input.copyTo(output, 64 * 1024)
             }
             atomic.finishWrite(output)
+            mutationGeneration++
             if (!candidate.file.delete()) {
                 // The main journal is already safely promoted. A stale temporary file
                 // is harmless and will be removed before the next recovery attempt.
@@ -302,6 +313,7 @@ internal class BitcoinHeaderStore(private val file: File) {
                 output.seek(originalLength)
                 headers.forEach { output.write(it) }
                 output.fd.sync()
+                mutationGeneration++
             } catch (failure: Throwable) {
                 try {
                     output.setLength(originalLength)

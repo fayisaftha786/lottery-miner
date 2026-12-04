@@ -142,6 +142,15 @@ class P2pSoloStateTest {
         assertEquals("", P2pSoloState.headerReplayError)
     }
 
+    @Test fun reusedSessionCacheIsNotReportedAsAFullDiskReplay() {
+        P2pSoloState.reset(8)
+        P2pSoloState.markHeaderReplayReused(978_687L, 978_687L)
+
+        assertEquals("REUSED_SESSION_CACHE", P2pSoloState.headerReplayStatus)
+        assertEquals(978_687L, P2pSoloState.headerReplayHeight)
+        assertEquals(978_687L, P2pSoloState.headerReplayTotal)
+    }
+
     @Test fun savedHeaderReplayRejectsRegressingAndOutOfRangeProgress() {
         P2pSoloState.reset(8)
         P2pSoloState.beginHeaderReplay(100L)

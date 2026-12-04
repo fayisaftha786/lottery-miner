@@ -782,7 +782,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Peer-sync header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash.ifBlank { "not peer-synchronized" }}")
             appendLine(
-                "Saved journal replay: ${P2pSoloState.headerReplayStatus} · " +
+                "Saved journal validation/cache: ${P2pSoloState.headerReplayStatus} · " +
                     "${P2pSoloState.headerReplayHeight}/${P2pSoloState.headerReplayTotal} records" +
                     (headerReplayPercent?.let { " · ${String.format(Locale.US, "%.2f%%", it)}" } ?: "")
             )
@@ -1151,7 +1151,7 @@ class MainActivity : AppCompatActivity() {
                 val replayPercent = if (p.headerReplayTotal > 0L) {
                     p.headerReplayHeight.toDouble() * 100.0 / p.headerReplayTotal.toDouble()
                 } else if (p.headerReplayStatus == "NOT_REQUIRED") 100.0 else 0.0
-                sb.append("Saved journal replay: ").append(p.headerReplayStatus)
+                sb.append("Saved journal validation/cache: ").append(p.headerReplayStatus)
                     .append(" · ").append(p.headerReplayHeight).append('/').append(p.headerReplayTotal)
                     .append(" records · ").append(String.format(Locale.US, "%.2f%%", replayPercent)).append('\n')
                 if (p.headerReplayError.isNotBlank()) {
