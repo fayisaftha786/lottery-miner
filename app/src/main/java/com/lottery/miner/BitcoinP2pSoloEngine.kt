@@ -1243,12 +1243,13 @@ class BitcoinP2pSoloEngine(
         } catch (competing: CompetingHeaderBranchException) {
             throw competing
         } catch (invalid: Exception) {
-            P2pSoloState.log(
-                "Peer announced an invalid Mainnet header extension; disconnecting peer: " +
-                    (invalid.message ?: invalid.javaClass.simpleName)
+            // Let the peer-reader's ordinary failure path close this peer and
+            // preserve quorum while at least two independently verified peers remain.
+            throw IllegalArgumentException(
+                "peer announced an invalid Mainnet header extension: " +
+                    (invalid.message ?: invalid.javaClass.simpleName),
+                invalid
             )
-            removePeer(peer)
-            return
         }
 
         // Another peer may already have applied exactly the same tip while this
