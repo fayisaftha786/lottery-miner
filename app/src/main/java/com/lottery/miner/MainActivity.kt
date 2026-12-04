@@ -1102,16 +1102,27 @@ class MainActivity : AppCompatActivity() {
                 detail = result.detail
             )
             val saved = PayoutWatchStore.update(this, updated)
+            val authoritative = if (saved) {
+                PayoutWatchStore.all(this).firstOrNull {
+                    it.blockHash.equals(record.blockHash, ignoreCase = true)
+                }
+            } else null
             runOnUiThread {
-                P2pSoloState.applyPayoutRecord(updated)
+                // Apply only the record actually persisted. A slower manual check must
+                // not make the dashboard regress behind a newer background verification.
+                authoritative?.let(P2pSoloState::applyPayoutRecord)
                 payoutCheckInFlight = false
                 btnVerifyPayout.isEnabled = true
                 updateTextIfChanged(
                     tvSyncProgress,
-                    if (saved) "Payout verification: ${updated.status}" else "Verification finished; local record could not be updated"
+                    if (authoritative != null) "Payout verification: ${authoritative.status}" else "Verification finished; local record could not be updated"
                 )
                 refresh()
-                Toast.makeText(this, "Payout status: ${updated.status}", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this,
+                    authoritative?.let { "Payout status: ${it.status}" } ?: "Payout result not saved; showing last stored status",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }, "lottery-payout-manual-check").apply {
             isDaemon = true
