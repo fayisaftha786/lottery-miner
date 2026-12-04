@@ -244,20 +244,32 @@ object BitcoinP2pBlockRelay {
     }
 
     private fun validateBip34HeightPrefix(scriptSig: ByteArray): Long {
-        val pushLength = scriptSig[0].toInt() and 0xff
-        require(pushLength in 1..5 && pushLength + 1 <= scriptSig.size) {
-            "coinbase scriptSig does not start with a BIP34 height push"
+        require(scriptSig.isNotEmpty()) { "coinbase scriptSig is missing the BIP34 height push" }
+        val opcode = scriptSig[0].toInt() and 0xff
+
+        // CScript serializes small positive integers with OP_1..OP_16,
+        // not a one-byte data push. Larger heights use a minimal direct push
+        // of the minimally encoded positive CScriptNum byte vector.
+        if (opcode in 0x51..0x60) return (opcode - 0x50).toLong()
+
+        require(opcode in 1..5) {
+            "coinbase scriptSig does not start with a minimally pushed positive BIP34 height"
         }
+        val pushLength = opcode
+        require(pushLength + 1 <= scriptSig.size) { "BIP34 height push is truncated" }
         val number = scriptSig.copyOfRange(1, pushLength + 1)
-        val last = number.last().toInt() and 0xff
-        require(last and 0x80 == 0) { "BIP34 height must be a positive script number" }
-        require(!(pushLength > 1 && last == 0 && (number[number.lastIndex - 1].toInt() and 0x80) == 0)) {
-            "BIP34 height push is not minimally encoded"
-        }
+        val mostSignificant = number.last().toInt() and 0xff
+        require(mostSignificant and 0x80 == 0) { "BIP34 height must be a positive script number" }
+        require(!(pushLength > 1 && mostSignificant == 0 &&
+            (number[number.lastIndex - 1].toInt() and 0x80) == 0)
+        ) { "BIP34 height number is not minimally encoded" }
+
         val height = number.reversed().fold(0L) { acc, byte ->
             (acc shl 8) or (byte.toLong() and 0xffL)
         }
-        require(height > 0L && height <= 0xffffffffL) { "BIP34 block height is invalid" }
+        require(height > 16L && height <= 0xffffffffL) {
+            "BIP34 heights 1..16 must use OP_1..OP_16 and height must fit uint32"
+        }
         return height
     }
 
