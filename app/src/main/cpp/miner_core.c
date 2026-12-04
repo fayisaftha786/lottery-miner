@@ -137,7 +137,7 @@ static uint32_t scan_impl(compress_fn_t fn, const uint8_t header[80], uint32_t s
         fn(d, w3);
 
         /*
-         * Compare the nonce hash with the pool target and current best hash
+         * Compare the nonce hash with the provided proof-of-work target and current best hash
          * directly as 32-bit words. Only a new best hash needs conversion to
          * floating point, and only a pool hit is later re-hashed for submit.
          */
