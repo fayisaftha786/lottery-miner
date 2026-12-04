@@ -197,7 +197,7 @@ class BitcoinMainnetHeaderChain private constructor(
         payoutAddress: String,
         extraNonce: ByteArray,
         nowSeconds: Long,
-        tag: String = "LotteryMiner/P2P"
+        tag: String = "FayizMining/P2P"
     ): BitcoinCoinbaseTemplate.Candidate {
         require(height > 0L) { "header sync has not advanced beyond Mainnet genesis" }
         val nextHeight = height + 1L
