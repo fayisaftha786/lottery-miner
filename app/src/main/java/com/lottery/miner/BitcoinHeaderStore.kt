@@ -60,12 +60,16 @@ internal class BitcoinHeaderStore(private val file: File) {
         }
     }
 
+    /**
+     * Counts only complete 80-byte records. A crash can leave a partial trailing
+     * record; startup calls this before loadChain(), so this method must not block
+     * recovery. loadChain() is the single owner of truncating and fsyncing that tail
+     * before replay. Export/append paths keep their stricter alignment checks.
+     */
     @Synchronized
     fun storedHeight(): Long {
         if (!file.exists()) return 0L
-        val length = file.length()
-        require(length % HEADER_BYTES == 0L) { "header store contains an incomplete record" }
-        return length / HEADER_BYTES
+        return file.length() / HEADER_BYTES
     }
 
     /**
