@@ -39,9 +39,9 @@ class BitcoinP2pBlockRelayTest {
 class BitcoinCoinbaseRelayValidationTest {
     private val payout = "bc1qe4xhqarfw9tqaxaad3cx6ayl0r93ehyqf5uses"
 
-    private fun validCoinbase(): ByteArray =
+    private fun validCoinbase(height: Long = 900_000L): ByteArray =
         BitcoinCoinbaseTemplate.build(
-            height = 900_000L,
+            height = height,
             previousHashInternal = ByteArray(32),
             version = 0x20000000L,
             timestamp = 1_800_000_000L,
@@ -49,6 +49,13 @@ class BitcoinCoinbaseRelayValidationTest {
             payoutAddress = payout,
             extraNonce = byteArrayOf(1, 2, 3, 4)
         ).coinbaseTransaction
+
+    @Test fun parsesAllBip34SmallIntegerHeightOpcodes() {
+        for (height in 1L..16L) {
+            val details = BitcoinP2pBlockRelay.inspectCoinbaseOnlyTransaction(validCoinbase(height))
+            assertEquals("BIP34 height $height", height, details.height)
+        }
+    }
 
     @Test fun acceptsBuiltCoinbaseAndReturnsInternalTxid() {
         val txid = BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(validCoinbase())
