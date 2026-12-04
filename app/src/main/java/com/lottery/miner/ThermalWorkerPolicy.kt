@@ -121,3 +121,101 @@ internal class ThermalHeadroomSampler(
         return cachedHeadroom
     }
 }
+
+
+/**
+ * Stateful thermal governor for live mining.
+ *
+ * Safety reductions are immediate. Raising the worker cap is deliberately slower:
+ * Android thermal status can briefly oscillate between MODERATE and LIGHT while
+ * the headroom forecast remains almost unchanged. A stable cool period prevents
+ * repeatedly restarting a candidate at a higher CPU count.
+ */
+internal class ThermalWorkerGovernor(
+    private val recoveryDelayMs: Long = 30_000L,
+    private val headroomRecoveryMargin: Float = 0.02f
+) {
+    private var previousMaximumAllowedWorkers: Int? = null
+    private var coolSinceElapsedMs: Long? = null
+
+    init {
+        require(recoveryDelayMs >= 0L) { "recoveryDelayMs cannot be negative" }
+        require(headroomRecoveryMargin.isFinite() && headroomRecoveryMargin in 0f..0.25f) {
+            "headroomRecoveryMargin must be between 0 and 0.25"
+        }
+    }
+
+    @Synchronized
+    fun evaluate(
+        configuredWorkers: Int,
+        requestedWorkers: Int,
+        thermalStatus: Int,
+        thermalHeadroom: Float,
+        nowElapsedRealtimeMs: Long,
+        thermalThresholds: Map<Int, Float> = emptyMap()
+    ): ThermalWorkerDecision {
+        require(nowElapsedRealtimeMs >= 0L) { "elapsed realtime must be non-negative" }
+        val fresh = ThermalWorkerPolicy.evaluate(
+            configuredWorkers, requestedWorkers, thermalStatus, thermalHeadroom, thermalThresholds
+        )
+        val previousCap = previousMaximumAllowedWorkers
+        if (previousCap == null) {
+            previousMaximumAllowedWorkers = fresh.maximumAllowedWorkers
+            return fresh
+        }
+
+        val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f
+        val moderateThreshold = thermalThresholds[2]
+            ?.takeIf { it.isFinite() && it >= 0f } ?: 0.90f
+        val coolEnoughToRecover =
+            (thermalStatus == 0 || thermalStatus == 1) &&
+                (!validHeadroom || thermalHeadroom < moderateThreshold - headroomRecoveryMargin)
+
+        // Any tighter limit is applied immediately. Never wait for the recovery timer
+        // when Android reports a warmer state, low battery, or a severe thermal event.
+        if (fresh.maximumAllowedWorkers <= previousCap) {
+            previousMaximumAllowedWorkers = fresh.maximumAllowedWorkers
+            if (!coolEnoughToRecover || fresh.maximumAllowedWorkers < previousCap) {
+                coolSinceElapsedMs = null
+            }
+            return fresh
+        }
+
+        if (!coolEnoughToRecover) {
+            coolSinceElapsedMs = null
+            return holdPreviousCap(fresh, configuredWorkers, requestedWorkers, previousCap, recoveryDelayMs)
+        }
+
+        val coolSince = coolSinceElapsedMs ?: nowElapsedRealtimeMs.also {
+            coolSinceElapsedMs = it
+        }
+        val elapsedCoolMs = (nowElapsedRealtimeMs - coolSince).coerceAtLeast(0L)
+        if (elapsedCoolMs < recoveryDelayMs) {
+            return holdPreviousCap(
+                fresh, configuredWorkers, requestedWorkers, previousCap,
+                recoveryDelayMs - elapsedCoolMs
+            )
+        }
+
+        previousMaximumAllowedWorkers = fresh.maximumAllowedWorkers
+        coolSinceElapsedMs = null
+        return fresh
+    }
+
+    private fun holdPreviousCap(
+        fresh: ThermalWorkerDecision,
+        configuredWorkers: Int,
+        requestedWorkers: Int,
+        previousCap: Int,
+        remainingMs: Long
+    ): ThermalWorkerDecision {
+        val holdReason = "Thermal recovery hold: retaining worker cap $previousCap/$configuredWorkers " +
+            "until device cooling is stable (${((remainingMs + 999L) / 1_000L)}s remaining)"
+        val reason = listOf(fresh.reason, holdReason).filter { it.isNotBlank() }.joinToString("; ")
+        return fresh.copy(
+            workerCount = minOf(requestedWorkers, previousCap),
+            maximumAllowedWorkers = previousCap,
+            reason = reason
+        )
+    }
+}
