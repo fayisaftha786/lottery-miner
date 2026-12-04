@@ -21,7 +21,8 @@ object BitcoinCoinbaseTemplate {
         val height: Long,
         val coinbaseTransaction: ByteArray,
         val headerWithoutNonce: ByteArray,
-        val target: BigInteger
+        val target: BigInteger,
+        private val enforceMainnetPowLimit: Boolean = true
     ) {
         fun headerForNonce(nonce: Long): ByteArray {
             require(nonce in 0..0xffffffffL)
@@ -33,7 +34,7 @@ object BitcoinCoinbaseTemplate {
         /** Serializes and checks the header's encoded PoW before returning a full block. */
         fun serializeBlock(nonce: Long): ByteArray {
             val header = headerForNonce(nonce)
-            BitcoinHeader.parseAndCheck(header)
+            BitcoinHeader.parseAndCheck(header, enforceMainnetPowLimit)
             val out = ByteArrayOutputStream(header.size + 9 + coinbaseTransaction.size)
             out.write(header)
             out.write(1) // CompactSize transaction count = 1
@@ -63,6 +64,41 @@ object BitcoinCoinbaseTemplate {
         payoutAddress: String,
         extraNonce: ByteArray,
         tag: String = "LotteryMiner/P2P"
+    ): Candidate = buildInternal(
+        height, previousHashInternal, version, timestamp, bits, payoutAddress, extraNonce, tag,
+        enforceMainnetPowLimit = true
+    )
+
+    /**
+     * Regtest-only candidate path for the Bitcoin Core acceptance test.
+     * It relaxes only the Mainnet PoW ceiling; it does not alter the block bytes,
+     * SHA256d equation, coinbase serialization, or Bitcoin Core's validation.
+     * Kept internal so production mining continues to use [build].
+     */
+    internal fun buildForRegtestIntegrationTests(
+        height: Long,
+        previousHashInternal: ByteArray,
+        version: Long,
+        timestamp: Long,
+        bits: Long,
+        payoutAddress: String,
+        extraNonce: ByteArray,
+        tag: String = "LotteryMiner/RegtestTest"
+    ): Candidate = buildInternal(
+        height, previousHashInternal, version, timestamp, bits, payoutAddress, extraNonce, tag,
+        enforceMainnetPowLimit = false
+    )
+
+    private fun buildInternal(
+        height: Long,
+        previousHashInternal: ByteArray,
+        version: Long,
+        timestamp: Long,
+        bits: Long,
+        payoutAddress: String,
+        extraNonce: ByteArray,
+        tag: String,
+        enforceMainnetPowLimit: Boolean
     ): Candidate {
         require(height > 0L) { "coinbase block height must be above genesis" }
         require(previousHashInternal.size == 32) { "previous block hash must be 32 bytes in wire order" }
@@ -89,10 +125,12 @@ object BitcoinCoinbaseTemplate {
         putUint32LE(header, 68, timestamp)
         putUint32LE(header, 72, bits)
         val target = BitcoinHeader.compactToTarget(bits)
-        require(target <= BitcoinHeader.compactToTarget(0x1d00ffffL)) {
-            "candidate nBits exceeds the Bitcoin Mainnet proof-of-work limit"
+        if (enforceMainnetPowLimit) {
+            require(target <= BitcoinHeader.compactToTarget(0x1d00ffffL)) {
+                "candidate nBits exceeds the Bitcoin Mainnet proof-of-work limit"
+            }
         }
-        return Candidate(height, coinbase, header, target)
+        return Candidate(height, coinbase, header, target, enforceMainnetPowLimit)
     }
 
     private fun serializeCoinbase(valueSats: Long, scriptSig: ByteArray, payoutScript: ByteArray): ByteArray {
