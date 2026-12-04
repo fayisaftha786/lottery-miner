@@ -43,7 +43,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="LOTTERY MINER"
+                    android:text="FAYIZ MINING"
                     android:textColor="@color/text_primary"
                     android:textSize="21sp"
                     android:textStyle="bold"
