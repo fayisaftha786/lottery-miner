@@ -92,6 +92,13 @@ class ThermalWorkerPolicyTest {
         assertEquals(8, governor.evaluate(8, 8, 1, 0.30f, 32_000L).workerCount)
     }
 
+    @Test fun unknownThermalStatusCanRecoverFromValidCoolHeadroom() {
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.30f, 2_000L).workerCount)
+        assertEquals(8, governor.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.30f, 32_000L).workerCount)
+    }
+
     @Test fun headroomMustCrossRecoveryHysteresisMargin() {
         val governor = ThermalWorkerGovernor()
         assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
