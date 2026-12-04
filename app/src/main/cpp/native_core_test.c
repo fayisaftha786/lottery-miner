@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -61,7 +62,10 @@ static void test_concurrent_first_use_initialization(void) {
     init_test_result results[CONCURRENT_INIT_THREADS] = {{0}};
 
     for (int i = 0; i < CONCURRENT_INIT_THREADS; i++) {
-        assert(pthread_create(&threads[i], NULL, concurrent_init_worker, &results[i]) == 0);
+        if (pthread_create(&threads[i], NULL, concurrent_init_worker, &results[i]) != 0) {
+            fprintf(stderr, "could not create native initialization test thread %d\\n", i);
+            abort();
+        }
     }
     while (atomic_load_explicit(&init_test_ready, memory_order_acquire) < CONCURRENT_INIT_THREADS) {
         /* Wait until all workers are poised at the start gate. */
@@ -69,7 +73,10 @@ static void test_concurrent_first_use_initialization(void) {
     atomic_store_explicit(&init_test_start, 1, memory_order_release);
 
     for (int i = 0; i < CONCURRENT_INIT_THREADS; i++) {
-        assert(pthread_join(threads[i], NULL) == 0);
+        if (pthread_join(threads[i], NULL) != 0) {
+            fprintf(stderr, "could not join native initialization test thread %d\\n", i);
+            abort();
+        }
         assert(results[i].passed == 1);
     }
 }
