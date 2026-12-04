@@ -9,7 +9,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Lottery Miner"
+        android:label="Fayiz Mining"
         android:theme="@style/Theme.LotteryMiner">
 
         <activity
