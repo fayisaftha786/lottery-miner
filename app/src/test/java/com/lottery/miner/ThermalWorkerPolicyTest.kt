@@ -62,6 +62,51 @@ class ThermalWorkerPolicyTest {
         val thresholds = mapOf(2 to Float.NaN, 3 to -0.5f)
         assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f, thresholds).workerCount)
     }
+
+    @Test fun workerRecoveryWaitsForThirtySecondsOfStableCooling() {
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.87f, 2_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.87f, 31_999L).workerCount)
+        val recovered = governor.evaluate(8, 8, 1, 0.87f, 32_000L)
+        assertEquals(8, recovered.workerCount)
+        assertEquals(8, recovered.maximumAllowedWorkers)
+    }
+
+    @Test fun renewedModerateThermalStatusResetsRecoveryTimer() {
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.87f, 2_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 20_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.87f, 25_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.87f, 54_999L).workerCount)
+        assertEquals(8, governor.evaluate(8, 8, 1, 0.87f, 55_000L).workerCount)
+    }
+
+    @Test fun severeThermalPauseIsImmediateButRecoveryIsDelayed() {
+        val governor = ThermalWorkerGovernor()
+        assertEquals(8, governor.evaluate(8, 8, 1, 0.30f, 0L).workerCount)
+        assertEquals(0, governor.evaluate(8, 8, 3, 1.00f, 1_000L).workerCount)
+        assertEquals(0, governor.evaluate(8, 8, 1, 0.30f, 2_000L).workerCount)
+        assertEquals(0, governor.evaluate(8, 8, 1, 0.30f, 31_999L).workerCount)
+        assertEquals(8, governor.evaluate(8, 8, 1, 0.30f, 32_000L).workerCount)
+    }
+
+    @Test fun unknownThermalStatusCanRecoverFromValidCoolHeadroom() {
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.30f, 2_000L).workerCount)
+        assertEquals(8, governor.evaluate(8, 8, ThermalWorkerPolicy.UNKNOWN, 0.30f, 32_000L).workerCount)
+    }
+
+    @Test fun headroomMustCrossRecoveryHysteresisMargin() {
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.89f, 2_000L).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.87f, 3_000L).workerCount)
+        assertEquals(8, governor.evaluate(8, 8, 1, 0.87f, 33_000L).workerCount)
+    }
+
     @Test fun missingThermalApiIsReported() {
         assertEquals("NOT AVAILABLE", ThermalWorkerPolicy.label(null))
     }

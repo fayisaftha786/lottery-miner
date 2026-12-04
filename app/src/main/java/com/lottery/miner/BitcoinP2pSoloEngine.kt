@@ -57,6 +57,7 @@ class BitcoinP2pSoloEngine(
 
     private val headerStore = BitcoinHeaderStore(File(context.filesDir, "bitcoin-mainnet-headers.dat"))
     private val thermalHeadroomSampler = ThermalHeadroomSampler()
+    private val thermalWorkerGovernor = ThermalWorkerGovernor()
     private val running = AtomicBoolean(false)
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
@@ -1352,8 +1353,13 @@ class BitcoinP2pSoloEngine(
                 cached
             }
         } else emptyMap()
-        val decision = ThermalWorkerPolicy.evaluate(
-            configuredWorkers, requested, thermal, headroom, thermalThresholds
+        val decision = thermalWorkerGovernor.evaluate(
+            configuredWorkers = configuredWorkers,
+            requestedWorkers = requested,
+            thermalStatus = thermal,
+            thermalHeadroom = headroom,
+            nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            thermalThresholds = thermalThresholds
         )
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
