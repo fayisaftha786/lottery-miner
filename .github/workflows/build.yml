@@ -52,6 +52,57 @@ jobs:
           cmake --build build/native-tests --parallel
           ctest --test-dir build/native-tests --output-on-failure
 
+      - name: Download and verify Bitcoin Core for regtest
+        env:
+          BITCOIN_CORE_VERSION: "32.1"
+        run: |
+          set -euo pipefail
+          ARCHIVE="bitcoin-${BITCOIN_CORE_VERSION}-x86_64-linux-gnu.tar.gz"
+          BASE_URL="https://bitcoincore.org/bin/bitcoin-core-${BITCOIN_CORE_VERSION}"
+          curl --fail --silent --show-error --location "${BASE_URL}/${ARCHIVE}" -o "$RUNNER_TEMP/${ARCHIVE}"
+          curl --fail --silent --show-error --location "${BASE_URL}/SHA256SUMS" -o "$RUNNER_TEMP/SHA256SUMS"
+          awk -v archive="$ARCHIVE" '$2 == archive { print }' "$RUNNER_TEMP/SHA256SUMS" > "$RUNNER_TEMP/SHA256SUMS.selected"
+          test -s "$RUNNER_TEMP/SHA256SUMS.selected"
+          (cd "$RUNNER_TEMP" && sha256sum --check SHA256SUMS.selected)
+          mkdir -p "$RUNNER_TEMP/bitcoin-core"
+          tar -xzf "$RUNNER_TEMP/$ARCHIVE" --strip-components=1 -C "$RUNNER_TEMP/bitcoin-core"
+          test -x "$RUNNER_TEMP/bitcoin-core/bin/bitcoind"
+          test -x "$RUNNER_TEMP/bitcoin-core/bin/bitcoin-cli"
+          echo "$RUNNER_TEMP/bitcoin-core/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bitcoin-core/bin/bitcoind" --version | head -1
+
+      - name: Run app block acceptance against Bitcoin Core regtest
+        env:
+          BITCOIN_CORE_REGTEST_RPC_URL: http://127.0.0.1:18443/
+          BITCOIN_CORE_REGTEST_RPC_USER: ci
+          BITCOIN_CORE_REGTEST_RPC_PASSWORD: ci-regtest-only
+        run: |
+          set -euo pipefail
+          DATADIR="$RUNNER_TEMP/bitcoin-regtest"
+          mkdir -p "$DATADIR"
+          bitcoind -regtest -server -daemon -datadir="$DATADIR" \
+            -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 \
+            -rpcuser="$BITCOIN_CORE_REGTEST_RPC_USER" \
+            -rpcpassword="$BITCOIN_CORE_REGTEST_RPC_PASSWORD"
+          cleanup() {
+            bitcoin-cli -regtest -datadir="$DATADIR" \
+              -rpcuser="$BITCOIN_CORE_REGTEST_RPC_USER" \
+              -rpcpassword="$BITCOIN_CORE_REGTEST_RPC_PASSWORD" stop >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          READY=0
+          for attempt in $(seq 1 30); do
+            if bitcoin-cli -regtest -datadir="$DATADIR" \
+              -rpcuser="$BITCOIN_CORE_REGTEST_RPC_USER" \
+              -rpcpassword="$BITCOIN_CORE_REGTEST_RPC_PASSWORD" getblockchaininfo >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          test "$READY" -eq 1
+          gradle testDebugUnitTest --tests com.lottery.miner.BitcoinCoreRegtestAcceptanceTest --no-daemon
+
       - name: Run JVM tests and lint
         run: gradle testDebugUnitTest lintDebug --no-daemon
 
