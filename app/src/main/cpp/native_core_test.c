@@ -1,5 +1,7 @@
 #include "miner_core.h"
 #include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,7 +14,68 @@ static void hex2bin(const char *hex, uint8_t *out, size_t n) {
     }
 }
 
+
+#define CONCURRENT_INIT_THREADS 16
+
+static atomic_int init_test_ready = ATOMIC_VAR_INIT(0);
+static atomic_int init_test_start = ATOMIC_VAR_INIT(0);
+
+typedef struct {
+    int passed;
+} init_test_result;
+
+static void *concurrent_init_worker(void *opaque) {
+    init_test_result *result = (init_test_result *)opaque;
+    static const char *genesis_header_hex =
+        "01000000"
+        "0000000000000000000000000000000000000000000000000000000000000000"
+        "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a"
+        "29ab5f49"
+        "ffff001d"
+        "1dac2b7c";
+    static const uint8_t expected_display[32] = {
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x19, 0xd6, 0x68, 0x9c, 0x08, 0x5a, 0xe1, 0x65, 0x83, 0x1e, 0x93,
+        0x4f, 0xf7, 0x63, 0xae, 0x46, 0xa2, 0xa6, 0xc1, 0x72, 0xb3, 0xf1, 0xb6, 0x0a, 0x8c, 0xe2, 0x6f
+    };
+
+    atomic_fetch_add_explicit(&init_test_ready, 1, memory_order_release);
+    while (atomic_load_explicit(&init_test_start, memory_order_acquire) == 0) {
+        /* Release all workers together to exercise first-use initialization. */
+    }
+
+    miner_core_init();
+    if (miner_core_selftest_ok() != 1) return NULL;
+
+    uint8_t header[80], digest[32];
+    hex2bin(genesis_header_hex, header, sizeof(header));
+    miner_sha256d_header(header, digest);
+    for (size_t i = 0; i < sizeof(digest); i++) {
+        if (digest[sizeof(digest) - 1 - i] != expected_display[i]) return NULL;
+    }
+    result->passed = 1;
+    return NULL;
+}
+
+static void test_concurrent_first_use_initialization(void) {
+    pthread_t threads[CONCURRENT_INIT_THREADS];
+    init_test_result results[CONCURRENT_INIT_THREADS] = {{0}};
+
+    for (int i = 0; i < CONCURRENT_INIT_THREADS; i++) {
+        assert(pthread_create(&threads[i], NULL, concurrent_init_worker, &results[i]) == 0);
+    }
+    while (atomic_load_explicit(&init_test_ready, memory_order_acquire) < CONCURRENT_INIT_THREADS) {
+        /* Wait until all workers are poised at the start gate. */
+    }
+    atomic_store_explicit(&init_test_start, 1, memory_order_release);
+
+    for (int i = 0; i < CONCURRENT_INIT_THREADS; i++) {
+        assert(pthread_join(threads[i], NULL) == 0);
+        assert(results[i].passed == 1);
+    }
+}
+
 int main(void) {
+    test_concurrent_first_use_initialization();
     miner_core_init();
     assert(miner_core_selftest_ok() == 1);
 
