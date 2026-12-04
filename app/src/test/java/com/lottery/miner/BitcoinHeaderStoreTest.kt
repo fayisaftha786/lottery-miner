@@ -26,6 +26,23 @@ class BitcoinHeaderStoreTest {
         assertFalse(store.matchesValidatedSnapshot(snapshot, chain))
     }
 
+    @Test fun sameSizeJournalRewriteInvalidatesSnapshotEvenWhenTimestampIsRestored() {
+        val file = tempFile()
+        assertTrue(file.createNewFile())
+        val store = BitcoinHeaderStore(file)
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val snapshot = store.captureValidatedSnapshot(chain)!!
+        val originalTimestamp = snapshot.modifiedAtMillis
+
+        // Mutate through the store, then simulate an out-of-band same-size rewrite
+        // that restores filesystem metadata. The in-process generation must catch it.
+        store.appendValidatedBatch(listOf(ByteArray(BitcoinHeaderStore.HEADER_BYTES)))
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(0L) }
+        assertTrue(file.setLastModified(originalTimestamp))
+
+        assertFalse(store.matchesValidatedSnapshot(snapshot, chain))
+    }
+
     @Test fun emptyStoreStartsAtTheCompiledMainnetGenesis() {
         val file = tempFile()
         val chain = BitcoinHeaderStore(file).loadChain(1_800_000_000L)
