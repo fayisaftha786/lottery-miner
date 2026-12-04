@@ -51,6 +51,16 @@ int main(void) {
     assert(stored == 1);
     assert(genesis_nonce == 2083236893u);
 
+    /* Native search telemetry must return the exact winning hash in display order. */
+    uint8_t best_hash_display[32];
+    stored = miner_scan_strided_with_best_hash(
+        header, 2083236893u, 1u, 1u, exact_target, &genesis_nonce, 1,
+        &best_diff, &best_nonce, &overflow, best_hash_display
+    );
+    assert(stored == 1);
+    assert(genesis_nonce == 2083236893u);
+    assert(memcmp(best_hash_display, exact_target, sizeof(best_hash_display)) == 0);
+
     /*
      * Independent SHA-256d known-answer vectors generated with Python hashlib
      * (hashlib.sha256(hashlib.sha256(header).digest()).digest()).

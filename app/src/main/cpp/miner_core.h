@@ -28,6 +28,12 @@ uint32_t miner_scan_strided(const uint8_t header[80], uint32_t start, uint32_t s
                             const uint8_t target[32], uint32_t *found, uint32_t max_found,
                             double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count);
 
+/* Same scan with the exact best hash from the batch in human/display big-endian order. */
+uint32_t miner_scan_strided_with_best_hash(const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
+                                            const uint8_t target[32], uint32_t *found, uint32_t max_found,
+                                            double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count,
+                                            uint8_t best_hash_display[32]);
+
 extern const uint32_t SHA256_K[64];
 
 #ifdef HAVE_ARM_SHA2

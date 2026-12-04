@@ -44,7 +44,12 @@ object P2pSoloState {
     @Volatile var laneHashes: List<Long> = emptyList()
     /** Physical CPU worker counters for the current/last candidate, indexed by worker ID. */
     @Volatile var workerHashes: List<Long> = emptyList()
+    /** Lowest exact SHA256d hash observed in this mining session; not necessarily a valid block. */
+    @Volatile var bestHashDisplay = ""
     @Volatile var bestHashDiff = 0.0
+    @Volatile var bestHashNonce: Long? = null
+    @Volatile var bestHashCandidateHeight = 0L
+    @Volatile var bestHashExtraNonce = 0L
     @Volatile var lastBlockHash = ""
     @Volatile var blocksAnnounced = 0
     @Volatile var blockRequestsServed = 0
@@ -170,7 +175,11 @@ object P2pSoloState {
         totalHashes = 0L
         laneHashes = List(NonceLanes.DEFAULT_LANES) { 0L }
         workerHashes = List(candidateWorkerCount) { 0L }
+        bestHashDisplay = ""
         bestHashDiff = 0.0
+        bestHashNonce = null
+        bestHashCandidateHeight = 0L
+        bestHashExtraNonce = 0L
         lastBlockHash = ""
         blocksAnnounced = 0
         blockRequestsServed = 0
@@ -223,6 +232,32 @@ object P2pSoloState {
         laneHashes = perLane.toList()
         workerHashes = perWorker.toList()
         progressedLanes = perLane.count { it > 0L }
+    }
+
+    /**
+     * Retain the smallest exact 256-bit hash seen across all candidates in this session.
+     * Hash strings are lowercase hexadecimal in conventional big-endian display order.
+     */
+    @Synchronized internal fun considerBestHash(
+        hashDisplay: String,
+        difficulty: Double,
+        nonce: Long,
+        candidateHeight: Long,
+        extraNonce: Long
+    ): Boolean {
+        require(hashDisplay.length == 64 && hashDisplay.all { it in "0123456789abcdef" }) {
+            "best SHA256d hash must be 64 lowercase hexadecimal characters"
+        }
+        require(difficulty.isFinite() && difficulty > 0.0) { "best-hash difficulty must be finite and positive" }
+        require(nonce in 0L..0xffff_ffffL) { "best-hash nonce must be uint32" }
+        require(candidateHeight > 0L && extraNonce >= 0L) { "best-hash candidate identity is invalid" }
+        if (bestHashDisplay.isNotEmpty() && hashDisplay >= bestHashDisplay) return false
+        bestHashDisplay = hashDisplay
+        bestHashDiff = difficulty
+        bestHashNonce = nonce
+        bestHashCandidateHeight = candidateHeight
+        bestHashExtraNonce = extraNonce
+        return true
     }
 
     @Synchronized internal fun applyPayoutRecord(record: MinedPayoutRecord) {
