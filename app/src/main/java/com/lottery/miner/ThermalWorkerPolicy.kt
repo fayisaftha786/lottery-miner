@@ -167,8 +167,10 @@ internal class ThermalWorkerGovernor(
         val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f
         val moderateThreshold = thermalThresholds[2]
             ?.takeIf { it.isFinite() && it >= 0f } ?: 0.90f
+        val knownCoolStatus = thermalStatus == 0 || thermalStatus == 1
+        val unknownStatusWithHeadroom = thermalStatus == ThermalWorkerPolicy.UNKNOWN && validHeadroom
         val coolEnoughToRecover =
-            (thermalStatus == 0 || thermalStatus == 1) &&
+            (knownCoolStatus || unknownStatusWithHeadroom) &&
                 (!validHeadroom || thermalHeadroom < moderateThreshold - headroomRecoveryMargin)
 
         // Any tighter limit is applied immediately. Never wait for the recovery timer
