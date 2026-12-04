@@ -951,13 +951,22 @@ class BitcoinP2pSoloEngine(
                             lastCheckedAtMillis = verification.checkedAtMillis,
                             detail = verification.detail
                         )
-                        PayoutWatchStore.update(context, updated)
+                        val saved = PayoutWatchStore.update(context, updated)
                         val latest = PayoutWatchStore.latest(context)
-                        if (latest?.blockHash == updated.blockHash) {
-                            P2pSoloState.applyPayoutRecord(updated)
-                            P2pSoloState.log("Payout watch: " + updated.status +
-                                " · " + updated.confirmations + " confirmation(s) · " +
-                                updated.sourceAgreement)
+                        val authoritative = if (saved) {
+                            PayoutWatchStore.all(context).firstOrNull {
+                                it.blockHash.equals(updated.blockHash, ignoreCase = true)
+                            }
+                        } else null
+                        if (latest?.blockHash.equals(updated.blockHash, ignoreCase = true) &&
+                            authoritative != null
+                        ) {
+                            // UI/state must reflect the store's accepted result, not a
+                            // possibly stale explorer response that lost the timestamp race.
+                            P2pSoloState.applyPayoutRecord(authoritative)
+                            P2pSoloState.log("Payout watch: " + authoritative.status +
+                                " · " + authoritative.confirmations + " confirmation(s) · " +
+                                authoritative.sourceAgreement)
                         }
                     } catch (failure: Exception) {
                         P2pSoloState.log("Payout watch check unavailable: " +
