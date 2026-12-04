@@ -65,6 +65,15 @@ static void digest_numeric_words(const uint32_t digest[8], uint32_t words[8]) {
     for (int i = 0; i < 8; i++) words[i] = __builtin_bswap32(digest[7 - i]);
 }
 
+static void numeric_words_to_display_bytes(const uint32_t words[8], uint8_t out[32]) {
+    for (int i = 0; i < 8; i++) {
+        out[4 * i] = (uint8_t)(words[i] >> 24);
+        out[4 * i + 1] = (uint8_t)(words[i] >> 16);
+        out[4 * i + 2] = (uint8_t)(words[i] >> 8);
+        out[4 * i + 3] = (uint8_t)words[i];
+    }
+}
+
 static void hash_with(compress_fn_t fn, const uint8_t header[80], uint8_t out[32]) {
     uint32_t w1[16], w2[16], w3[16], mid[8], s[8], d[8];
     for (int i = 0; i < 16; i++) w1[i] = be32(header + 4 * i);
@@ -90,7 +99,8 @@ static void hash_with(compress_fn_t fn, const uint8_t header[80], uint8_t out[32
 
 static uint32_t scan_impl(compress_fn_t fn, const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
                           const uint8_t target[32], uint32_t *found, uint32_t max_found,
-                          double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
+                          double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count,
+                          uint8_t *best_hash_display) {
     const double DIFF1 = 65535.0 * 0x1p208;
     uint32_t w1[16], w2[16], w3[16], mid[8];
     for (int i = 0; i < 16; i++) w1[i] = be32(header + 4 * i);
@@ -168,6 +178,10 @@ static uint32_t scan_impl(compress_fn_t fn, const uint8_t header[80], uint32_t s
     *best_diff = bd;
     *best_nonce = bn;
     if (overflow_count != NULL) *overflow_count = total_found - nfound;
+    if (best_hash_display != NULL) {
+        if (have_best) numeric_words_to_display_bytes(best_words, best_hash_display);
+        else memset(best_hash_display, 0, 32);
+    }
     return nfound;
 }
 
@@ -208,7 +222,7 @@ static int selftest(compress_fn_t fn) {
     hdr[76] = hdr[77] = hdr[78] = hdr[79] = 0;
     uint32_t found[4], bn, overflow = 0;
     double bd;
-    uint32_t nf = scan_impl(fn, hdr, 2083236893u - 40u, 1u, 100u, tgt, found, 4, &bd, &bn, &overflow);
+    uint32_t nf = scan_impl(fn, hdr, 2083236893u - 40u, 1u, 100u, tgt, found, 4, &bd, &bn, &overflow, NULL);
     if (nf != 1 || found[0] != 2083236893u || bn != 2083236893u) return 0;
 
     /*
@@ -276,12 +290,21 @@ void miner_sha256d_header(const uint8_t header[80], uint8_t out[32]) { hash_with
 uint32_t miner_scan(const uint8_t header[80], uint32_t start, uint32_t count,
                     const uint8_t target[32], uint32_t *found, uint32_t max_found,
                     double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
-    return scan_impl(g_fn, header, start, 1u, count, target, found, max_found, best_diff, best_nonce, overflow_count);
+    return scan_impl(g_fn, header, start, 1u, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
 }
 
 uint32_t miner_scan_strided(const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
                             const uint8_t target[32], uint32_t *found, uint32_t max_found,
                             double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
     if (stride == 0u) return 0u;
-    return scan_impl(g_fn, header, start, stride, count, target, found, max_found, best_diff, best_nonce, overflow_count);
+    return scan_impl(g_fn, header, start, stride, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
+}
+
+uint32_t miner_scan_strided_with_best_hash(const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
+                                            const uint8_t target[32], uint32_t *found, uint32_t max_found,
+                                            double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count,
+                                            uint8_t best_hash_display[32]) {
+    if (stride == 0u || best_hash_display == NULL) return 0u;
+    return scan_impl(g_fn, header, start, stride, count, target, found, max_found,
+                     best_diff, best_nonce, overflow_count, best_hash_display);
 }
