@@ -31,7 +31,12 @@ class HundredLaneSha256dScanner(
         /** Hashes completed by each physical executor worker, indexed by worker ID. */
         val workerHashes: List<Long>,
         val activeExecutionWorkers: Int,
-        val nonceSpaceCompleted: Boolean
+        val nonceSpaceCompleted: Boolean,
+        /** Lowest exact SHA256d hash observed over completed batches, in display order. */
+        val bestHashDisplay: String?,
+        /** Approximate diff1-relative difficulty for bestHashDisplay. */
+        val bestHashDifficulty: Double,
+        val bestHashNonce: Long?
     )
 
     data class FoundBlock(
@@ -72,6 +77,11 @@ class HundredLaneSha256dScanner(
         val laneHashes = AtomicLongArray(laneCount)
         val workerHashes = AtomicLongArray(workerCount)
         val activeExecutionWorkers = AtomicInteger(0)
+        // These values are protected by progressLock. Hash comparison is exact
+        // lexicographic comparison of 32-byte big-endian display-order values.
+        var bestHashDisplayBytes: ByteArray? = null
+        var bestHashDifficulty = 0.0
+        var bestHashNonce: Long? = null
         val found = AtomicReference<FoundBlock?>(null)
         val failed = AtomicReference<Throwable?>(null)
         val callbackFailure = AtomicReference<Throwable?>(null)
@@ -106,7 +116,10 @@ class HundredLaneSha256dScanner(
                         List(laneCount) { laneHashes.get(it) },
                         List(workerCount) { workerHashes.get(it) },
                         activeExecutionWorkers.get(),
-                        false
+                        false,
+                        bestHashDisplayBytes?.let(Sha256dHashOrder::toHex),
+                        bestHashDifficulty,
+                        bestHashNonce
                     ))
                 } catch (problem: Throwable) {
                     callbackFailure.compareAndSet(null, problem)
@@ -122,20 +135,36 @@ class HundredLaneSha256dScanner(
                 // fresh arrays for every small nonce batch.
                 val foundNonces = IntArray(8)
                 val best = DoubleArray(3)
+                val batchBestHashDisplay = ByteArray(32)
                 try {
                     while (!stopRequested.get() && found.get() == null && callbackFailure.get() == null) {
                         val ticket = nextBatchTicket.getAndIncrement()
                         if (ticket >= batchPlan.totalTickets) break
                         val batch = batchPlan.batchForTicket(ticket) ?: continue
-                        val countFound = Native.scanStrided(
+                        val countFound = Native.scanStridedWithBestHash(
                             header, batch.startNonce, batch.stride, batch.count,
-                            target, foundNonces, best
+                            target, foundNonces, best, batchBestHashDisplay
                         )
                         check(countFound in 0..foundNonces.size) {
                             "native strided scan failed: $countFound"
                         }
-                        // Keep total and per-lane counts atomic as one progress snapshot.
+                        check(best[0].isFinite() && best[0] > 0.0 &&
+                            best[1].isFinite() && best[1] >= 0.0 && best[1] <= 0xffff_ffffL.toDouble() &&
+                            best[1].toLong().toDouble() == best[1]
+                        ) { "native best-hash telemetry is invalid" }
+
+                        // Native code returns the exact lowest hash in this batch.
+                        // Merge it with the session scan using exact 256-bit ordering.
                         synchronized(progressLock) {
+                            val previousBest = bestHashDisplayBytes
+                            if (previousBest == null ||
+                                Sha256dHashOrder.compareDisplayOrder(batchBestHashDisplay, previousBest) < 0
+                            ) {
+                                bestHashDisplayBytes = batchBestHashDisplay.copyOf()
+                                bestHashDifficulty = best[0]
+                                bestHashNonce = best[1].toLong()
+                            }
+                            // Keep total and per-lane counts atomic as one progress snapshot.
                             total.addAndGet(batch.count.toLong())
                             laneHashes.addAndGet(batch.laneId, batch.count.toLong())
                             workerHashes.addAndGet(workerId, batch.count.toLong())
@@ -210,7 +239,10 @@ class HundredLaneSha256dScanner(
                 finalLaneHashes,
                 finalWorkerHashes,
                 activeExecutionWorkers.get(),
-                nonceSpaceCompleted
+                nonceSpaceCompleted,
+                bestHashDisplayBytes?.let(Sha256dHashOrder::toHex),
+                bestHashDifficulty,
+                bestHashNonce
             ))
         } catch (problem: Throwable) {
             callbackFailure.compareAndSet(null, problem)
