@@ -1,12 +1,12 @@
-# Lottery Miner — Android Bitcoin Mainnet P2P experiment
+# Fayiz Mining — Android Bitcoin Mainnet P2P experiment
 
-Current Android app version: **2.5.3** (versionCode **10**).
+Current Android app version: **2.5.5** (versionCode **12**).
 
-Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
+Fayiz Mining is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
 
 This is a solo-mining experiment, not a profitable replacement for ASIC hardware. A valid block requires finding a SHA-256d hash below the current Bitcoin network target. There is no shortcut equation or alternate low-difficulty target that Bitcoin nodes will accept.
 
-## Exact best-hash telemetry (v2.5.3)
+## Exact best-hash telemetry (v2.5.5)
 
 The native SHA256d scan now returns the exact lowest hash from each completed batch. The app compares 256-bit hashes in big-endian display order, retains the best result for the session, and reports its nonce, candidate height, ExtraNonce and diff1-relative difficulty. This is observational telemetry only: it does not change the Mainnet target or make an individual hash more likely to qualify as a block.
 
