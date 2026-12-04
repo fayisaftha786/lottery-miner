@@ -222,6 +222,33 @@ int main(void) {
         assert(stored == 0);
     }
 
+    /*
+     * Independent SHA-256d batch vector for the production strided scan path.
+     * Expected display hash and nonce were generated with Python hashlib,
+     * independently of miner_sha256d_header() and scan_impl().
+     */
+    for (size_t i = 0; i < sizeof(header); i++) {
+        header[i] = (uint8_t)(i * 37u + 53u);
+    }
+    memset(target, 0xff, sizeof(target));
+    const uint32_t batch_start = 0x10203040u;
+    const uint32_t batch_stride = 7u;
+    const uint32_t batch_count = 17u;
+    uint32_t batch_found[8] = {0};
+    uint8_t expected_batch_best[32];
+    hex2bin("1a7c6db2e535c79ad6aeb432d5fb43c0afaa3315c82fcd3dd8625736ffafa790",
+            expected_batch_best, sizeof(expected_batch_best));
+    stored = miner_scan_strided_with_best_hash(
+        header, batch_start, batch_stride, batch_count, target,
+        batch_found, 8, &best_diff, &best_nonce, &overflow, best_hash_display
+    );
+    assert(stored == 8);
+    assert(overflow == 9);
+    assert(best_nonce == 270545051u);
+    assert(memcmp(best_hash_display, expected_batch_best, sizeof(expected_batch_best)) == 0);
+    assert(batch_found[0] == batch_start);
+    assert(batch_found[7] == batch_start + 7u * batch_stride);
+
     /* Nonce range wraps modulo 2^32 and visits both boundary values. */
     memset(target, 0xff, sizeof(target));
     stored = miner_scan(header, UINT32_MAX, 2, target, found, 2,
