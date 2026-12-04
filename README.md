@@ -1,6 +1,6 @@
 # Lottery Miner — Android Bitcoin Mainnet P2P experiment
 
-Current Android app version: **2.5.2** (versionCode **9**).
+Current Android app version: **2.5.3** (versionCode **9**).
 
 Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
 
