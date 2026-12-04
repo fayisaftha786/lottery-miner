@@ -121,6 +121,20 @@ class BitcoinMainnetHeaderChain private constructor(
         )
     }
 
+    /**
+     * Validate an unsolicited peer announcement without mutating or persisting the
+     * selected chain. A direct extension is only a reason to pause mining when every
+     * announced header passes proof-of-work, expected difficulty, timestamp and
+     * contextual linkage checks. Competing branches still raise
+     * CompetingHeaderBranchException so callers can invoke independent reorg recovery.
+     */
+    @Synchronized
+    fun validateHeaderAnnouncement(headers: List<ByteArray>, nowSeconds: Long): Tip {
+        val extension = trimHeadersThroughCurrentTip(headers)
+        if (extension.isEmpty()) return tip()
+        return forkCopy().appendHeaders(extension, nowSeconds)
+    }
+
     /** Adds one peer headers batch after full contextual header validation. */
     @Synchronized
     fun appendHeaders(
