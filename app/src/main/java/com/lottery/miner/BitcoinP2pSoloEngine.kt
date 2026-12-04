@@ -1162,7 +1162,7 @@ class BitcoinP2pSoloEngine(
                         require(message.payload.size == 8) { "invalid ping payload" }
                         peer.send("pong", message.payload)
                     }
-                    "headers" -> handlePeerHeaders(message.payload)
+                    "headers" -> handlePeerHeaders(peer, message.payload)
                     "inv" -> {
                         val items = BitcoinP2pBlockRelay.parseInventoryPayload(message.payload)
                         if (items.any {
@@ -1225,28 +1225,50 @@ class BitcoinP2pSoloEngine(
     }
 
     @Synchronized
-    private fun handlePeerHeaders(payload: ByteArray) {
+    private fun handlePeerHeaders(peer: BitcoinP2pPeer, payload: ByteArray) {
         val headers = BitcoinP2pSync.parseHeaders(payload, verifyProofOfWork = false)
         if (headers.isEmpty()) return
         val activeChain = chain ?: return
         val oldTip = activeChain.tip()
-        val extension = activeChain.trimHeadersThroughCurrentTip(headers)
-        // Another peer may already have applied exactly the same tip while this
-        // message was queued. An empty extension is a duplicate, not a bad peer.
-        if (extension.isEmpty()) return
 
-        // A single unsolicited header announcement is not an independent quorum.
-        // Do not advance the mining tip from one peer: pause immediately and let the
-        // normal recovery path reconnect and revalidate the candidate ancestry against
-        // two network-prefix-diverse peers before any new candidate is constructed.
+        // Do not let an invalid direct extension repeatedly cancel valid work.
+        // Validate on a forked in-memory chain: no durable journal or selected tip
+        // is changed by an unsolicited announcement. A genuine competing branch
+        // still propagates CompetingHeaderBranchException to the existing reorg path.
+        val announcedTip = try {
+            activeChain.validateHeaderAnnouncement(
+                headers,
+                System.currentTimeMillis() / 1000L
+            )
+        } catch (competing: CompetingHeaderBranchException) {
+            throw competing
+        } catch (invalid: Exception) {
+            // Let the peer-reader's ordinary failure path close this peer and
+            // preserve quorum while at least two independently verified peers remain.
+            throw IllegalArgumentException(
+                "peer announced an invalid Mainnet header extension: " +
+                    (invalid.message ?: invalid.javaClass.simpleName),
+                invalid
+            )
+        }
+
+        // Another peer may already have applied exactly the same tip while this
+        // message was queued. An empty extension is a duplicate, not a new tip.
+        if (announcedTip.height == oldTip.height && announcedTip.hashDisplay == oldTip.hashDisplay) {
+            return
+        }
+
+        // A single valid unsolicited header announcement is not an independent
+        // quorum. Pause this candidate and revalidate the best-work ancestry across
+        // independent peers before constructing any new Mainnet candidate.
         quorumLost.set(true)
         tipChanged.set(true)
         P2pSoloState.peerAgreement =
-            "new header announced by one peer; independent best-work revalidation required"
-        P2pSoloState.status = "New Mainnet header announced; mining paused for peer-quorum revalidation"
+            "valid new header announced by one peer; independent best-work revalidation required"
+        P2pSoloState.status = "New valid Mainnet header announced; mining paused for peer-quorum revalidation"
         P2pSoloState.log(
-            "Peer announced a header beyond the selected tip; stale work cancelled and " +
-                "independent peer quorum revalidation required"
+            "Peer announced a consensus-valid header beyond the selected tip; " +
+                "stale work cancelled and independent peer quorum revalidation required"
         )
         scannerRef.get()?.cancel()
     }
