@@ -791,6 +791,12 @@ class MainActivity : AppCompatActivity() {
             }
             appendLine("Persistent header journal: $headerJournalReport")
             appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Best SHA256d hash this session: ${P2pSoloState.bestHashDisplay.ifBlank { "not measured" }}")
+            if (P2pSoloState.bestHashDisplay.isNotBlank()) {
+                appendLine("Best observed hash difficulty (diff1-relative): ${String.format(Locale.US, "%.6g", P2pSoloState.bestHashDiff)}")
+                appendLine("Best observed hash nonce/candidate: ${P2pSoloState.bestHashNonce}/${P2pSoloState.bestHashCandidateHeight} · ExtraNonce=${P2pSoloState.bestHashExtraNonce.toString(16)}")
+                appendLine("Best observed hash is telemetry only; it is not a block unless it meets the active network target.")
+            }
             appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
             appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
             appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
@@ -1171,6 +1177,15 @@ class MainActivity : AppCompatActivity() {
             sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
             sb.append("Total real hashes (P2P session): ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')
+            sb.append("Best SHA256d hash this session: ").append(p.bestHashDisplay.ifBlank { "not measured" }).append('\n')
+            if (p.bestHashDisplay.isNotBlank()) {
+                sb.append("Best observed hash difficulty (diff1-relative): ")
+                    .append(String.format(Locale.US, "%.6g", p.bestHashDiff))
+                    .append(" · nonce=").append(p.bestHashNonce?.toString() ?: "N/A")
+                    .append(" · candidate height=").append(p.bestHashCandidateHeight)
+                    .append(" · ExtraNonce=").append(p.bestHashExtraNonce.toString(16)).append('\n')
+                sb.append("Best observed hash is telemetry only; it is not a block unless it meets the active network target.").append('\n')
+            }
             val coveragePercent = if (p.currentCandidateExpectedHashes > 0L) {
                 p.currentCandidateHashes.toDouble() * 100.0 / p.currentCandidateExpectedHashes.toDouble()
             } else 0.0
