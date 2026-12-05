@@ -67,4 +67,49 @@ class BitcoinMiningProbabilityTest {
             BitcoinMiningProbability.probabilityWithinSeconds(difficultyOneTarget, 1.0, -1.0)
         }
     }
+
+    @Test fun rejectsNaNHashCountsAndTargetsAboveMainnetPowLimit() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.probabilityWithinHashes(difficultyOneTarget, Double.NaN)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.expectedHashes(difficultyOneTarget.shiftLeft(1))
+        }
+    }
+
+    @Test fun probabilityIsBoundedAndMonotonicAtLargeFiniteWork() {
+        val pSmall = BitcoinMiningProbability.probabilityWithinHashes(
+            difficultyOneTarget, 1.0e12
+        )
+        val pLarge = BitcoinMiningProbability.probabilityWithinHashes(
+            difficultyOneTarget, 1.0e15
+        )
+        assertTrue(pSmall in 0.0..1.0)
+        assertTrue(pLarge in 0.0..1.0)
+        assertTrue(pLarge >= pSmall)
+    }
+
+
+    @Test fun rejectsNonFiniteRateAndTimeInputs() {
+        for (rate in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                BitcoinMiningProbability.expectedSeconds(difficultyOneTarget, rate)
+            }
+        }
+        for (seconds in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                BitcoinMiningProbability.probabilityWithinSeconds(
+                    difficultyOneTarget, 1.0, seconds
+                )
+            }
+        }
+    }
+
+    @Test fun intervalFormatterHandlesNonFiniteAndInvalidValuesSafely() {
+        assertEquals("N/A", BitcoinMiningProbability.formatExpectedInterval(Double.NaN))
+        assertEquals("N/A", BitcoinMiningProbability.formatExpectedInterval(0.0))
+        assertEquals("beyond numeric range",
+            BitcoinMiningProbability.formatExpectedInterval(Double.POSITIVE_INFINITY))
+    }
+
 }
