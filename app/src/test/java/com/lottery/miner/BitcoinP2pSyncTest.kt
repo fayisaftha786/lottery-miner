@@ -22,6 +22,44 @@ class BitcoinP2pSyncTest {
         assertArrayEquals(stop, payload.copyOfRange(37, 69))
     }
 
+    @Test fun parsesGetHeadersLocatorAndStopHash() {
+        val locatorA = ByteArray(32) { it.toByte() }
+        val locatorB = ByteArray(32) { (255 - it).toByte() }
+        val stop = ByteArray(32) { (it * 3).toByte() }
+        val parsed = BitcoinP2pSync.parseGetHeadersRequest(
+            BitcoinP2pSync.buildGetHeaders(listOf(locatorA, locatorB), stop)
+        )
+        assertEquals(BitcoinP2pSync.PROTOCOL_VERSION.toLong(), parsed.protocolVersion)
+        assertEquals(2, parsed.locatorHashesInternal.size)
+        assertArrayEquals(locatorA, parsed.locatorHashesInternal[0])
+        assertArrayEquals(locatorB, parsed.locatorHashesInternal[1])
+        assertArrayEquals(stop, parsed.stopHashInternal)
+    }
+
+    @Test fun buildsAndParsesHeadersResponseWithZeroTransactionCount() {
+        val response = BitcoinP2pSync.buildHeaders(listOf(genesisHeader))
+        val parsed = BitcoinP2pSync.parseHeaders(response)
+        assertEquals(1, parsed.size)
+        assertArrayEquals(genesisHeader, parsed.single())
+        assertArrayEquals(byteArrayOf(0), BitcoinP2pSync.buildHeaders(emptyList()))
+    }
+
+    @Test fun parsesEmptyGetHeadersLocatorWithoutReadingPastStopHash() {
+        val payload = ByteArray(4) + byteArrayOf(0) + ByteArray(32)
+        val parsed = BitcoinP2pSync.parseGetHeadersRequest(payload)
+        assertTrue(parsed.locatorHashesInternal.isEmpty())
+        assertArrayEquals(ByteArray(32), parsed.stopHashInternal)
+    }
+
+    @Test fun rejectsMalformedGetHeadersPayload() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pSync.parseGetHeadersRequest(byteArrayOf(1, 2, 3))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pSync.parseGetHeadersRequest(ByteArray(36))
+        }
+    }
+
     @Test fun parsesGenesisHeaderWithZeroTransactionCount() {
         val payload = byteArrayOf(1) + genesisHeader + byteArrayOf(0)
         val headers = BitcoinP2pSync.parseHeaders(payload)

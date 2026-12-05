@@ -16,6 +16,38 @@ class BitcoinP2pCodecTest {
         val frame = BitcoinP2pCodec.encode("verack", byteArrayOf()); frame[0] = 0
         assertThrows(IllegalArgumentException::class.java) { BitcoinP2pCodec.decode(frame) }
     }
+    @Test fun supportsRegtestMagicWithoutChangingMainnetDefaults() {
+        val payload = byteArrayOf(1, 2, 3, 4)
+        val regtestFrame = BitcoinP2pCodec.encode("ping", payload, BitcoinP2pCodec.REGTEST_MAGIC)
+        assertEquals("ping", BitcoinP2pCodec.decode(regtestFrame, BitcoinP2pCodec.REGTEST_MAGIC).command)
+        assertArrayEquals(payload, BitcoinP2pCodec.decode(regtestFrame, BitcoinP2pCodec.REGTEST_MAGIC).payload)
+        assertThrows(IllegalArgumentException::class.java) { BitcoinP2pCodec.decode(regtestFrame) }
+
+        val mainnetFrame = BitcoinP2pCodec.encode("ping", payload)
+        assertEquals("ping", BitcoinP2pCodec.decode(mainnetFrame).command)
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pCodec.decode(mainnetFrame, BitcoinP2pCodec.REGTEST_MAGIC)
+        }
+    }
+
+    @Test fun parsesBip61RejectMessageAndOptionalBlockHash() {
+        val command = "block".toByteArray(Charsets.US_ASCII)
+        val reason = "bad-prevblk".toByteArray(Charsets.UTF_8)
+        val payload = byteArrayOf(command.size.toByte()) + command + byteArrayOf(0x10) +
+            byteArrayOf(reason.size.toByte()) + reason + ByteArray(32) { it.toByte() }
+        val reject = BitcoinP2pCodec.parseRejectPayload(payload)
+        assertEquals("block", reject.message)
+        assertEquals(0x10, reject.code)
+        assertEquals("bad-prevblk", reject.reason)
+        assertEquals(64, reject.dataHex.length)
+    }
+
+    @Test fun rejectsMalformedRejectPayloads() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pCodec.parseRejectPayload(byteArrayOf(5, 'b'.code.toByte()))
+        }
+    }
+
     @Test fun rejectsChecksumTampering() {
         val frame = BitcoinP2pCodec.encode("ping", ByteArray(8)); frame[24] = 1
         assertThrows(IllegalArgumentException::class.java) { BitcoinP2pCodec.decode(frame) }

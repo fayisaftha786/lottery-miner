@@ -4,17 +4,22 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-/** Bitcoin Mainnet P2P message framing and CompactSize primitives. */
+/** Bitcoin P2P message framing, network magic, reject parsing, and CompactSize primitives. */
 object BitcoinP2pCodec {
-    private val MAINNET_MAGIC = byteArrayOf(0xf9.toByte(), 0xbe.toByte(), 0xb4.toByte(), 0xd9.toByte())
+    internal val MAINNET_MAGIC = byteArrayOf(0xf9.toByte(), 0xbe.toByte(), 0xb4.toByte(), 0xd9.toByte())
+    /** Bitcoin Core regtest network magic; injectable only for isolated integration tests. */
+    internal val REGTEST_MAGIC = byteArrayOf(0xfa.toByte(), 0xbf.toByte(), 0xb5.toByte(), 0xda.toByte())
+
+    data class RejectMessage(val message: String, val code: Int, val reason: String, val dataHex: String)
     const val MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
     data class Message(val command: String, val payload: ByteArray)
 
-    fun encode(command: String, payload: ByteArray): ByteArray {
+    fun encode(command: String, payload: ByteArray, networkMagic: ByteArray = MAINNET_MAGIC): ByteArray {
+        require(networkMagic.size == 4) { "network magic must contain exactly four bytes" }
         require(command.matches(Regex("[a-zA-Z0-9]{1,12}"))) { "invalid P2P command" }
         require(payload.size <= MAX_PAYLOAD_BYTES) { "P2P payload too large" }
         val out = ByteArrayOutputStream(24 + payload.size)
-        out.write(MAINNET_MAGIC)
+        out.write(networkMagic)
         val cmd = command.toByteArray(StandardCharsets.US_ASCII)
         out.write(cmd)
         repeat(12 - cmd.size) { out.write(0) }
@@ -25,9 +30,10 @@ object BitcoinP2pCodec {
     }
 
     /** Decodes exactly one complete message; trailing bytes are rejected. */
-    fun decode(frame: ByteArray): Message {
+    fun decode(frame: ByteArray, networkMagic: ByteArray = MAINNET_MAGIC): Message {
+        require(networkMagic.size == 4) { "network magic must contain exactly four bytes" }
         require(frame.size >= 24) { "truncated P2P header" }
-        require(MAINNET_MAGIC.indices.all { frame[it] == MAINNET_MAGIC[it] }) { "wrong network magic" }
+        require(networkMagic.indices.all { frame[it] == networkMagic[it] }) { "wrong network magic" }
         val commandBytes = frame.copyOfRange(4, 16)
         val zeroAt = commandBytes.indexOf(0)
         val commandLength = if (zeroAt < 0) 12 else zeroAt
@@ -41,6 +47,36 @@ object BitcoinP2pCodec {
         val checksum = sha256d(payload).copyOfRange(0, 4)
         require((0..3).all { frame[20 + it] == checksum[it] }) { "P2P checksum mismatch" }
         return Message(command, payload)
+    }
+
+    /** Parses BIP61 reject payloads without assuming every peer sends optional hash data. */
+    fun parseRejectPayload(payload: ByteArray): RejectMessage {
+        var offset = 0
+        val (messageLength, messageLengthBytes) = decodeCompactSize(payload, offset)
+        offset += messageLengthBytes
+        require(messageLength <= 12L && messageLength <= (payload.size - offset).toLong()) {
+            "reject message command is missing or too long"
+        }
+        val message = String(payload, offset, messageLength.toInt(), StandardCharsets.US_ASCII)
+        require(message.matches(Regex("[a-zA-Z0-9]{1,12}"))) { "invalid reject message command" }
+        offset += messageLength.toInt()
+        require(offset < payload.size) { "reject reason code is missing" }
+        val code = payload[offset].toInt() and 0xff
+        offset++
+        val (reasonLength, reasonLengthBytes) = decodeCompactSize(payload, offset)
+        offset += reasonLengthBytes
+        require(reasonLength <= 1024L && reasonLength <= (payload.size - offset).toLong()) {
+            "reject reason is truncated or too long"
+        }
+        val reason = String(payload, offset, reasonLength.toInt(), StandardCharsets.UTF_8)
+            .map { if (Character.isISOControl(it)) ' ' else it }
+            .joinToString("")
+            .take(256)
+        offset += reasonLength.toInt()
+        val data = payload.copyOfRange(offset, payload.size)
+        require(data.size <= 64) { "reject optional data exceeds safe bound" }
+        val dataHex = data.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return RejectMessage(message, code, reason, dataHex)
     }
 
     fun encodeCompactSize(value: Long): ByteArray {

@@ -75,6 +75,23 @@ class P2pSoloStateTest {
         assertEquals("not evaluated", P2pSoloState.workerPolicyReason)
     }
 
+    @Test fun peerRelayAndRejectDiagnosticsResetBetweenSessions() {
+        P2pSoloState.reset(8)
+        P2pSoloState.blocksAnnounced = 3
+        P2pSoloState.blockRequestsServed = 2
+        P2pSoloState.peerRejectMessages = 1
+        P2pSoloState.lastPeerReject = "block code=16: bad-prevblk"
+        P2pSoloState.peerHeaderObserved = true
+
+        P2pSoloState.reset(8)
+
+        assertEquals(0, P2pSoloState.blocksAnnounced)
+        assertEquals(0, P2pSoloState.blockRequestsServed)
+        assertEquals(0, P2pSoloState.peerRejectMessages)
+        assertEquals("", P2pSoloState.lastPeerReject)
+        assertEquals(false, P2pSoloState.peerHeaderObserved)
+    }
+
     @Test fun candidateProgressRejectsMismatchedLaneTotals() {
         P2pSoloState.reset(8)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {

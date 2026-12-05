@@ -19,8 +19,12 @@ import java.security.SecureRandom
 class BitcoinP2pPeer(
     private val socketFactory: () -> Socket = { Socket() },
     private val connectTimeoutMs: Int = 10_000,
-    private val handshakeTimeoutMs: Int = 12_000
+    private val handshakeTimeoutMs: Int = 12_000,
+    networkMagic: ByteArray = BitcoinP2pCodec.MAINNET_MAGIC
 ) : AutoCloseable {
+    private val networkMagic = networkMagic.copyOf().also {
+        require(it.size == 4) { "network magic must contain exactly four bytes" }
+    }
     companion object {
         const val MAINNET_PORT = 8333
         const val PROTOCOL_VERSION = 70_016
@@ -265,7 +269,7 @@ class BitcoinP2pPeer(
     }
 
     fun send(command: String, payload: ByteArray) {
-        val frame = BitcoinP2pCodec.encode(command, payload)
+        val frame = BitcoinP2pCodec.encode(command, payload, networkMagic)
         synchronized(outputLock) {
             val out = output ?: error("peer is not connected")
             out.write(frame)

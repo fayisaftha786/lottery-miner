@@ -858,6 +858,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Payout detail: ${P2pSoloState.payoutDetail}")
             }
             appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
+            appendLine("Peer reject messages: ${P2pSoloState.peerRejectMessages}; latest=${P2pSoloState.lastPeerReject.ifBlank { "none" }}")
             appendLine("Peer header observed: ${P2pSoloState.peerHeaderObserved}; zero confirmations unless separately observed")
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
@@ -1251,6 +1252,8 @@ class MainActivity : AppCompatActivity() {
             }
             sb.append("P2P inv announcements: ").append(p.blocksAnnounced).append('\n')
             sb.append("Requested block payloads served: ").append(p.blockRequestsServed).append('\n')
+            sb.append("Peer reject messages: ").append(p.peerRejectMessages)
+                .append(" · latest: ").append(p.lastPeerReject.ifBlank { "none" }).append('\n')
             sb.append("Peer header observed: ").append(if (p.peerHeaderObserved) "yes (zero confirmations)" else "no").append('\n')
             sb.append("IMPORTANT: header-only verification, not a full validating node. A socket write or getdata is not acceptance or payout.")
             updateTextIfChanged(tvStats, sb.toString())

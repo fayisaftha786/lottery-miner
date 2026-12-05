@@ -53,6 +53,8 @@ object P2pSoloState {
     @Volatile var lastBlockHash = ""
     @Volatile var blocksAnnounced = 0
     @Volatile var blockRequestsServed = 0
+    @Volatile var peerRejectMessages = 0
+    @Volatile var lastPeerReject = ""
     @Volatile var peerHeaderObserved = false
     @Volatile var batteryPercent: Int? = null
     @Volatile var batteryTemperatureC: Double? = null
@@ -183,6 +185,8 @@ object P2pSoloState {
         lastBlockHash = ""
         blocksAnnounced = 0
         blockRequestsServed = 0
+        peerRejectMessages = 0
+        lastPeerReject = ""
         peerHeaderObserved = false
         batteryPercent = null
         batteryTemperatureC = null

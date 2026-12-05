@@ -18,6 +18,9 @@ object BitcoinP2pBlockRelay {
         val failedPeers: List<Int>
     )
 
+    internal data class PreparedAnnouncement(val blockHash: String, val payload: ByteArray)
+    internal data class PreparedHeadersResponse(val count: Int, val payload: ByteArray)
+
     internal data class CoinbaseDetails(
         val height: Long,
         val amountSats: Long,
@@ -35,8 +38,8 @@ object BitcoinP2pBlockRelay {
 
     fun announce(found: HundredLaneSha256dScanner.FoundBlock, peers: List<BitcoinP2pPeer>): Result {
         require(peers.isNotEmpty()) { "at least one connected Mainnet peer is required" }
-        val parsed = validateCandidateBlock(found.blockBytes)
-        val payload = buildInventoryPayload(listOf(Inventory(MSG_BLOCK, parsed.hashInternal)))
+        val prepared = prepareAnnouncement(found.blockBytes)
+        val payload = prepared.payload
         var announced = 0
         val failed = ArrayList<Int>()
         peers.forEachIndexed { index, peer ->
@@ -47,7 +50,43 @@ object BitcoinP2pBlockRelay {
                 failed.add(index)
             }
         }
-        return Result(parsed.hashDisplay, peers.size, announced, failed)
+        return Result(prepared.blockHash, peers.size, announced, failed)
+    }
+
+    /** Validate the exact serialized block and prepare the inventory vector used by production relay. */
+    internal fun prepareAnnouncement(
+        blockBytes: ByteArray,
+        enforceMainnetPowLimit: Boolean = true
+    ): PreparedAnnouncement {
+        val header = validateCandidateBlock(blockBytes, enforceMainnetPowLimit)
+        return PreparedAnnouncement(
+            header.hashDisplay,
+            buildInventoryPayload(listOf(Inventory(MSG_BLOCK, header.hashInternal)))
+        )
+    }
+
+    /**
+     * Respond to a peer's getheaders locator only when it contains this candidate's
+     * exact parent (and its optional stop hash permits the candidate). No unrelated
+     * or fabricated chain history is returned.
+     */
+    internal fun prepareHeadersResponse(
+        requestPayload: ByteArray,
+        candidateBlock: ByteArray,
+        enforceMainnetPowLimit: Boolean = true
+    ): PreparedHeadersResponse {
+        val request = BitcoinP2pSync.parseGetHeadersRequest(requestPayload)
+        val header = validateCandidateBlock(candidateBlock, enforceMainnetPowLimit)
+        val zeroStop = request.stopHashInternal.all { it == 0.toByte() }
+        val parentKnown = request.locatorHashesInternal.any {
+            it.contentEquals(header.previousHash)
+        }
+        val stopAllowsCandidate = zeroStop || request.stopHashInternal.contentEquals(header.hashInternal)
+        val responseHeaders = if (parentKnown && stopAllowsCandidate) listOf(header.raw) else emptyList()
+        return PreparedHeadersResponse(
+            responseHeaders.size,
+            BitcoinP2pSync.buildHeaders(responseHeaders)
+        )
     }
 
     /**
@@ -61,12 +100,13 @@ object BitcoinP2pBlockRelay {
         expectedHeight: Long,
         expectedHeaderPrefix: ByteArray,
         expectedCoinbaseTransaction: ByteArray,
-        payoutAddress: String
+        payoutAddress: String,
+        enforceMainnetPowLimit: Boolean = true
     ): VerifiedCandidatePayout {
         require(expectedHeight > 0L)
         require(expectedHeaderPrefix.size == 76) { "candidate header prefix must be 76 bytes" }
         require(blockBytes.size >= 81) { "candidate block is truncated" }
-        val header = BitcoinHeader.parseAndCheck(blockBytes.copyOfRange(0, 80))
+        val header = BitcoinHeader.parseAndCheck(blockBytes.copyOfRange(0, 80), enforceMainnetPowLimit)
         require(header.raw.copyOfRange(0, 76).contentEquals(expectedHeaderPrefix)) {
             "candidate header metadata changed after scanning"
         }
@@ -107,8 +147,13 @@ object BitcoinP2pBlockRelay {
         )
     }
 
-    fun serveGetData(peer: BitcoinP2pPeer, payload: ByteArray, blockBytes: ByteArray): Boolean {
-        val header = validateCandidateBlock(blockBytes)
+    fun serveGetData(
+        peer: BitcoinP2pPeer,
+        payload: ByteArray,
+        blockBytes: ByteArray,
+        enforceMainnetPowLimit: Boolean = true
+    ): Boolean {
+        val header = validateCandidateBlock(blockBytes, enforceMainnetPowLimit)
         val requested = parseInventoryPayload(payload)
         val match = requested.any {
             (it.type == MSG_BLOCK || it.type == MSG_WITNESS_BLOCK) &&
@@ -149,9 +194,12 @@ object BitcoinP2pBlockRelay {
         return result
     }
 
-    private fun validateCandidateBlock(block: ByteArray): BitcoinHeader.Parsed {
+    private fun validateCandidateBlock(
+        block: ByteArray,
+        enforceMainnetPowLimit: Boolean = true
+    ): BitcoinHeader.Parsed {
         require(block.size in 81..4_000_000) { "serialized block is outside Mainnet size bound" }
-        val header = BitcoinHeader.parseAndCheck(block.copyOfRange(0, 80))
+        val header = BitcoinHeader.parseAndCheck(block.copyOfRange(0, 80), enforceMainnetPowLimit)
         val (transactionCount, countBytes) = BitcoinP2pCodec.decodeCompactSize(block, 80)
         require(transactionCount == 1L) { "relay path accepts coinbase-only blocks only" }
         require(block.size > 80 + countBytes) { "coinbase transaction is missing" }

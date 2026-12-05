@@ -1,6 +1,6 @@
 # Lottery Miner — Android Bitcoin Mainnet P2P experiment
 
-Current Android app version: **2.5.6** (versionCode **13**).
+Current Android app version: **2.5.7** (versionCode **14**).
 
 Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
 
@@ -18,6 +18,10 @@ The native SHA256d scan now returns the exact lowest hash from each completed ba
 - Diagnostics report how many candidate addresses and distinct network groups were discovered, the attempt budget, each peer failure, and a clear network/firewall hint when two independent peers cannot be established.
 
 This improves recovery behavior but cannot bypass a mobile carrier, Wi-Fi router, DNS resolver, or firewall that blocks outbound TCP/8333. If the network blocks direct P2P, use a different network; the app must remain paused until its two-peer verification gate passes.
+
+## Real P2P block acceptance verification (v2.5.7)
+
+The CI regtest test now exercises the candidate payout/relay preflight, `inv`, optional `getheaders` response, `getdata`, and full `block` response over a real TCP connection to Bitcoin Core. It then verifies the exact candidate hash appears in Core’s active chain. The test-only regtest magic and relaxed proof-of-work ceiling are not used by the Mainnet mining path. See [the v2.5.7 verification notes](docs/V2_5_7_REAL_P2P_REGTEST_ACCEPTANCE.md).
 
 ## What the app currently does
 

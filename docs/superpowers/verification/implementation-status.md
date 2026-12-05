@@ -1,9 +1,9 @@
 # Lottery Miner — Source and Verification Status
 
 **Latest engineering update:** 2026-12-05
-**Working branch:** `fix/p2p-discovery-fallback`
-**Target app version:** 2.5.6 (versionCode 13)
-**Current status:** P2P fallback-discovery changes implemented; CI and physical-device verification pending. This is not a release approval.
+**Working branch:** `main`
+**Target app version:** 2.5.7 (versionCode 14)
+**Current status:** v2.5.7 P2P relay and regtest end-to-end verification changes implemented in the working tree; CI and physical-device verification pending. This is not a release approval.
 
 ## v2.5.6 P2P recovery work
 
@@ -81,3 +81,12 @@ The protected release signing step was skipped because the repository signing se
 - Any locally found block separately checked for peer/node acceptance, active-chain inclusion, maturity, and wallet receipt. These states must not be conflated.
 
 A green CI run proves only the jobs configured for that source commit. It does not prove long-term phone safety, live peer reliability, block acceptance, payout, profitability, or block discovery.
+
+
+## v2.5.7 real P2P block acceptance work
+
+- The regtest acceptance test is upgraded from RPC `submitblock` to an actual TCP P2P session with Bitcoin Core.
+- The candidate uses the app's payout audit and block-inventory preflight, answers a matching `getheaders` request, responds to `getdata` with the exact serialized block, and is checked in Core's active chain by exact hash.
+- Mainnet remains the default network magic and enforces the Mainnet proof-of-work limit. Regtest settings are explicit test-only arguments.
+- Runtime diagnostics now include bounded peer `reject` reason parsing. A reject message count is diagnostic, not proof of block acceptance; no message is not confirmation.
+- This update does not change the phone's hash rate or mathematical chance of finding a Mainnet block. The app remains header-only, not a full validating node.

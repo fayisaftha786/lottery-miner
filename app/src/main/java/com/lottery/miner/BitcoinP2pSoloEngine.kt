@@ -1184,6 +1184,35 @@ class BitcoinP2pSoloEngine(
                         peer.send("pong", message.payload)
                     }
                     "headers" -> handlePeerHeaders(peer, message.payload)
+                    "getheaders" -> {
+                        var served = false
+                        var response = BitcoinP2pSync.buildHeaders(emptyList())
+                        val activeTip = chain?.tip()
+                        for (block in blockCache.values.toList()) {
+                            if (block.size < 80 || activeTip == null) continue
+                            val cachedHeader = try {
+                                BitcoinHeader.parseAndCheck(block.copyOfRange(0, 80))
+                            } catch (_: Exception) {
+                                continue
+                            }
+                            // Never help a peer advance using a cached candidate whose parent
+                            // is no longer the selected, quorum-validated Mainnet tip.
+                            if (!cachedHeader.previousHash.contentEquals(activeTip.hashInternal)) continue
+                            val prepared = BitcoinP2pBlockRelay.prepareHeadersResponse(
+                                message.payload,
+                                block
+                            )
+                            if (prepared.count > 0) {
+                                response = prepared.payload
+                                served = true
+                                break
+                            }
+                        }
+                        peer.send("headers", response)
+                        if (served) {
+                            P2pSoloState.log("Peer $index requested headers from a known parent; candidate header returned")
+                        }
+                    }
                     "inv" -> {
                         val items = BitcoinP2pBlockRelay.parseInventoryPayload(message.payload)
                         if (items.any {
@@ -1211,7 +1240,14 @@ class BitcoinP2pSoloEngine(
                     }
                     "sendheaders", "sendaddrv2", "wtxidrelay", "verack" ->
                         require(message.payload.isEmpty()) { "unexpected capability payload" }
-                    "reject" -> P2pSoloState.log("Peer " + index + " sent reject message")
+                    "reject" -> {
+                        val rejection = BitcoinP2pCodec.parseRejectPayload(message.payload)
+                        P2pSoloState.peerRejectMessages++
+                        P2pSoloState.lastPeerReject =
+                            "${rejection.message} code=${rejection.code}: ${rejection.reason}" +
+                                if (rejection.dataHex.isNotBlank()) " data=${rejection.dataHex}" else ""
+                        P2pSoloState.log("Peer $index reject: ${P2pSoloState.lastPeerReject}")
+                    }
                     else -> { /* bounded, checksum-validated message not needed by this client */ }
                 }
             } catch (_: SocketTimeoutException) {
@@ -1251,6 +1287,20 @@ class BitcoinP2pSoloEngine(
         if (headers.isEmpty()) return
         val activeChain = chain ?: return
         val oldTip = activeChain.tip()
+        val knownLocalCandidateHashes = blockCache.keys.toSet()
+        val echoedLocalCandidate = headers.any { raw ->
+            try {
+                BitcoinHeader.parseAndCheck(raw).hashDisplay in knownLocalCandidateHashes
+            } catch (_: Exception) {
+                false
+            }
+        }
+        if (echoedLocalCandidate) {
+            P2pSoloState.peerHeaderObserved = true
+            P2pSoloState.log(
+                "Peer announced a header matching a locally relayed candidate; this is header observation, not block acceptance"
+            )
+        }
 
         // Do not let an invalid direct extension repeatedly cancel valid work.
         // Validate on a forked in-memory chain: no durable journal or selected tip
