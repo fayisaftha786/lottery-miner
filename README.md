@@ -1,6 +1,6 @@
 # Lottery Miner — Android Bitcoin Mainnet P2P experiment
 
-Current Android app version: **2.5.3** (versionCode **10**).
+Current Android app version: **2.5.6** (versionCode **13**).
 
 Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
 
@@ -9,6 +9,15 @@ This is a solo-mining experiment, not a profitable replacement for ASIC hardware
 ## Exact best-hash telemetry (v2.5.3)
 
 The native SHA256d scan now returns the exact lowest hash from each completed batch. The app compares 256-bit hashes in big-endian display order, retains the best result for the session, and reports its nonce, candidate height, ExtraNonce and diff1-relative difficulty. This is observational telemetry only: it does not change the Mainnet target or make an individual hash more likely to qualify as a block.
+
+## P2P discovery recovery (v2.5.6)
+
+- DNS seed results are first selected across distinct network groups, then bounded fallback addresses are added only for those already-selected groups.
+- A failed address releases its network group so the next same-group fallback can be tried; a successful peer reserves the group and cannot inflate the independent-peer quorum.
+- Each recovery pass is bounded to 24 TCP/8333 attempts across at most 12 network groups, with 5-second connect and 8-second handshake timeouts. This avoids unbounded serial connection attempts on networks that block direct Bitcoin P2P.
+- Diagnostics report how many candidate addresses and distinct network groups were discovered, the attempt budget, each peer failure, and a clear network/firewall hint when two independent peers cannot be established.
+
+This improves recovery behavior but cannot bypass a mobile carrier, Wi-Fi router, DNS resolver, or firewall that blocks outbound TCP/8333. If the network blocks direct P2P, use a different network; the app must remain paused until its two-peer verification gate passes.
 
 ## What the app currently does
 

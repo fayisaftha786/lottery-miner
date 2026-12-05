@@ -1,5 +1,22 @@
 # Lottery Miner — Source and Verification Status
 
+**Latest engineering update:** 2026-12-05
+**Working branch:** `fix/p2p-discovery-fallback`
+**Target app version:** 2.5.6 (versionCode 13)
+**Current status:** P2P fallback-discovery changes implemented; CI and physical-device verification pending. This is not a release approval.
+
+## v2.5.6 P2P recovery work
+
+- DNS candidate selection first chooses distinct network groups across all configured seeds, then appends at most one fallback IP per selected group. A failed IP can therefore be retried without counting two same-group peers toward quorum.
+- One recovery attempt is bounded to 24 address attempts across at most 12 network groups. Each socket uses a 5-second TCP connect timeout and an 8-second version/verack handshake timeout, preventing the former unbounded serial candidate scan from running through up to 128 slow handshakes.
+- Recovery logs the candidate-address count, distinct network-group count, TCP/8333 attempt budget, and each per-address failure. If quorum cannot be established, the error explicitly identifies DNS, carrier, router, or firewall restrictions as possible causes and keeps mining paused.
+- Added deterministic JVM tests for network-group diversity, same-group fallback ordering, cross-seed address deduplication, and group/fallback limits.
+
+**Verification gate:** `git diff --check` passed in the project sandbox. That sandbox does not have Java or an Android SDK installed, so no local Gradle/JVM/Android build was run there. The GitHub Actions workflow must pass before the source change can be treated as build-verified. The phone must still demonstrate two independently verified peers on its real network; the code change cannot bypass a carrier/router blocking outbound TCP/8333.
+
+---
+
+
 **Baseline audit date:** 2026-12-02  
 **Audited main commit:** `73578957308c8aba1f71ab87f395b0fa0fb1136c`  
 **Baseline app version:** 2.0 (versionCode 2)  

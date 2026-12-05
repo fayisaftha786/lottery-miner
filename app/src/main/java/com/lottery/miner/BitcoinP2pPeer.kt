@@ -36,8 +36,14 @@ class BitcoinP2pPeer(
          * the first seed fills the list can select several addresses from one
          * hosting network, which is not useful for independent-peer cross-checks.
          */
-        fun discoverCandidates(max: Int = 24): List<InetAddress> {
+        fun discoverCandidates(
+            max: Int = 24,
+            maxNetworkGroups: Int = max,
+            maxPerNetworkGroup: Int = 2
+        ): List<InetAddress> {
             require(max in 1..128)
+            require(maxNetworkGroups in 1..max)
+            require(maxPerNetworkGroup in 1..8)
             val bySeed = DNS_SEEDS.map { seed ->
                 try {
                     InetAddress.getAllByName(seed).filter { isUsableAddress(it) }
@@ -46,31 +52,83 @@ class BitcoinP2pPeer(
                     emptyList()
                 }
             }
+            return selectCandidates(
+                bySeed = bySeed,
+                max = max,
+                maxNetworkGroups = maxNetworkGroups,
+                maxPerNetworkGroup = maxPerNetworkGroup
+            )
+        }
+
+        /**
+         * Selects one address from each distinct network group first, interleaving
+         * DNS seeds. Only after that first diversity pass does it append same-group
+         * fallback addresses. The connection loop can then retry another IP from a
+         * failed group without ever counting two addresses from that group as an
+         * independent quorum.
+         *
+         * Kept pure/internal so ordering, deduplication and fallback limits can be
+         * covered deterministically by JVM tests without depending on live DNS.
+         */
+        internal fun selectCandidates(
+            bySeed: List<List<InetAddress>>,
+            max: Int,
+            maxNetworkGroups: Int,
+            maxPerNetworkGroup: Int
+        ): List<InetAddress> {
+            require(max in 1..128)
+            require(maxNetworkGroups in 1..max)
+            require(maxPerNetworkGroup in 1..8)
+            val groups = LinkedHashMap<String, MutableList<InetAddress>>()
             val seenAddresses = HashSet<String>()
-            val usedGroups = HashSet<String>()
-            val selected = ArrayList<InetAddress>(max)
             val positions = IntArray(bySeed.size)
+
+            // First pass: distinct network groups only. This preserves diversity
+            // even when the first DNS seed returns many addresses from one operator.
             var progressed = true
-            while (selected.size < max && progressed) {
+            while (groups.size < maxNetworkGroups && groups.values.sumOf { it.size } < max && progressed) {
                 progressed = false
                 for (seedIndex in bySeed.indices) {
+                    if (groups.size >= maxNetworkGroups || groups.values.sumOf { it.size } >= max) break
                     val entries = bySeed[seedIndex]
                     while (positions[seedIndex] < entries.size) {
                         val address = entries[positions[seedIndex]++]
                         val host = address.hostAddress ?: continue
                         if (!seenAddresses.add(host)) continue
                         progressed = true
-                        if (usedGroups.add(networkGroupKey(address))) {
-                            selected.add(address)
+                        val group = networkGroupKey(address)
+                        if (!groups.containsKey(group)) {
+                            groups[group] = arrayListOf(address)
                             break
                         }
                     }
                 }
             }
-            // If seeds expose fewer distinct network groups than requested, return
-            // only the diverse set; the caller must not mislabel same-netgroup peers
-            // as independent merely to fill a target connection count.
-            return selected.take(max)
+
+            // Second pass: add at most the configured number of fallback IPs to
+            // already selected groups. New groups are intentionally not introduced
+            // here, so a fallback can never silently enlarge the quorum's trust set.
+            var fallbackProgress = true
+            while (groups.values.sumOf { it.size } < max && fallbackProgress) {
+                fallbackProgress = false
+                for (seedIndex in bySeed.indices) {
+                    if (groups.values.sumOf { it.size } >= max) break
+                    val entries = bySeed[seedIndex]
+                    while (positions[seedIndex] < entries.size) {
+                        val address = entries[positions[seedIndex]++]
+                        val host = address.hostAddress ?: continue
+                        if (!seenAddresses.add(host)) continue
+                        val group = groups[networkGroupKey(address)] ?: continue
+                        if (group.size < maxPerNetworkGroup) {
+                            group.add(address)
+                            fallbackProgress = true
+                            break
+                        }
+                    }
+                }
+            }
+
+            return groups.values.flatMap { it }.take(max)
         }
 
         private fun isUsableAddress(address: InetAddress): Boolean =

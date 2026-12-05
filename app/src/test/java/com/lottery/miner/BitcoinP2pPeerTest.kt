@@ -21,4 +21,43 @@ class BitcoinP2pPeerTest {
         assertEquals(BitcoinP2pPeer.networkGroupKey(a), BitcoinP2pPeer.networkGroupKey(b))
         assertNotEquals(BitcoinP2pPeer.networkGroupKey(a), BitcoinP2pPeer.networkGroupKey(c))
     }
+
+    @Test fun candidateSelectionKeepsDiverseGroupsAndAddsBoundedFallbackAddresses() {
+        fun ip(a: Int, b: Int, c: Int, d: Int) = InetAddress.getByAddress(
+            byteArrayOf(a.toByte(), b.toByte(), c.toByte(), d.toByte())
+        )
+        val seedOne = listOf(ip(8, 8, 8, 8), ip(8, 8, 4, 4), ip(9, 9, 9, 9))
+        val seedTwo = listOf(ip(1, 1, 1, 1), ip(4, 4, 4, 4), ip(8, 8, 3, 3))
+        val seedThree = listOf(ip(9, 9, 0, 1), ip(2, 2, 2, 2))
+
+        val selected = BitcoinP2pPeer.selectCandidates(
+            bySeed = listOf(seedOne, seedTwo, seedThree),
+            max = 8,
+            maxNetworkGroups = 3,
+            maxPerNetworkGroup = 2
+        )
+
+        val groups = selected.map(BitcoinP2pPeer::networkGroupKey)
+        assertEquals(listOf("v4:8.8", "v4:8.8", "v4:1.1", "v4:9.9", "v4:9.9"), groups)
+        assertEquals(3, groups.distinct().size)
+        assertEquals(2, groups.groupingBy { it }.eachCount().getValue("v4:8.8"))
+        assertEquals(2, groups.groupingBy { it }.eachCount().getValue("v4:9.9"))
+    }
+
+    @Test fun candidateSelectionDeduplicatesAddressesAcrossSeedsAndHonorsLimits() {
+        fun ip(a: Int, b: Int, c: Int, d: Int) = InetAddress.getByAddress(
+            byteArrayOf(a.toByte(), b.toByte(), c.toByte(), d.toByte())
+        )
+        val shared = ip(8, 8, 8, 8)
+        val selected = BitcoinP2pPeer.selectCandidates(
+            bySeed = listOf(listOf(shared, ip(1, 1, 1, 1)), listOf(shared, ip(1, 1, 2, 2))),
+            max = 3,
+            maxNetworkGroups = 2,
+            maxPerNetworkGroup = 1
+        )
+
+        assertEquals(2, selected.size)
+        assertEquals(2, selected.map { it.hostAddress }.distinct().size)
+        assertEquals(2, selected.map(BitcoinP2pPeer::networkGroupKey).distinct().size)
+    }
 }

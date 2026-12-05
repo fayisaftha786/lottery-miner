@@ -15,6 +15,9 @@ This checklist is for the phone-only direct Bitcoin Mainnet P2P build. There is 
 - [ ] Header journal records are complete 80-byte headers with no uncommitted trailing bytes.
 - [ ] Disconnect a peer or disable the network: the app pauses stale work, drops quorum, and reports reconnection/revalidation rather than continuing against an unverified tip.
 - [ ] Reconnect: mining resumes only after independent peer quorum and ancestry revalidation.
+- [ ] Force the first DNS candidate in a network group to fail: the next same-group fallback is attempted, but only one successful peer from that group counts toward quorum.
+- [ ] Verify discovery diagnostics show candidate count, distinct network-group count, TCP/8333 attempt budget, and actionable errors without bypassing quorum.
+- [ ] On a network that blocks outbound TCP/8333, the bounded recovery pass reports the limitation and keeps mining paused without unbounded battery-draining retries.
 - [ ] Announced competing headers cancel the active candidate and invoke the higher-work ancestry recovery path.
 - [ ] Do not describe header validation as full block/script/UTXO validation.
 

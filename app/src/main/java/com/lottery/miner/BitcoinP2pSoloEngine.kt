@@ -32,6 +32,10 @@ class BitcoinP2pSoloEngine(
     companion object {
         private const val MIN_INDEPENDENT_PEERS = 2
         private const val MAX_PEERS = 5
+        // Bound one recovery pass: a blocked TCP/8333 route must not cause
+        // dozens of serial 10s+12s handshakes and drain the phone battery.
+        private const val MAX_PEER_CONNECTION_ATTEMPTS = 24
+        private const val MAX_PEER_NETWORK_GROUPS = 12
         private const val NONCE_BATCH = 32_768
         private const val MAX_CACHED_BLOCKS = 8
         private const val PEER_HEARTBEAT_INTERVAL_MS = 20_000L
@@ -492,20 +496,33 @@ class BitcoinP2pSoloEngine(
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
         P2pSoloState.log("Resolving Bitcoin Mainnet DNS seeds directly from the phone")
-        val candidates = BitcoinP2pPeer.discoverCandidates(128)
-        check(candidates.isNotEmpty()) { "Bitcoin DNS seeds returned no peer candidates" }
-        val successfulAddresses = ArrayList<String>()
+        val candidates = BitcoinP2pPeer.discoverCandidates(
+            max = MAX_PEER_CONNECTION_ATTEMPTS,
+            maxNetworkGroups = MAX_PEER_NETWORK_GROUPS,
+            maxPerNetworkGroup = 2
+        )
+        check(candidates.isNotEmpty()) {
+            "Bitcoin DNS seeds returned no usable peer candidates; check DNS and the phone's network connection"
+        }
+        val candidateGroups = candidates.map(BitcoinP2pPeer::networkGroupKey).distinct().size
+        P2pSoloState.log(
+            "DNS discovery returned ${candidates.size} candidate addresses across $candidateGroups network groups; " +
+                "trying direct TCP/${BitcoinP2pPeer.MAINNET_PORT} (max $MAX_PEER_CONNECTION_ATTEMPTS attempts)"
+        )
         val usedNetworkGroups = HashSet<String>()
+        var attempted = 0
         for (address in candidates) {
-            if (!running.get() || peers.size >= MAX_PEERS) break
+            if (!running.get() || peers.size >= MAX_PEERS || attempted >= MAX_PEER_CONNECTION_ATTEMPTS) break
             val networkGroup = BitcoinP2pPeer.networkGroupKey(address)
+            // A failed first address releases the group so the immediately-following
+            // fallback address can be tried. A successful peer reserves the group.
             if (!usedNetworkGroups.add(networkGroup)) continue
-            val peer = BitcoinP2pPeer()
+            val peer = BitcoinP2pPeer(connectTimeoutMs = 5_000, handshakeTimeoutMs = 8_000)
+            attempted++
             try {
                 val handshake = peer.connectAndHandshake(address)
                 peers.add(peer)
                 peerAddressByConnection[peer] = handshake.peerAddress
-                successfulAddresses.add(handshake.peerAddress)
                 P2pSoloState.peerCount = peers.size
                 P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
                 P2pSoloState.status = "Connected to " + peers.size + " direct Mainnet peer(s)"
@@ -519,7 +536,10 @@ class BitcoinP2pSoloEngine(
             }
         }
         check(peers.size >= MIN_INDEPENDENT_PEERS) {
-            "Could not connect to two independent Bitcoin Mainnet peers; connected " + peers.size
+            "Could not connect to two independent Bitcoin Mainnet peers; connected " + peers.size +
+                " after $attempted TCP/${BitcoinP2pPeer.MAINNET_PORT} attempt(s). " +
+                "A mobile carrier, Wi-Fi router, firewall, or DNS resolver may block/restrict direct Bitcoin P2P. " +
+                "Try another network; mining remains paused without two independent peers."
         }
         MinerState.connected = true
     }
