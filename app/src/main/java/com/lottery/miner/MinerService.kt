@@ -194,7 +194,7 @@ class MinerService : Service() {
 
     private fun buildStoppingNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("Lottery Miner")
+            .setContentTitle("Fayiz Mining")
             .setContentText("Stopping mining safely and releasing CPU…")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
@@ -217,7 +217,7 @@ class MinerService : Service() {
             Util.fmtRate(MinerState.hashrate) + "  ✓" + MinerState.accepted.get()
         }
         return NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("Lottery Miner")
+            .setContentTitle("Fayiz Mining")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)

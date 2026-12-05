@@ -63,7 +63,7 @@ object BitcoinCoinbaseTemplate {
         bits: Long,
         payoutAddress: String,
         extraNonce: ByteArray,
-        tag: String = "LotteryMiner/P2P"
+        tag: String = "FayizMining/P2P"
     ): Candidate = buildInternal(
         height, previousHashInternal, version, timestamp, bits, payoutAddress, extraNonce, tag,
         enforceMainnetPowLimit = true
