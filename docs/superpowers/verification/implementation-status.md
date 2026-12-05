@@ -2,8 +2,8 @@
 
 **Latest engineering update:** 2026-12-05
 **Working branch:** `main`
-**Target app version:** 2.5.7 (versionCode 14)
-**Current status:** v2.5.7 P2P relay and regtest end-to-end verification changes implemented in the working tree; CI and physical-device verification pending. This is not a release approval.
+**Target app version:** 2.5.8 (versionCode 15)
+**Current status:** v2.5.8 peer-relay availability gate implemented in the working tree; CI and physical-device verification pending. This is not a release approval.
 
 ## v2.5.6 P2P recovery work
 
@@ -86,7 +86,7 @@ A green CI run proves only the jobs configured for that source commit. It does n
 ## v2.5.7 real P2P block acceptance work
 
 - The regtest acceptance test is upgraded from RPC `submitblock` to an actual TCP P2P session with Bitcoin Core.
-- The candidate uses the app's payout audit and block-inventory preflight, answers a matching `getheaders` request, responds to `getdata` with the exact serialized block, and is checked in Core's active chain by exact hash.
+- The candidate uses the app's payout/coinbase/Merkle/PoW audit, is sent as an unsolicited P2P `block` message to Bitcoin Core, and is checked in Core's active chain by exact hash.
 - Mainnet remains the default network magic and enforces the Mainnet proof-of-work limit. Regtest settings are explicit test-only arguments.
 - Runtime diagnostics now include bounded peer `reject` reason parsing. A reject message count is diagnostic, not proof of block acceptance; no message is not confirmation.
 - This update does not change the phone's hash rate or mathematical chance of finding a Mainnet block. The app remains header-only, not a full validating node.
@@ -97,4 +97,13 @@ A green CI run proves only the jobs configured for that source commit. It does n
 - The first P2P test exposed a regtest-magic decode path bug; incoming frames now use the peer's selected network magic, with Mainnet remaining the default.
 - The next real-Core test showed that Bitcoin Core did not issue `getdata` after this non-full-node client announced `inv`. The production miner path has therefore been changed to the documented unsolicited `block` push to peers that advertise `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. The app itself still advertises no network service bits and does not pretend to be a full node.
 - Peer handshake service flags are captured, and peers used for header quorum are tracked separately from peers eligible to receive a block push. Mining is held if no block-serving peer is connected.
-- The updated regtest test now pushes the candidate over a real P2P `block` message and checks the exact hash in Bitcoin Core's active chain. This update has not yet passed CI or Mainnet device verification.
+- The updated regtest test pushes the candidate over a real P2P `block` message and checks the exact hash in Bitcoin Core's active chain. CI run #1896 passed for commit `7c18561`; physical Mainnet device verification remains separate.
+
+
+## v2.5.8 relay availability safety correction
+
+- A further source audit found that the last `NODE_NETWORK` / `NODE_NETWORK_LIMITED` peer could be removed during ancestry synchronization or a live scan while two header peers remained connected. The app could then continue hashing despite having no eligible full-node relay target.
+- A single shared gate now requires both the independent header quorum and at least one block-serving peer. It is checked before/after sync, in the mining loop, during each scan progress callback, and before candidate persistence/relay.
+- Removing the last block-serving peer marks mining paused, cancels the active scanner, and forces bounded peer reconnection plus independent ancestry revalidation.
+- Added pure unit tests for the peer gate, including the unsafe case of two header peers with zero block-serving peers.
+- App version is 2.5.8 (versionCode 15). CI and physical-device verification remain pending until the new run and a phone report complete.

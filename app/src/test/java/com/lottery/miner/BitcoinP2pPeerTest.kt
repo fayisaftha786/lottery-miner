@@ -6,6 +6,17 @@ import org.junit.Test
 import java.net.InetAddress
 
 class BitcoinP2pPeerTest {
+    @Test fun miningGateRequiresIndependentQuorumAndAtLeastOneBlockServingPeer() {
+        assertEquals(false, P2pMiningPeerGate.hasRequiredPeers(0, 2, 0))
+        assertEquals(false, P2pMiningPeerGate.hasRequiredPeers(1, 2, 1))
+        assertEquals(false, P2pMiningPeerGate.hasRequiredPeers(2, 2, 0))
+        assertEquals(true, P2pMiningPeerGate.hasRequiredPeers(2, 2, 1))
+        assertEquals(true, P2pMiningPeerGate.hasRequiredPeers(5, 2, 2))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pMiningPeerGate.hasRequiredPeers(2, 2, 3)
+        }
+    }
+
     @Test fun blockRelayCapabilityRequiresFullOrLimitedNetworkService() {
         val full = BitcoinP2pPeer.Handshake(
             peerVersion = BitcoinP2pPeer.MIN_PROTOCOL_VERSION.toLong(),

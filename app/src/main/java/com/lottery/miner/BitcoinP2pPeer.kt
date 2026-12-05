@@ -9,6 +9,23 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 
+/** Pure gate for the two independent header peers plus at least one block-serving peer. */
+internal object P2pMiningPeerGate {
+    fun hasRequiredPeers(
+        connectedPeerCount: Int,
+        minimumIndependentPeers: Int,
+        blockServingPeerCount: Int
+    ): Boolean {
+        require(connectedPeerCount >= 0)
+        require(minimumIndependentPeers >= 1)
+        require(blockServingPeerCount >= 0)
+        require(blockServingPeerCount <= connectedPeerCount) {
+            "block-serving peers cannot exceed connected peers"
+        }
+        return connectedPeerCount >= minimumIndependentPeers && blockServingPeerCount > 0
+    }
+}
+
 /**
  * Direct TCP connection to a Bitcoin Mainnet peer. All calls are blocking and
  * MUST be invoked from a worker thread, never the Android main thread.

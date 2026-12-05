@@ -126,8 +126,8 @@ class BitcoinP2pSoloEngine(
         }
         readerThreads.forEach { it.interrupt() }
         heartbeatThreads.forEach { it.interrupt() }
-        peers.clear()
         blockRelayPeers.clear()
+        peers.clear()
         peerAddressByConnection.clear()
         readerPeers.clear()
         P2pSoloState.blockRelayPeerCount = 0
@@ -159,10 +159,10 @@ class BitcoinP2pSoloEngine(
 
             var extraNonce = 1L
             while (running.get()) {
-                if (quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS) {
+                if (quorumLost.get() || !hasMiningPeerRequirements()) {
                     recoverPeerQuorum()
                     if (!running.get()) break
-                    if (peers.size < MIN_INDEPENDENT_PEERS) continue
+                    if (!hasMiningPeerRequirements()) continue
                 }
                 // Clear the previous candidate's invalidation before taking the next
                 // chain snapshot. Never clear it after template construction: a peer
@@ -243,6 +243,8 @@ class BitcoinP2pSoloEngine(
                         MinerState.totalHashes = sessionHashes
                         val externalCancelReason = when {
                             tipChanged.get() -> "Mainnet tip changed; stale candidate cancelled"
+                            blockRelayPeers.isEmpty() ->
+                                "no block-serving peer remains; relay-capable peer recovery required"
                             quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS ->
                                 "peer quorum lost; independent ancestry revalidation required"
                             !running.get() -> "miner stop requested"
@@ -306,6 +308,7 @@ class BitcoinP2pSoloEngine(
                     found != null -> "BLOCK_CANDIDATE_FOUND"
                     nonceSpaceCompleted.get() -> "FULL_NONCE_SPACE_EXHAUSTED"
                     tipChanged.get() -> "STALE_TIP_CANCELLED"
+                    blockRelayPeers.isEmpty() -> "BLOCK_RELAY_UNAVAILABLE"
                     quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS -> "PEER_QUORUM_PAUSED"
                     !running.get() -> "STOPPED"
                     P2pSoloState.pauseReason.isNotBlank() -> "SAFETY_PAUSED"
@@ -339,6 +342,7 @@ class BitcoinP2pSoloEngine(
                         ?: P2pSoloState.pauseReason.ifBlank {
                             if (terminalScanStatus == "PEER_QUORUM_PAUSED") "peer quorum loss"
                             else if (terminalScanStatus == "STALE_TIP_CANCELLED") "stale Mainnet tip"
+                            else if (terminalScanStatus == "BLOCK_RELAY_UNAVAILABLE") "block-serving peer loss"
                             else "unclassified scan interruption"
                         }
                     if (nonceSpaceCompleted.get()) {
@@ -370,13 +374,20 @@ class BitcoinP2pSoloEngine(
                     // whose previous-hash field no longer matches the active chain.
                     val currentTip = chain?.tip()
                     val candidatePreviousHash = foundBlock.blockBytes.copyOfRange(4, 36)
+                    val currentCandidateIsFresh = currentTip != null &&
+                        candidate.height == currentTip.height + 1L &&
+                        candidatePreviousHash.contentEquals(currentTip.hashInternal)
                     if (tipChanged.get() || quorumLost.get() ||
-                        peers.size < MIN_INDEPENDENT_PEERS || currentTip == null ||
-                        candidate.height != currentTip.height + 1L ||
-                        !candidatePreviousHash.contentEquals(currentTip.hashInternal)
+                        !hasMiningPeerRequirements() || !currentCandidateIsFresh
                     ) {
                         extraNonce = 1L
-                        P2pSoloState.log("Stale candidate discarded before relay; active Mainnet tip changed")
+                        val reason = when {
+                            blockRelayPeers.isEmpty() -> "no block-serving peer remained; relay was unavailable"
+                            peers.size < MIN_INDEPENDENT_PEERS || quorumLost.get() -> "independent peer quorum was lost"
+                            tipChanged.get() || !currentCandidateIsFresh -> "selected Mainnet tip changed"
+                            else -> "peer/relay safety gate was not satisfied"
+                        }
+                        P2pSoloState.log("Candidate discarded before relay: $reason")
                         continue
                     }
                     // Audit every payout-critical field before announcing anything:
@@ -394,7 +405,7 @@ class BitcoinP2pSoloEngine(
                     // immediately before persisting or relaying this candidate.
                     val postAuditTip = chain?.tip()
                     if (tipChanged.get() || quorumLost.get() ||
-                        peers.size < MIN_INDEPENDENT_PEERS || postAuditTip == null ||
+                        !hasMiningPeerRequirements() || postAuditTip == null ||
                         candidate.height != postAuditTip.height + 1L ||
                         !candidatePreviousHash.contentEquals(postAuditTip.hashInternal)
                     ) {
@@ -467,8 +478,8 @@ class BitcoinP2pSoloEngine(
             synchronized(payoutWatchSignal) { payoutWatchSignal.notifyAll() }
             payoutMonitorThread?.interrupt()
             peers.forEach { try { it.close() } catch (_: Exception) { } }
-            peers.clear()
             blockRelayPeers.clear()
+            peers.clear()
             peerAddressByConnection.clear()
             P2pSoloState.blockRelayPeerCount = 0
             P2pSoloState.peerCount = 0
@@ -516,6 +527,12 @@ class BitcoinP2pSoloEngine(
         }
         error("Stopped during $stage")
     }
+
+    private fun hasMiningPeerRequirements(): Boolean = P2pMiningPeerGate.hasRequiredPeers(
+        connectedPeerCount = peers.size,
+        minimumIndependentPeers = MIN_INDEPENDENT_PEERS,
+        blockServingPeerCount = blockRelayPeers.size
+    )
 
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
@@ -570,10 +587,9 @@ class BitcoinP2pSoloEngine(
                 "A mobile carrier, Wi-Fi router, firewall, or DNS resolver may block/restrict direct Bitcoin P2P. " +
                 "Try another network; mining remains paused without two independent peers."
         }
-        check(blockRelayPeers.isNotEmpty()) {
-            "Connected peers do not advertise NODE_NETWORK or NODE_NETWORK_LIMITED. " +
-                "The app will not start a solo scan that cannot push a valid block to a block-serving full node. " +
-                "Try a different peer/network; the app does not falsely claim full-node services."
+        check(P2pMiningPeerGate.hasRequiredPeers(peers.size, MIN_INDEPENDENT_PEERS, blockRelayPeers.size)) {
+            "Connected peers do not provide both the independent header quorum and at least one " +
+                "NODE_NETWORK/NODE_NETWORK_LIMITED block-serving peer. Mining remains paused until both are available."
         }
         P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
         MinerState.connected = true
@@ -1051,12 +1067,21 @@ class BitcoinP2pSoloEngine(
         try { peer.close() } catch (_: Exception) { }
         readerPeers.remove(peer)
         expectedPongs.remove(peer)
-        peers.remove(peer)
         blockRelayPeers.remove(peer)
+        peers.remove(peer)
         peerAddressByConnection.remove(peer)
         P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
         P2pSoloState.peerCount = peers.size
         P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
+        if (running.get() && blockRelayPeers.isEmpty()) {
+            quorumLost.set(true)
+            P2pSoloState.status =
+                "No block-serving peer remains; mining paused until a relay-capable peer reconnects"
+            P2pSoloState.peerAgreement =
+                "header quorum may remain, but no NODE_NETWORK/NODE_NETWORK_LIMITED block relay peer is connected"
+            scannerRef.get()?.cancel()
+            P2pSoloState.log("Last block-serving peer disconnected; stopping nonce search and rebuilding peer quorum")
+        }
         refreshPeerAgreementAfterDisconnect()
     }
 
@@ -1168,8 +1193,8 @@ class BitcoinP2pSoloEngine(
         MinerState.activeThreads = 0
         MinerState.connected = false
         peers.forEach { try { it.close() } catch (_: Exception) { } }
-        peers.clear()
         blockRelayPeers.clear()
+        peers.clear()
         peerAddressByConnection.clear()
         P2pSoloState.blockRelayPeerCount = 0
         readerPeers.clear()
@@ -1180,11 +1205,14 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.peerAgreement = "quorum lost; mining paused until two independent peers revalidate the selected chain"
 
         var delayMs = 2_000L
-        while (running.get() && (quorumLost.get() || peers.size < MIN_INDEPENDENT_PEERS)) {
+        while (running.get() && (quorumLost.get() || !hasMiningPeerRequirements())) {
             try {
                 P2pSoloState.status = "Recovering Bitcoin Mainnet peer connections"
                 connectToPeers()
                 val recoveredChain = synchronizeIndependentPeers()
+                check(hasMiningPeerRequirements()) {
+                    "Independent header quorum passed, but no block-serving peer survived ancestry verification; retrying peer discovery"
+                }
                 chain = recoveredChain
                 updateTipState(recoveredChain)
                 peers.forEach { it.requestHeadersAnnouncements() }
@@ -1199,8 +1227,8 @@ class BitcoinP2pSoloEngine(
             } catch (failure: Exception) {
                 P2pSoloState.log("Peer recovery attempt failed: " + (failure.message ?: failure.javaClass.simpleName))
                 peers.forEach { try { it.close() } catch (_: Exception) { } }
-                peers.clear()
                 blockRelayPeers.clear()
+                peers.clear()
                 peerAddressByConnection.clear()
                 readerPeers.clear()
                 P2pSoloState.blockRelayPeerCount = 0

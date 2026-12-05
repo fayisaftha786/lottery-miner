@@ -1,6 +1,6 @@
 # Lottery Miner — Android Bitcoin Mainnet P2P experiment
 
-Current Android app version: **2.5.7** (versionCode **14**).
+Current Android app version: **2.5.8** (versionCode **15**).
 
 Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
 
@@ -21,7 +21,11 @@ This improves recovery behavior but cannot bypass a mobile carrier, Wi-Fi router
 
 ## Real P2P block acceptance verification (v2.5.7)
 
-The CI regtest test now exercises the candidate payout/relay preflight and sends the app-generated block over a real TCP P2P connection to Bitcoin Core. It then verifies the exact candidate hash appears in Core’s active chain. The phone advertises no block-serving service; it parses remote service flags and pushes mined blocks only to peers advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. The test-only regtest magic and relaxed proof-of-work ceiling are not used by the Mainnet mining path. See [the v2.5.7 verification notes](docs/V2_5_7_REAL_P2P_REGTEST_ACCEPTANCE.md).
+The CI regtest test now exercises the candidate payout/relay preflight and sends the app-generated block over a real TCP P2P connection to Bitcoin Core. It then verifies the exact candidate hash appears in Core’s active chain. The phone advertises no block-serving service; it parses remote service flags and pushes mined blocks only to peers advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. The app requires both a two-peer verified header quorum and at least one such block-serving peer before scanning, and rechecks that requirement after peer loss and ancestry synchronization. The test-only regtest magic and relaxed proof-of-work ceiling are not used by the Mainnet mining path. See [the v2.5.7 verification notes](docs/V2_5_7_REAL_P2P_REGTEST_ACCEPTANCE.md).
+
+## Relay-peer loss safety gate (v2.5.8)
+
+The engine now requires both (1) at least two independently verified header peers and (2) at least one connected peer advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. This is rechecked after ancestry synchronization, before each scan, during hashing, and before candidate payout persistence/relay. Losing the last block-serving peer cancels the active nonce scan and triggers peer recovery, even when two header-only peers remain connected.
 
 ## What the app currently does
 
