@@ -37,7 +37,7 @@ class BitcoinP2pPeerTest {
             maxPerNetworkGroup = 2
         )
 
-        val groups = selected.map(BitcoinP2pPeer::networkGroupKey)
+        val groups = selected.map { BitcoinP2pPeer.networkGroupKey(it) }
         assertEquals(listOf("v4:8.8", "v4:8.8", "v4:1.1", "v4:9.9", "v4:9.9"), groups)
         assertEquals(3, groups.distinct().size)
         assertEquals(2, groups.groupingBy { it }.eachCount().getValue("v4:8.8"))
@@ -58,6 +58,6 @@ class BitcoinP2pPeerTest {
 
         assertEquals(2, selected.size)
         assertEquals(2, selected.map { it.hostAddress }.distinct().size)
-        assertEquals(2, selected.map(BitcoinP2pPeer::networkGroupKey).distinct().size)
+        assertEquals(2, selected.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size)
     }
 }

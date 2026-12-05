@@ -504,7 +504,7 @@ class BitcoinP2pSoloEngine(
         check(candidates.isNotEmpty()) {
             "Bitcoin DNS seeds returned no usable peer candidates; check DNS and the phone's network connection"
         }
-        val candidateGroups = candidates.map(BitcoinP2pPeer::networkGroupKey).distinct().size
+        val candidateGroups = candidates.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size
         P2pSoloState.log(
             "DNS discovery returned ${candidates.size} candidate addresses across $candidateGroups network groups; " +
                 "trying direct TCP/${BitcoinP2pPeer.MAINNET_PORT} (max $MAX_PEER_CONNECTION_ATTEMPTS attempts)"
