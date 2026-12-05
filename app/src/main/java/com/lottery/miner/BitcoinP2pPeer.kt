@@ -80,6 +80,7 @@ class BitcoinP2pPeer(
             require(maxNetworkGroups in 1..max)
             require(maxPerNetworkGroup in 1..8)
             val groups = LinkedHashMap<String, MutableList<InetAddress>>()
+            val pendingFallbacks = LinkedHashMap<String, MutableList<InetAddress>>()
             val seenAddresses = HashSet<String>()
             val positions = IntArray(bySeed.size)
 
@@ -97,11 +98,31 @@ class BitcoinP2pPeer(
                         if (!seenAddresses.add(host)) continue
                         progressed = true
                         val group = networkGroupKey(address)
-                        if (!groups.containsKey(group)) {
+                        val selectedGroup = groups[group]
+                        if (selectedGroup == null) {
                             groups[group] = arrayListOf(address)
                             break
                         }
+                        // Preserve same-group alternatives encountered while looking
+                        // for new groups; otherwise these addresses would be consumed
+                        // by the diversity pass and unavailable to the fallback pass.
+                        val queued = pendingFallbacks.getOrPut(group) { arrayListOf() }
+                        if (selectedGroup.size + queued.size < maxPerNetworkGroup) {
+                            queued.add(address)
+                        }
                     }
+                }
+            }
+
+            // Append fallbacks preserved during the first pass before scanning the
+            // remaining seed answers. Group buckets keep a primary and its backups
+            // adjacent so a failed primary can immediately try its same-group backup.
+            for ((groupKey, alternatives) in pendingFallbacks) {
+                if (groups.values.sumOf { it.size } >= max) break
+                val destination = groups[groupKey] ?: continue
+                for (alternative in alternatives) {
+                    if (destination.size >= maxPerNetworkGroup || groups.values.sumOf { it.size } >= max) break
+                    destination.add(alternative)
                 }
             }
 
