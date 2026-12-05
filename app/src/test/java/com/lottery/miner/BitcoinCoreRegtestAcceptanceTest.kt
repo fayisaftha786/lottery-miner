@@ -84,18 +84,17 @@ class BitcoinCoreRegtestAcceptanceTest {
         }
 
         // Exercise the same complete payout audit invoked before Mainnet relay.
-        val payout = BitcoinP2pBlockRelay.verifyCandidatePayout(
+        val payout = BitcoinP2pBlockRelay.verifyCandidatePayoutForRegtest(
             blockBytes = blockBytes,
             expectedHeight = height,
             expectedHeaderPrefix = candidate.headerWithoutNonce.copyOfRange(0, 76),
             expectedCoinbaseTransaction = candidate.coinbaseTransaction,
-            payoutAddress = payoutAddress,
-            enforceMainnetPowLimit = false
+            payoutAddress = payoutAddress
         )
         assertEquals(header.hashDisplay, payout.blockHash)
         assertEquals(coinbaseValue, payout.amountSats)
 
-        // Exercise the same block structure validation and inventory encoding as announce().
+        // Keep inventory framing covered as a separate relay primitive; miner broadcast below uses block push.
         val announcement = BitcoinP2pBlockRelay.prepareAnnouncement(
             blockBytes,
             enforceMainnetPowLimit = false
@@ -106,76 +105,34 @@ class BitcoinCoreRegtestAcceptanceTest {
         assertEquals(BitcoinP2pBlockRelay.MSG_BLOCK, inventory.single().type)
         assertTrue(inventory.single().hashInternal.contentEquals(header.hashInternal))
 
-        // This is a real TCP P2P session with Bitcoin Core, not submitblock RPC.
+        // This is a real TCP P2P miner broadcast to Bitcoin Core. Bitcoin's
+        // documented miner path is an unsolicited block push to a full-node peer;
+        // this lightweight client must not falsely advertise NODE_NETWORK itself.
         BitcoinP2pPeer(
             connectTimeoutMs = 5_000,
             handshakeTimeoutMs = 10_000,
             networkMagic = BitcoinP2pCodec.REGTEST_MAGIC
         ).use { peer ->
-            peer.connectAndHandshake(InetAddress.getByName("127.0.0.1"), p2pPort)
-            peer.send("inv", announcement.payload)
-            val request = awaitMatchingGetData(peer, header.hashInternal, blockBytes)
-            assertTrue(
-                "Core's getdata request did not match the candidate block",
-                BitcoinP2pBlockRelay.serveGetData(
-                    peer,
-                    request,
-                    blockBytes,
-                    enforceMainnetPowLimit = false
-                )
+            val handshake = peer.connectAndHandshake(InetAddress.getByName("127.0.0.1"), p2pPort)
+            assertTrue("Bitcoin Core regtest must advertise block-serving capability", handshake.supportsBlockServing)
+            val found = HundredLaneSha256dScanner.FoundBlock(
+                nonce = nonce,
+                blockBytes = blockBytes,
+                totalHashes = nonce + 1L,
+                elapsedSeconds = 1.0,
+                hashesPerSecond = (nonce + 1L).toDouble()
             )
+            val pushed = BitcoinP2pBlockRelay.pushUnsolicitedBlockForRegtest(found, peer)
+            assertEquals(1, pushed.attemptedPeers)
+            assertEquals(1, pushed.pushedPeers)
+            assertTrue(pushed.failedPeers.isEmpty())
+            val acceptedHash = awaitAcceptedBlockHash(rpc, height, header.hashDisplay)
+            assertEquals("Bitcoin Core must accept the exact app-generated block from the P2P block message", header.hashDisplay, acceptedHash)
+            val acceptedBlock = rpc.call("getblock", JSONArray().put(acceptedHash).put(1)) as JSONObject
+            assertEquals(height, acceptedBlock.getLong("height"))
+            assertEquals(1, acceptedBlock.getJSONArray("tx").length())
+            assertEquals(acceptedHash, acceptedBlock.getString("hash"))
         }
-
-        val acceptedHash = awaitAcceptedBlockHash(rpc, height, header.hashDisplay)
-        assertEquals("Core's active-chain block hash must equal the relayed candidate", header.hashDisplay, acceptedHash)
-        val acceptedBlock = rpc.call("getblock", JSONArray().put(acceptedHash).put(1)) as JSONObject
-        assertEquals(height, acceptedBlock.getLong("height"))
-        assertEquals(1, acceptedBlock.getJSONArray("tx").length())
-        assertEquals(acceptedHash, acceptedBlock.getString("hash"))
-    }
-
-    private fun awaitMatchingGetData(
-        peer: BitcoinP2pPeer,
-        expectedHashInternal: ByteArray,
-        candidateBlockForHeaderResponse: ByteArray
-    ): ByteArray {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        while (System.nanoTime() < deadline) {
-            val remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-                .coerceIn(1L, 30_000L).toInt()
-            val message = peer.receiveMessage(timeoutMs = remainingMillis)
-            when (message.command) {
-                "ping" -> {
-                    require(message.payload.size == 8) { "Core sent malformed ping" }
-                    peer.send("pong", message.payload)
-                }
-                "getheaders" -> {
-                    val response = BitcoinP2pBlockRelay.prepareHeadersResponse(
-                        message.payload,
-                        candidateBlockForHeaderResponse,
-                        enforceMainnetPowLimit = false
-                    )
-                    peer.send("headers", response.payload)
-                }
-                "getdata" -> {
-                    val items = BitcoinP2pBlockRelay.parseInventoryPayload(message.payload)
-                    if (items.any {
-                        it.type == BitcoinP2pBlockRelay.MSG_BLOCK ||
-                            it.type == BitcoinP2pBlockRelay.MSG_WITNESS_BLOCK
-                    } && items.any { it.hashInternal.contentEquals(expectedHashInternal) }) {
-                        return message.payload
-                    }
-                }
-                "reject" -> {
-                    val reject = BitcoinP2pCodec.parseRejectPayload(message.payload)
-                    throw AssertionError(
-                        "Bitcoin Core rejected ${reject.message} (${reject.code}): ${reject.reason}"
-                    )
-                }
-                else -> Unit // Version/capability and unrelated messages are not block acceptance.
-            }
-        }
-        throw AssertionError("Bitcoin Core did not request the announced block within 30 seconds")
     }
 
     private fun awaitAcceptedBlockHash(rpc: BitcoinCoreRpc, height: Long, expectedHash: String): String {

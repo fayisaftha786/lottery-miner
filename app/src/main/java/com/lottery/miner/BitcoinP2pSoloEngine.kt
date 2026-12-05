@@ -64,6 +64,7 @@ class BitcoinP2pSoloEngine(
     private val thermalWorkerGovernor = ThermalWorkerGovernor()
     private val running = AtomicBoolean(false)
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
+    private val blockRelayPeers = ConcurrentHashMap.newKeySet<BitcoinP2pPeer>()
     private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
     private val heartbeatThreads = CopyOnWriteArrayList<Thread>()
@@ -125,6 +126,13 @@ class BitcoinP2pSoloEngine(
         }
         readerThreads.forEach { it.interrupt() }
         heartbeatThreads.forEach { it.interrupt() }
+        peers.clear()
+        blockRelayPeers.clear()
+        peerAddressByConnection.clear()
+        readerPeers.clear()
+        P2pSoloState.blockRelayPeerCount = 0
+        P2pSoloState.peerCount = 0
+        P2pSoloState.peerAddresses = ""
         // Service teardown may call stop() again after the mining loop already
         // stopped itself. Preserve the useful failure/quorum/reorg status in that case.
         P2pSoloState.stop(if (wasRunning) "Stopped" else P2pSoloState.status)
@@ -424,13 +432,23 @@ class BitcoinP2pSoloEngine(
                     while (blockCache.size > MAX_CACHED_BLOCKS) {
                         blockCache.keys.firstOrNull()?.let { blockCache.remove(it) } ?: break
                     }
-                    val relay = BitcoinP2pBlockRelay.announce(foundBlock, peers)
-                    P2pSoloState.blocksAnnounced += relay.announcedPeers
-                    P2pSoloState.status = "Local PoW found; inv announced to " +
-                        relay.announcedPeers + "/" + relay.attemptedPeers + " peers; acceptance pending"
-                    P2pSoloState.log("Network-target block candidate " + relay.blockHash +
-                        "; coinbase pays " + verifiedPayout.amountSats + " satoshis to the configured address; " +
-                        "full block will be sent only after peer getdata")
+                    val relayPeers = blockRelayPeers.toList()
+                    if (relayPeers.isEmpty()) {
+                        P2pSoloState.status = "Local PoW found; no connected peer advertises block-serving service"
+                        P2pSoloState.log(
+                            "WARNING: candidate passed local checks but no connected peer advertises NODE_NETWORK " +
+                                "or NODE_NETWORK_LIMITED; no block payload could be relayed"
+                        )
+                    } else {
+                        val relay = BitcoinP2pBlockRelay.pushUnsolicitedBlock(foundBlock, relayPeers)
+                        P2pSoloState.blockPayloadPushes += relay.pushedPeers
+                        P2pSoloState.status = "Local PoW found; block payload pushed to " +
+                            relay.pushedPeers + "/" + relay.attemptedPeers + " full-node peer(s); acceptance pending"
+                        P2pSoloState.log("Network-target block candidate " + relay.blockHash +
+                            "; coinbase pays " + verifiedPayout.amountSats + " satoshis to the configured address; " +
+                            "unsolicited block payload pushed to " + relay.pushedPeers + "/" + relay.attemptedPeers +
+                            " advertised block-serving peer(s); network acceptance pending")
+                    }
                 MinerState.status = P2pSoloState.status
 
                 if (extraNonce == Long.MAX_VALUE) error("coinbase ExtraNonce counter exhausted")
@@ -449,6 +467,12 @@ class BitcoinP2pSoloEngine(
             synchronized(payoutWatchSignal) { payoutWatchSignal.notifyAll() }
             payoutMonitorThread?.interrupt()
             peers.forEach { try { it.close() } catch (_: Exception) { } }
+            peers.clear()
+            blockRelayPeers.clear()
+            peerAddressByConnection.clear()
+            P2pSoloState.blockRelayPeerCount = 0
+            P2pSoloState.peerCount = 0
+            P2pSoloState.peerAddresses = ""
             MinerState.running = false
             MinerState.connected = false
             MinerState.activeThreads = 0
@@ -523,11 +547,16 @@ class BitcoinP2pSoloEngine(
                 val handshake = peer.connectAndHandshake(address)
                 peers.add(peer)
                 peerAddressByConnection[peer] = handshake.peerAddress
+                if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
                 P2pSoloState.peerCount = peers.size
+                P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
                 P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
                 P2pSoloState.status = "Connected to " + peers.size + " direct Mainnet peer(s)"
-                P2pSoloState.log("P2P handshake " + handshake.peerAddress +
-                    ":" + BitcoinP2pPeer.MAINNET_PORT + " protocol " + handshake.peerVersion)
+                P2pSoloState.log(
+                    "P2P handshake ${handshake.peerAddress}:${BitcoinP2pPeer.MAINNET_PORT} " +
+                        "protocol ${handshake.peerVersion}, services=0x${java.lang.Long.toHexString(handshake.peerServices)}, " +
+                        "block-serving=${handshake.supportsBlockServing}"
+                )
             } catch (e: Exception) {
                 usedNetworkGroups.remove(networkGroup)
                 peer.close()
@@ -541,6 +570,12 @@ class BitcoinP2pSoloEngine(
                 "A mobile carrier, Wi-Fi router, firewall, or DNS resolver may block/restrict direct Bitcoin P2P. " +
                 "Try another network; mining remains paused without two independent peers."
         }
+        check(blockRelayPeers.isNotEmpty()) {
+            "Connected peers do not advertise NODE_NETWORK or NODE_NETWORK_LIMITED. " +
+                "The app will not start a solo scan that cannot push a valid block to a block-serving full node. " +
+                "Try a different peer/network; the app does not falsely claim full-node services."
+        }
+        P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
         MinerState.connected = true
     }
 
@@ -1017,7 +1052,9 @@ class BitcoinP2pSoloEngine(
         readerPeers.remove(peer)
         expectedPongs.remove(peer)
         peers.remove(peer)
+        blockRelayPeers.remove(peer)
         peerAddressByConnection.remove(peer)
+        P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
         P2pSoloState.peerCount = peers.size
         P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
         refreshPeerAgreementAfterDisconnect()
@@ -1132,7 +1169,9 @@ class BitcoinP2pSoloEngine(
         MinerState.connected = false
         peers.forEach { try { it.close() } catch (_: Exception) { } }
         peers.clear()
+        blockRelayPeers.clear()
         peerAddressByConnection.clear()
+        P2pSoloState.blockRelayPeerCount = 0
         readerPeers.clear()
         heartbeatThreads.forEach { it.interrupt() }
         expectedPongs.clear()
@@ -1161,8 +1200,10 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.log("Peer recovery attempt failed: " + (failure.message ?: failure.javaClass.simpleName))
                 peers.forEach { try { it.close() } catch (_: Exception) { } }
                 peers.clear()
+                blockRelayPeers.clear()
                 peerAddressByConnection.clear()
                 readerPeers.clear()
+                P2pSoloState.blockRelayPeerCount = 0
                 P2pSoloState.peerCount = 0
                 P2pSoloState.peerAddresses = ""
                 try { Thread.sleep(delayMs) } catch (_: InterruptedException) {

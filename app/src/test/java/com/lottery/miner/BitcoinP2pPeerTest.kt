@@ -6,6 +6,21 @@ import org.junit.Test
 import java.net.InetAddress
 
 class BitcoinP2pPeerTest {
+    @Test fun blockRelayCapabilityRequiresFullOrLimitedNetworkService() {
+        val full = BitcoinP2pPeer.Handshake(
+            peerVersion = BitcoinP2pPeer.MIN_PROTOCOL_VERSION.toLong(),
+            peerServices = BitcoinP2pPeer.NODE_NETWORK,
+            peerAddress = "127.0.0.1",
+            connectedAt = 1L
+        )
+        val limited = full.copy(peerServices = BitcoinP2pPeer.NODE_NETWORK_LIMITED)
+        val client = full.copy(peerServices = 0L)
+
+        assertEquals(true, full.supportsBlockServing)
+        assertEquals(true, limited.supportsBlockServing)
+        assertEquals(false, client.supportsBlockServing)
+    }
+
     @Test fun ipv6AddressesInSame32BitPrefixShareNetworkGroup() {
         val a = InetAddress.getByName("2600:1900:4080:bb0d::")
         val b = InetAddress.getByName("2600:1900:4020:9476::")

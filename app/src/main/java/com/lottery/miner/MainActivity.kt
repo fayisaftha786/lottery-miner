@@ -779,7 +779,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("CPU cores: ${Runtime.getRuntime().availableProcessors()}")
             appendLine("Wallet (masked): $maskedAddress")
             appendLine("Mode: Direct Bitcoin Mainnet P2P; no pool/Gateway")
-            appendLine("Peers: ${P2pSoloState.peerCount}; agreement: ${P2pSoloState.peerAgreement}")
+            appendLine("Peers: ${P2pSoloState.peerCount}; block-serving peers: ${P2pSoloState.blockRelayPeerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Peer-sync header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash.ifBlank { "not peer-synchronized" }}")
             appendLine(
                 "Saved journal validation/cache: ${P2pSoloState.headerReplayStatus} · " +
@@ -857,7 +857,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Explorer agreement: ${P2pSoloState.payoutSourceAgreement}")
                 appendLine("Payout detail: ${P2pSoloState.payoutDetail}")
             }
-            appendLine("Inv announcements/getdata blocks served: ${P2pSoloState.blocksAnnounced}/${P2pSoloState.blockRequestsServed}")
+            appendLine("Unsolicited block payload pushes sent: ${P2pSoloState.blockPayloadPushes}; incoming getdata payloads served: ${P2pSoloState.blockRequestsServed}")
             appendLine("Peer reject messages: ${P2pSoloState.peerRejectMessages}; latest=${P2pSoloState.lastPeerReject.ifBlank { "none" }}")
             appendLine("Peer header observed: ${P2pSoloState.peerHeaderObserved}; zero confirmations unless separately observed")
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
@@ -1250,7 +1250,7 @@ class MainActivity : AppCompatActivity() {
                         .format(java.util.Date(p.payoutLastCheckedAtMillis))).append('\n')
                 }
             }
-            sb.append("P2P inv announcements: ").append(p.blocksAnnounced).append('\n')
+            sb.append("Unsolicited block payload pushes sent: ").append(p.blockPayloadPushes).append('\n')
             sb.append("Requested block payloads served: ").append(p.blockRequestsServed).append('\n')
             sb.append("Peer reject messages: ").append(p.peerRejectMessages)
                 .append(" · latest: ").append(p.lastPeerReject.ifBlank { "none" }).append('\n')

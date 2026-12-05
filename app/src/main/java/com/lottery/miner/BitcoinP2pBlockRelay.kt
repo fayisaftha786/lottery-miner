@@ -18,6 +18,13 @@ object BitcoinP2pBlockRelay {
         val failedPeers: List<Int>
     )
 
+    data class UnsolicitedPushResult(
+        val blockHash: String,
+        val attemptedPeers: Int,
+        val pushedPeers: Int,
+        val failedPeers: List<Int>
+    )
+
     internal data class PreparedAnnouncement(val blockHash: String, val payload: ByteArray)
     internal data class PreparedHeadersResponse(val count: Int, val payload: ByteArray)
 
@@ -51,6 +58,49 @@ object BitcoinP2pBlockRelay {
             }
         }
         return Result(prepared.blockHash, peers.size, announced, failed)
+    }
+
+    /**
+     * Miner broadcast path: push the exact validated block to full-node peers.
+     * A successful socket write is only a relay attempt, never proof of acceptance.
+     */
+    fun pushUnsolicitedBlock(
+        found: HundredLaneSha256dScanner.FoundBlock,
+        peers: List<BitcoinP2pPeer>
+    ): UnsolicitedPushResult = pushUnsolicitedBlockInternal(
+        found.blockBytes,
+        peers,
+        enforceMainnetPowLimit = true
+    )
+
+    /** Isolated regtest-only entry point for Bitcoin Core P2P acceptance tests. */
+    internal fun pushUnsolicitedBlockForRegtest(
+        found: HundredLaneSha256dScanner.FoundBlock,
+        peer: BitcoinP2pPeer
+    ): UnsolicitedPushResult = pushUnsolicitedBlockInternal(
+        found.blockBytes,
+        listOf(peer),
+        enforceMainnetPowLimit = false
+    )
+
+    private fun pushUnsolicitedBlockInternal(
+        blockBytes: ByteArray,
+        peers: List<BitcoinP2pPeer>,
+        enforceMainnetPowLimit: Boolean
+    ): UnsolicitedPushResult {
+        require(peers.isNotEmpty()) { "at least one block-serving full-node peer is required" }
+        val header = validateCandidateBlock(blockBytes, enforceMainnetPowLimit)
+        var pushed = 0
+        val failed = ArrayList<Int>()
+        peers.forEachIndexed { index, peer ->
+            try {
+                peer.send("block", blockBytes)
+                pushed++
+            } catch (_: Exception) {
+                failed.add(index)
+            }
+        }
+        return UnsolicitedPushResult(header.hashDisplay, peers.size, pushed, failed)
     }
 
     /** Validate the exact serialized block and prepare the inventory vector used by production relay. */
@@ -100,8 +150,39 @@ object BitcoinP2pBlockRelay {
         expectedHeight: Long,
         expectedHeaderPrefix: ByteArray,
         expectedCoinbaseTransaction: ByteArray,
+        payoutAddress: String
+    ): VerifiedCandidatePayout = verifyCandidatePayoutInternal(
+        blockBytes,
+        expectedHeight,
+        expectedHeaderPrefix,
+        expectedCoinbaseTransaction,
+        payoutAddress,
+        enforceMainnetPowLimit = true
+    )
+
+    /** Regtest-only payout verification; never used by the Mainnet mining service. */
+    internal fun verifyCandidatePayoutForRegtest(
+        blockBytes: ByteArray,
+        expectedHeight: Long,
+        expectedHeaderPrefix: ByteArray,
+        expectedCoinbaseTransaction: ByteArray,
+        payoutAddress: String
+    ): VerifiedCandidatePayout = verifyCandidatePayoutInternal(
+        blockBytes,
+        expectedHeight,
+        expectedHeaderPrefix,
+        expectedCoinbaseTransaction,
+        payoutAddress,
+        enforceMainnetPowLimit = false
+    )
+
+    private fun verifyCandidatePayoutInternal(
+        blockBytes: ByteArray,
+        expectedHeight: Long,
+        expectedHeaderPrefix: ByteArray,
+        expectedCoinbaseTransaction: ByteArray,
         payoutAddress: String,
-        enforceMainnetPowLimit: Boolean = true
+        enforceMainnetPowLimit: Boolean
     ): VerifiedCandidatePayout {
         require(expectedHeight > 0L)
         require(expectedHeaderPrefix.size == 76) { "candidate header prefix must be 76 bytes" }
@@ -150,10 +231,9 @@ object BitcoinP2pBlockRelay {
     fun serveGetData(
         peer: BitcoinP2pPeer,
         payload: ByteArray,
-        blockBytes: ByteArray,
-        enforceMainnetPowLimit: Boolean = true
+        blockBytes: ByteArray
     ): Boolean {
-        val header = validateCandidateBlock(blockBytes, enforceMainnetPowLimit)
+        val header = validateCandidateBlock(blockBytes)
         val requested = parseInventoryPayload(payload)
         val match = requested.any {
             (it.type == MSG_BLOCK || it.type == MSG_WITNESS_BLOCK) &&

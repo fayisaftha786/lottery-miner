@@ -6,6 +6,7 @@ object P2pSoloState {
     @Volatile var running = false
     @Volatile var status = "Stopped"
     @Volatile var peerCount = 0
+    @Volatile var blockRelayPeerCount = 0
     @Volatile var peerAddresses = ""
     /** Peer-sync chain progress; independent quorum is reported separately. */
     @Volatile var headerHeight = 0L
@@ -51,7 +52,7 @@ object P2pSoloState {
     @Volatile var bestHashCandidateHeight = 0L
     @Volatile var bestHashExtraNonce = 0L
     @Volatile var lastBlockHash = ""
-    @Volatile var blocksAnnounced = 0
+    @Volatile var blockPayloadPushes = 0
     @Volatile var blockRequestsServed = 0
     @Volatile var peerRejectMessages = 0
     @Volatile var lastPeerReject = ""
@@ -148,6 +149,7 @@ object P2pSoloState {
         running = true
         status = "Starting direct Mainnet P2P"
         peerCount = 0
+        blockRelayPeerCount = 0
         peerAddresses = ""
         headerHeight = 0L
         headerHash = ""
@@ -183,7 +185,7 @@ object P2pSoloState {
         bestHashCandidateHeight = 0L
         bestHashExtraNonce = 0L
         lastBlockHash = ""
-        blocksAnnounced = 0
+        blockPayloadPushes = 0
         blockRequestsServed = 0
         peerRejectMessages = 0
         lastPeerReject = ""

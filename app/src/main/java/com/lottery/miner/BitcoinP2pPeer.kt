@@ -29,6 +29,8 @@ class BitcoinP2pPeer(
         const val MAINNET_PORT = 8333
         const val PROTOCOL_VERSION = 70_016
         const val MIN_PROTOCOL_VERSION = 70_001
+        const val NODE_NETWORK = 1L
+        const val NODE_NETWORK_LIMITED = 1L shl 10
         private val DNS_SEEDS = listOf(
             "seed.bitcoin.sipa.be", "dnsseed.bluematt.me",
             "seed.bitcoin.jonasschnelli.ch", "seed.btc.petertodd.net",
@@ -176,7 +178,16 @@ class BitcoinP2pPeer(
         }
     }
 
-    data class Handshake(val peerVersion: Long, val peerAddress: String, val connectedAt: Long)
+    data class Handshake(
+        val peerVersion: Long,
+        val peerServices: Long,
+        val peerAddress: String,
+        val connectedAt: Long
+    ) {
+        /** A peer may serve the complete chain or at least the recent 288 blocks. */
+        val supportsBlockServing: Boolean
+            get() = (peerServices and (NODE_NETWORK or NODE_NETWORK_LIMITED)) != 0L
+    }
     @Volatile private var socket: Socket? = null
     @Volatile private var input: InputStream? = null
     @Volatile private var output: java.io.OutputStream? = null
@@ -200,6 +211,7 @@ class BitcoinP2pPeer(
             var gotVersion = false
             var gotVerack = false
             var peerVersion = -1L
+            var peerServices = 0L
             while (!gotVersion || !gotVerack) {
                 val msg = readMessage(i)
                 when (msg.command) {
@@ -207,6 +219,7 @@ class BitcoinP2pPeer(
                         require(!gotVersion) { "duplicate version message" }
                         require(msg.payload.size >= 80) { "truncated version payload" }
                         peerVersion = uint32le(msg.payload, 0)
+                        peerServices = uint64le(msg.payload, 4)
                         require(peerVersion >= MIN_PROTOCOL_VERSION) { "peer protocol version too old" }
                         gotVersion = true
                         send("verack", byteArrayOf())
@@ -228,7 +241,12 @@ class BitcoinP2pPeer(
             // partially-read P2P frame would discard its prefix and desynchronize framing.
             // Closing the socket is the cancellation mechanism for the reader thread.
             s.soTimeout = 0
-            return Handshake(peerVersion, address.hostAddress ?: address.toString(), System.currentTimeMillis() / 1000L)
+            return Handshake(
+                peerVersion,
+                peerServices,
+                address.hostAddress ?: address.toString(),
+                System.currentTimeMillis() / 1000L
+            )
         } catch (t: Throwable) {
             close()
             throw t
@@ -333,8 +351,15 @@ class BitcoinP2pPeer(
         repeat(8) { out.write((v ushr (8 * it)).toInt() and 0xff) }
     }
     private fun uint32le(b: ByteArray, o: Int): Long {
+        require(o >= 0 && o <= b.size - 4) { "uint32 field is truncated" }
         var v = 0L
         repeat(4) { v = v or ((b[o + it].toLong() and 0xffL) shl (8 * it)) }
+        return v
+    }
+    private fun uint64le(b: ByteArray, o: Int): Long {
+        require(o >= 0 && o <= b.size - 8) { "uint64 field is truncated" }
+        var v = 0L
+        repeat(8) { v = v or ((b[o + it].toLong() and 0xffL) shl (8 * it)) }
         return v
     }
 

@@ -77,7 +77,8 @@ class P2pSoloStateTest {
 
     @Test fun peerRelayAndRejectDiagnosticsResetBetweenSessions() {
         P2pSoloState.reset(8)
-        P2pSoloState.blocksAnnounced = 3
+        P2pSoloState.blockRelayPeerCount = 2
+        P2pSoloState.blockPayloadPushes = 3
         P2pSoloState.blockRequestsServed = 2
         P2pSoloState.peerRejectMessages = 1
         P2pSoloState.lastPeerReject = "block code=16: bad-prevblk"
@@ -85,7 +86,8 @@ class P2pSoloStateTest {
 
         P2pSoloState.reset(8)
 
-        assertEquals(0, P2pSoloState.blocksAnnounced)
+        assertEquals(0, P2pSoloState.blockRelayPeerCount)
+        assertEquals(0, P2pSoloState.blockPayloadPushes)
         assertEquals(0, P2pSoloState.blockRequestsServed)
         assertEquals(0, P2pSoloState.peerRejectMessages)
         assertEquals("", P2pSoloState.lastPeerReject)

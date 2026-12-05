@@ -21,7 +21,7 @@ This improves recovery behavior but cannot bypass a mobile carrier, Wi-Fi router
 
 ## Real P2P block acceptance verification (v2.5.7)
 
-The CI regtest test now exercises the candidate payout/relay preflight, `inv`, optional `getheaders` response, `getdata`, and full `block` response over a real TCP connection to Bitcoin Core. It then verifies the exact candidate hash appears in Core’s active chain. The test-only regtest magic and relaxed proof-of-work ceiling are not used by the Mainnet mining path. See [the v2.5.7 verification notes](docs/V2_5_7_REAL_P2P_REGTEST_ACCEPTANCE.md).
+The CI regtest test now exercises the candidate payout/relay preflight and sends the app-generated block over a real TCP P2P connection to Bitcoin Core. It then verifies the exact candidate hash appears in Core’s active chain. The phone advertises no block-serving service; it parses remote service flags and pushes mined blocks only to peers advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. The test-only regtest magic and relaxed proof-of-work ceiling are not used by the Mainnet mining path. See [the v2.5.7 verification notes](docs/V2_5_7_REAL_P2P_REGTEST_ACCEPTANCE.md).
 
 ## What the app currently does
 

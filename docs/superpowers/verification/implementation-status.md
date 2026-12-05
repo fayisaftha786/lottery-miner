@@ -90,3 +90,11 @@ A green CI run proves only the jobs configured for that source commit. It does n
 - Mainnet remains the default network magic and enforces the Mainnet proof-of-work limit. Regtest settings are explicit test-only arguments.
 - Runtime diagnostics now include bounded peer `reject` reason parsing. A reject message count is diagnostic, not proof of block acceptance; no message is not confirmation.
 - This update does not change the phone's hash rate or mathematical chance of finding a Mainnet block. The app remains header-only, not a full validating node.
+
+
+### v2.5.7 relay correction after CI evidence
+
+- The first P2P test exposed a regtest-magic decode path bug; incoming frames now use the peer's selected network magic, with Mainnet remaining the default.
+- The next real-Core test showed that Bitcoin Core did not issue `getdata` after this non-full-node client announced `inv`. The production miner path has therefore been changed to the documented unsolicited `block` push to peers that advertise `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. The app itself still advertises no network service bits and does not pretend to be a full node.
+- Peer handshake service flags are captured, and peers used for header quorum are tracked separately from peers eligible to receive a block push. Mining is held if no block-serving peer is connected.
+- The updated regtest test now pushes the candidate over a real P2P `block` message and checks the exact hash in Bitcoin Core's active chain. This update has not yet passed CI or Mainnet device verification.
