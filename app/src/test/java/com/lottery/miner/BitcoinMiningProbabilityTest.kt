@@ -67,4 +67,26 @@ class BitcoinMiningProbabilityTest {
             BitcoinMiningProbability.probabilityWithinSeconds(difficultyOneTarget, 1.0, -1.0)
         }
     }
+
+    @Test fun rejectsNaNHashCountsAndTargetsAboveMainnetPowLimit() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.probabilityWithinHashes(difficultyOneTarget, Double.NaN)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinMiningProbability.expectedHashes(difficultyOneTarget.shiftLeft(1))
+        }
+    }
+
+    @Test fun probabilityIsBoundedAndMonotonicAtLargeFiniteWork() {
+        val pSmall = BitcoinMiningProbability.probabilityWithinHashes(
+            difficultyOneTarget, 1.0e12
+        )
+        val pLarge = BitcoinMiningProbability.probabilityWithinHashes(
+            difficultyOneTarget, 1.0e15
+        )
+        assertTrue(pSmall in 0.0..1.0)
+        assertTrue(pLarge in 0.0..1.0)
+        assertTrue(pLarge >= pSmall)
+    }
+
 }
