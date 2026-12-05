@@ -89,4 +89,27 @@ class BitcoinMiningProbabilityTest {
         assertTrue(pLarge >= pSmall)
     }
 
+
+    @Test fun rejectsNonFiniteRateAndTimeInputs() {
+        for (rate in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                BitcoinMiningProbability.expectedSeconds(difficultyOneTarget, rate)
+            }
+        }
+        for (seconds in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                BitcoinMiningProbability.probabilityWithinSeconds(
+                    difficultyOneTarget, 1.0, seconds
+                )
+            }
+        }
+    }
+
+    @Test fun intervalFormatterHandlesNonFiniteAndInvalidValuesSafely() {
+        assertEquals("N/A", BitcoinMiningProbability.formatExpectedInterval(Double.NaN))
+        assertEquals("N/A", BitcoinMiningProbability.formatExpectedInterval(0.0))
+        assertEquals("beyond numeric range",
+            BitcoinMiningProbability.formatExpectedInterval(Double.POSITIVE_INFINITY))
+    }
+
 }
