@@ -30,6 +30,15 @@ class BitcoinP2pCodecTest {
         }
     }
 
+    @Test fun mainnetMagicRemainsThePeerConstructorDefault() {
+        // The default codec must keep Mainnet framing; Regtest must be opt-in.
+        val payload = byteArrayOf(0x41, 0x42)
+        val mainnet = BitcoinP2pCodec.encode("verack", payload)
+        assertArrayEquals(BitcoinP2pCodec.MAINNET_MAGIC, mainnet.copyOfRange(0, 4))
+        val regtest = BitcoinP2pCodec.encode("verack", payload, BitcoinP2pCodec.REGTEST_MAGIC)
+        assertArrayEquals(BitcoinP2pCodec.REGTEST_MAGIC, regtest.copyOfRange(0, 4))
+    }
+
     @Test fun parsesBip61RejectMessageAndOptionalBlockHash() {
         val command = "block".toByteArray(Charsets.US_ASCII)
         val reason = "bad-prevblk".toByteArray(Charsets.UTF_8)

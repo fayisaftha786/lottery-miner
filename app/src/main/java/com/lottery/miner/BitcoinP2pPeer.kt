@@ -285,7 +285,7 @@ class BitcoinP2pPeer(
         val frame = ByteArray(24 + size.toInt())
         System.arraycopy(header, 0, frame, 0, 24)
         if (size > 0) readFully(stream, frame, 24, size.toInt())
-        return BitcoinP2pCodec.decode(frame)
+        return BitcoinP2pCodec.decode(frame, networkMagic)
     }
 
     private fun readFully(stream: InputStream, target: ByteArray, offset: Int = 0, length: Int = target.size) {
