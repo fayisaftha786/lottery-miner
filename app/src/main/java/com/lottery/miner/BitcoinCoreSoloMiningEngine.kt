@@ -77,6 +77,7 @@ class BitcoinCoreSoloMiningEngine(
         if (!running.compareAndSet(false, true)) return false
         stopRequested.set(false)
         safetyPauseReason.set(null)
+        lastProgress.set(null)
         val thread = Thread({ runLoop() }, "bitcoin-core-solo-miner").apply {
             isDaemon = false
             priority = Thread.NORM_PRIORITY - 1
