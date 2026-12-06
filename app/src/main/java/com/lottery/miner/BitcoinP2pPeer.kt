@@ -9,6 +9,18 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 
+/** Advisory peer-height gate. This is never a substitute for validating header proof-of-work. */
+internal object P2pPeerHeightGate {
+    fun hasAcceptableLag(
+        advertisedHeight: Long,
+        validatedTipHeight: Long,
+        maximumLag: Long
+    ): Boolean {
+        require(advertisedHeight >= 0L && validatedTipHeight >= 0L && maximumLag >= 0L)
+        return advertisedHeight <= validatedTipHeight + maximumLag
+    }
+}
+
 /** Pure gate for the two independent header peers plus at least one block-serving peer. */
 internal object P2pMiningPeerGate {
     fun hasRequiredPeers(
