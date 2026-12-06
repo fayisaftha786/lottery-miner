@@ -137,6 +137,9 @@ class MinerService : Service() {
         )
         if (engine != null || p2pEngine != null || coreEngine != null) return
 
+        MinerState.running = true
+        MinerState.status = "Bitcoin Core RPC preflight starting"
+        CoreSoloState.reset()
         try {
             val saved = BitcoinCoreRpcConfigStore(applicationContext).load()
                 ?: throw IllegalStateException("Bitcoin Core RPC settings are not configured")
