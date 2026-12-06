@@ -24,7 +24,7 @@ class BitcoinCoreBlockTemplateTest {
 
         val nonce = findRegtestNonce(candidate)
         val block = candidate.serializeBlock(nonce)
-        assertEquals(80, block.size.let { 80 })
+        assertArrayEquals(candidate.headerForNonce(nonce), block.copyOfRange(0, 80))
         assertTrue(block.size > candidate.coinbaseTransaction.size + 80)
         assertEquals(candidate.hashDisplay(nonce), BitcoinHeader.parseAndCheck(block.copyOfRange(0, 80), false).hashDisplay)
     }
