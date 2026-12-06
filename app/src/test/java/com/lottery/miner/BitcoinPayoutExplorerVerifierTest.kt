@@ -1,5 +1,7 @@
 package com.lottery.miner
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -32,6 +34,42 @@ class BitcoinPayoutExplorerVerifierTest {
     ) = BitcoinPayoutExplorerVerifier.combine(
         first, second, expectedBlockHeight, expectedBlockHash
     )
+
+    @Test fun acceptsLegacySinglePayoutOutput() {
+        val outputs = JSONArray().put(
+            JSONObject().put("scriptpubkey", "0014" + "11".repeat(20)).put("value", 5_000_000_000L)
+        )
+        assertTrue(BitcoinPayoutExplorerVerifier.hasMatchingPayoutOutputs(
+            outputs, "0014" + "11".repeat(20), 5_000_000_000L
+        ))
+    }
+
+    @Test fun acceptsPayoutPlusZeroValueSegwitWitnessCommitment() {
+        val outputs = JSONArray()
+            .put(JSONObject().put("scriptpubkey", "0014" + "11".repeat(20)).put("value", 5_000_000_000L))
+            .put(JSONObject().put("scriptpubkey", "6a24aa21a9ed" + "ab".repeat(32)).put("value", 0L))
+        assertTrue(BitcoinPayoutExplorerVerifier.hasMatchingPayoutOutputs(
+            outputs, "0014" + "11".repeat(20), 5_000_000_000L
+        ))
+    }
+
+    @Test fun rejectsUnknownAdditionalCoinbaseOutput() {
+        val outputs = JSONArray()
+            .put(JSONObject().put("scriptpubkey", "0014" + "11".repeat(20)).put("value", 5_000_000_000L))
+            .put(JSONObject().put("scriptpubkey", "6a04deadbeef").put("value", 0L))
+        assertFalse(BitcoinPayoutExplorerVerifier.hasMatchingPayoutOutputs(
+            outputs, "0014" + "11".repeat(20), 5_000_000_000L
+        ))
+    }
+
+    @Test fun rejectsDuplicatePayoutOutputs() {
+        val outputs = JSONArray()
+            .put(JSONObject().put("scriptpubkey", "0014" + "11".repeat(20)).put("value", 5_000_000_000L))
+            .put(JSONObject().put("scriptpubkey", "0014" + "11".repeat(20)).put("value", 5_000_000_000L))
+        assertFalse(BitcoinPayoutExplorerVerifier.hasMatchingPayoutOutputs(
+            outputs, "0014" + "11".repeat(20), 5_000_000_000L
+        ))
+    }
 
     @Test fun bothExplorersAgreeAtNinetyNineConfirmationsMeansStillImmature() {
         val result = combine(

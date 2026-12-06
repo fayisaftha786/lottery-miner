@@ -135,6 +135,68 @@ class BitcoinCoreRegtestAcceptanceTest {
         }
     }
 
+
+    @Test
+    fun bitcoinCoreTemplateBuildsAndSubmitsAnExactBlockThroughJsonRpc() {
+        val rpcUrl = System.getenv("BITCOIN_CORE_REGTEST_RPC_URL")
+        assumeTrue(
+            "Bitcoin Core regtest RPC is not configured; this integration test is intentionally skipped",
+            !rpcUrl.isNullOrBlank()
+        )
+        val rpc = BitcoinCoreRpcClient(
+            endpoint = requireNotNull(rpcUrl),
+            username = System.getenv("BITCOIN_CORE_REGTEST_RPC_USER") ?: "ci",
+            password = System.getenv("BITCOIN_CORE_REGTEST_RPC_PASSWORD") ?: "ci-regtest-only"
+        )
+        val templateJson = rpc.getBlockTemplate()
+        val template = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson)
+        val payoutAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        val candidate = template.buildCandidate(
+            payoutAddress = payoutAddress,
+            extraNonce = byteArrayOf(0x4c, 0x4d, 0x33, 0x01, 0x02, 0x03, 0x04, 0x05),
+            tag = "LotteryMiner/v3"
+        )
+
+        var nonce: Long? = null
+        for (value in 0L..128L) {
+            try {
+                BitcoinHeader.parseAndCheck(candidate.headerForNonce(value), enforceMainnetPowLimit = false)
+                nonce = value
+                break
+            } catch (_: IllegalArgumentException) {
+                // Regtest's easy target normally succeeds quickly; no Mainnet target is changed.
+            }
+        }
+        val foundNonce = requireNotNull(nonce) {
+            "Regtest target was not reached in 129 deterministic nonce attempts"
+        }
+        val blockBytes = candidate.serializeBlock(foundNonce)
+        val expectedHash = candidate.hashDisplay(foundNonce)
+
+        val rejection = rpc.submitBlock(blockBytes)
+        assertEquals("Bitcoin Core rejected the block assembled from its own template", null, rejection)
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        var active = false
+        var lastObserved = "block not yet visible at height ${template.height}"
+        while (System.nanoTime() < deadline) {
+            try {
+                active = rpc.isInActiveChain(template.height, expectedHash)
+                if (active) break
+                lastObserved = "active-chain hash at height ${template.height} differs from ${expectedHash}"
+            } catch (failure: Exception) {
+                lastObserved = failure.message ?: failure.javaClass.simpleName
+            }
+            Thread.sleep(250L)
+        }
+        assertTrue("Bitcoin Core did not place the exact submitted block on its active chain: $lastObserved", active)
+
+        val acceptedBlock = rpc.call("getblock", JSONArray().put(expectedHash).put(1)) as JSONObject
+        assertEquals(template.height, acceptedBlock.getLong("height"))
+        assertEquals(expectedHash, acceptedBlock.getString("hash"))
+        assertEquals(candidate.transactionCount, acceptedBlock.getJSONArray("tx").length())
+    }
+
     private fun awaitAcceptedBlockHash(rpc: BitcoinCoreRpc, height: Long, expectedHash: String): String {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         var lastFailure = "block not yet visible in active chain"

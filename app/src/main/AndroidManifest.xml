@@ -27,7 +27,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started on-device SHA-256d Bitcoin Mainnet P2P header sync, candidate mining, and block relay" />
+                android:value="User-started on-device Bitcoin Mainnet SHA-256d mining using direct peer-to-peer networking" />
         </service>
     </application>
 </manifest>

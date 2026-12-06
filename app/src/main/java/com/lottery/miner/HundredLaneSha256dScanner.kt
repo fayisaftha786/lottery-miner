@@ -66,7 +66,7 @@ class HundredLaneSha256dScanner(
         stopRequested.set(true)
     }
 
-    fun scan(candidate: BitcoinCoinbaseTemplate.Candidate, onProgress: (Progress) -> Unit = {}): FoundBlock? {
+    fun scan(candidate: BitcoinWorkCandidate, onProgress: (Progress) -> Unit = {}): FoundBlock? {
         check(scanStarted.compareAndSet(false, true)) { "scanner instances are single-use" }
         check(Native.initCore() >= 0) { "native SHA256d self-test failed" }
 

@@ -1,5 +1,6 @@
 package com.lottery.miner
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -76,15 +77,8 @@ internal object BitcoinPayoutExplorerVerifier {
 
         val outputs = tx.optJSONArray("vout")
             ?: return SourceSnapshot(source, true, false, false, error = "Transaction response has no outputs")
-        if (outputs.length() != 1) {
-            return SourceSnapshot(source, true, false, false, error = "Coinbase-only payout must have exactly one output")
-        }
-        val output = outputs.optJSONObject(0)
-            ?: return SourceSnapshot(source, true, false, false, error = "Transaction output is malformed")
-        val scriptHex = output.optString("scriptpubkey", "")
-        val amount = output.optLong("value", -1L)
-        if (!scriptHex.equals(record.payoutScriptHex, ignoreCase = true) || amount != record.amountSats) {
-            return SourceSnapshot(source, true, false, false, error = "Explorer payout output does not match the locally verified address script and subsidy")
+        if (!hasMatchingPayoutOutputs(outputs, record.payoutScriptHex, record.amountSats)) {
+            return SourceSnapshot(source, true, false, false, error = "Explorer coinbase outputs do not match the locally verified payout and optional SegWit commitment")
         }
 
         val txStatus = getJson("$base/tx/${record.transactionId}/status")
@@ -241,6 +235,29 @@ internal object BitcoinPayoutExplorerVerifier {
                 "The candidate transaction is not yet indexed by both explorers. A local proof-of-work result or peer getdata request is not a payout."
         }
         return PayoutVerification(status, 0, "", 0L, summary, detail, checked)
+    }
+
+    internal fun hasMatchingPayoutOutputs(
+        outputs: JSONArray,
+        expectedScriptHex: String,
+        expectedAmountSats: Long
+    ): Boolean {
+        if (outputs.length() !in 1..2) return false
+        var matchingPayouts = 0
+        var validCommitments = 0
+        for (index in 0 until outputs.length()) {
+            val output = outputs.optJSONObject(index) ?: return false
+            val script = output.optString("scriptpubkey", "").lowercase()
+            val amount = output.optLong("value", -1L)
+            if (script.equals(expectedScriptHex, ignoreCase = true) && amount == expectedAmountSats) {
+                matchingPayouts++
+            } else if (amount == 0L && script.length == 76 && script.startsWith("6a24aa21a9ed")) {
+                validCommitments++
+            } else {
+                return false
+            }
+        }
+        return matchingPayouts == 1 && validCommitments == outputs.length() - 1
     }
 
     private fun getJson(url: String): JSONObject? {

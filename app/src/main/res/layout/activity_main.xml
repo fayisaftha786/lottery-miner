@@ -221,6 +221,30 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
+            <Button
+                android:id="@+id/btnCoreNode"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="9dp"
+                android:background="@drawable/bg_field"
+                android:elevation="0dp"
+                android:stateListAnimator="@null"
+                android:text="Use my Bitcoin Core node (optional)"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCoreNodeState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:text="Core mode requires your own fully synchronized Bitcoin Mainnet node and HTTPS RPC access. No pool is used."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+
             <ProgressBar
                 android:id="@+id/pbSyncProgress"
                 style="?android:attr/progressBarStyleHorizontal"
