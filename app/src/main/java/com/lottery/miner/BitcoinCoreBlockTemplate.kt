@@ -64,7 +64,7 @@ class BitcoinCoreBlockTemplate private constructor(
             out.write(header)
             writeCompactSize(out, transactionCount.toLong())
             out.write(coinbaseTransaction)
-            transactions.forEach(out::write)
+            transactions.forEach { transaction -> out.write(transaction) }
             val block = out.toByteArray()
             require(block.size <= MAX_BLOCK_BYTES) { "assembled block exceeds the 4 MB wire-size safety limit" }
             return block
@@ -282,7 +282,7 @@ class BitcoinCoreBlockTemplate private constructor(
                 defaultWitnessCommitment = commitment,
                 transactions = txs,
                 enforceMainnetPowLimit = enforceMainnetPowLimit,
-                longPollId = json.optString("longpollid", null)
+                longPollId = json.optString("longpollid", "").takeIf { it.isNotBlank() }
             )
         }
 
