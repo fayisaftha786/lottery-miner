@@ -42,6 +42,7 @@ class BitcoinCoreSoloMiningEngine(
     enum class State {
         STOPPED,
         PAUSED,
+        PAUSED_THERMAL,
         CHECKING_NODE,
         FETCHING_TEMPLATE,
         MINING,
