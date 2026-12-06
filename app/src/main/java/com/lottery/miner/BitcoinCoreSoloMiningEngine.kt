@@ -21,7 +21,8 @@ class BitcoinCoreSoloMiningEngine(
     private val workerCount: Int,
     private val laneCount: Int = NonceLanes.DEFAULT_LANES,
     private val random: SecureRandom = SecureRandom(),
-    private val onUpdate: (Snapshot) -> Unit = {}
+    private val onUpdate: (Snapshot) -> Unit = {},
+    private val safetyCheck: () -> String? = { null }
 ) {
     data class Snapshot(
         val state: State,
@@ -40,6 +41,7 @@ class BitcoinCoreSoloMiningEngine(
 
     enum class State {
         STOPPED,
+        PAUSED,
         CHECKING_NODE,
         FETCHING_TEMPLATE,
         MINING,
@@ -54,6 +56,7 @@ class BitcoinCoreSoloMiningEngine(
     private val running = AtomicBoolean(false)
     private val currentScanner = AtomicReference<HundredLaneSha256dScanner?>(null)
     private val currentThread = AtomicReference<Thread?>(null)
+    private val safetyPauseReason = AtomicReference<String?>(null)
     @Volatile private var lastSnapshot = Snapshot(State.STOPPED, "Not started")
 
     init {
@@ -64,11 +67,14 @@ class BitcoinCoreSoloMiningEngine(
 
     fun snapshot(): Snapshot = lastSnapshot
 
+    fun isRunning(): Boolean = running.get()
+
     /** Starts one background controller thread. Call stop() to cancel it. */
     @Synchronized
     fun start(): Boolean {
         if (!running.compareAndSet(false, true)) return false
         stopRequested.set(false)
+        safetyPauseReason.set(null)
         val thread = Thread({ runLoop() }, "bitcoin-core-solo-miner").apply {
             isDaemon = false
             priority = Thread.NORM_PRIORITY - 1
@@ -97,8 +103,10 @@ class BitcoinCoreSoloMiningEngine(
                 val template = BitcoinCoreBlockTemplate.fromJson(templateJson)
                 val freshNode = blockchainInfo()
                 verifyMainnetSync(freshNode)
-                require(freshNode.getLong("blocks") >= template.height - 1L) {
-                    "Bitcoin Core is behind the requested template height"
+                require(freshNode.getLong("blocks") == template.height - 1L &&
+                    freshNode.optString("bestblockhash", "").equals(template.previousBlockHashDisplay, true)
+                ) {
+                    "Bitcoin Core active chain tip does not match the getblocktemplate parent"
                 }
 
                 val extraNonce = ByteArray(16).also(random::nextBytes)
@@ -122,6 +130,15 @@ class BitcoinCoreSoloMiningEngine(
 
                 val found = try {
                     scanner.scan(candidate) { progress ->
+                        if (safetyPauseReason.get() == null) {
+                            val pauseReason = try { safetyCheck() } catch (failure: Exception) {
+                                failure.message ?: "Safety monitor failed; mining paused"
+                            }
+                            if (!pauseReason.isNullOrBlank()) {
+                                safetyPauseReason.compareAndSet(null, pauseReason)
+                                scanner.cancel()
+                            }
+                        }
                         publish(Snapshot(
                             state = State.MINING,
                             message = if (progress.nonceSpaceCompleted) {
@@ -144,6 +161,10 @@ class BitcoinCoreSoloMiningEngine(
                 }
 
                 if (stopRequested.get()) break
+                safetyPauseReason.get()?.let { reason ->
+                    publish(Snapshot(State.PAUSED, "Mining paused by device safety policy: $reason"))
+                    break
+                }
                 if (found == null) {
                     val completed = scannerCompletionSnapshot()
                     if (completed?.nonceSpaceCompleted != true) {
@@ -274,9 +295,8 @@ class BitcoinCoreSoloMiningEngine(
             "Bitcoin Core is still in initial block download; mining is paused"
         }
         val blocks = info.optLong("blocks", -1L)
-        val headers = info.optLong("headers", -1L)
-        require(blocks >= 0L && headers >= 0L && blocks >= headers) {
-            "Bitcoin Core has not completed block synchronization"
+        require(blocks > 0L) {
+            "Bitcoin Core has no synchronized Mainnet block tip"
         }
     }
 
