@@ -40,7 +40,7 @@ class BitcoinCoreBlockTemplateTest {
             .put("weight", tx.size * 4)
             .put("depends", JSONArray())
         val template = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(listOf(item)))
-        assertEquals(1, template.coinbaseValueSats - BitcoinCoinbaseTemplate.subsidyForHeight(100))
+        assertEquals(1_000L, template.coinbaseValueSats - BitcoinCoinbaseTemplate.subsidyForHeight(100))
         val candidate = template.buildCandidate(payout, byteArrayOf(9, 8, 7, 6))
         assertEquals(2, candidate.transactionCount)
         val nonce = findRegtestNonce(candidate)
@@ -101,7 +101,7 @@ class BitcoinCoreBlockTemplateTest {
             .put("coinbasevalue", 5_000_000_000L + items.sumOf { it.optLong("fee", 0L) })
             .put("coinbaseaux", JSONObject().put("flags", ""))
             .put("default_witness_commitment", "6a24aa21a9ed" + toHex(commitment))
-            .put("transactions", JSONArray(items))
+            .put("transactions", JSONArray().apply { items.forEach { put(it) } })
     }
 
     private fun simpleNonWitnessTransaction(): ByteArray {
