@@ -87,6 +87,41 @@ class BitcoinP2pPeerTest {
         assertEquals(2, selected.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size)
     }
 
+    @Test fun parsesPeerAdvertisedStartHeightAfterVariableLengthUserAgent() {
+        val height = 979_015L
+        val userAgent = "Satoshi:27.0".toByteArray(Charsets.US_ASCII)
+        val payload = ByteArray(80) +
+            BitcoinP2pCodec.encodeCompactSize(userAgent.size.toLong()) +
+            userAgent +
+            ByteArray(4) { (height ushr (8 * it)).toByte() } +
+            byteArrayOf(0)
+
+        assertEquals(height, BitcoinP2pPeer.parseAdvertisedStartHeight(payload))
+    }
+
+    @Test fun rejectsVersionPayloadWithoutAdvertisedStartHeight() {
+        val truncated = ByteArray(80) + BitcoinP2pCodec.encodeCompactSize(0L)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pPeer.parseAdvertisedStartHeight(truncated)
+        }
+    }
+
+    @Test fun rejectsOversizedVersionUserAgent() {
+        val payload = ByteArray(80) + BitcoinP2pCodec.encodeCompactSize(257L) + ByteArray(257 + 4)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pPeer.parseAdvertisedStartHeight(payload)
+        }
+    }
+
+    @Test fun peerHeightGateAllowsSmallTipLagButRejectsStaleHeaderChains() {
+        assertEquals(true, P2pPeerHeightGate.hasAcceptableLag(979_015L, 979_000L, 144L))
+        assertEquals(true, P2pPeerHeightGate.hasAcceptableLag(979_000L, 979_000L, 144L))
+        assertEquals(false, P2pPeerHeightGate.hasAcceptableLag(979_200L, 979_000L, 144L))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pPeerHeightGate.hasAcceptableLag(-1L, 979_000L, 144L)
+        }
+    }
+
     @Test fun p2pUserAgentTracksTheBuiltAppVersion() {
         assertEquals(
             "/LotteryMiner:${BuildConfig.VERSION_NAME}-p2p/",
