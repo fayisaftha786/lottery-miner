@@ -12,6 +12,10 @@ val releaseSigningReady = listOf(
 ).all { !it.isNullOrBlank() }
 
 android {
+    buildFeatures {
+        buildConfig = true
+    }
+
     namespace = "com.lottery.miner"
     compileSdk = 36
 
