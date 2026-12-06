@@ -215,7 +215,7 @@ class BitcoinCoreSoloMiningEngine(
                     "Submitting exact serialized candidate block to the user's Bitcoin Core node",
                     height = template.height,
                     parentHash = template.previousBlockHashDisplay,
-                    hashes = found.totalHashes,
+                    hashes = sessionHashes.get(),
                     hashesPerSecond = found.hashesPerSecond,
                     candidateHash = blockHash
                 ))
@@ -227,7 +227,7 @@ class BitcoinCoreSoloMiningEngine(
                         "Bitcoin Core submitblock response: $response; independently checking active chain",
                     height = template.height,
                     parentHash = template.previousBlockHashDisplay,
-                    hashes = found.totalHashes,
+                    hashes = sessionHashes.get(),
                     hashesPerSecond = found.hashesPerSecond,
                     candidateHash = blockHash,
                     submitResult = response ?: "null (no RPC rejection)"
@@ -240,7 +240,7 @@ class BitcoinCoreSoloMiningEngine(
                         "Bitcoin Core confirms this exact block is in its active Mainnet chain. Coinbase remains immature until 100 confirmations.",
                         height = template.height,
                         parentHash = template.previousBlockHashDisplay,
-                        hashes = found.totalHashes,
+                        hashes = sessionHashes.get(),
                         hashesPerSecond = found.hashesPerSecond,
                         candidateHash = blockHash,
                         submitResult = response ?: "null (no RPC rejection)",
@@ -253,7 +253,7 @@ class BitcoinCoreSoloMiningEngine(
                         "The block was not independently observed at the expected active-chain height. No payout or acceptance is claimed.",
                         height = template.height,
                         parentHash = template.previousBlockHashDisplay,
-                        hashes = found.totalHashes,
+                        hashes = sessionHashes.get(),
                         hashesPerSecond = found.hashesPerSecond,
                         candidateHash = blockHash,
                         submitResult = response ?: "null (no RPC rejection)",
