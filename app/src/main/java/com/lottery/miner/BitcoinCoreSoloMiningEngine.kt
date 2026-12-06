@@ -249,6 +249,7 @@ class BitcoinCoreSoloMiningEngine(
                 ))
 
                 val accepted = waitForActiveChain(template.height, blockHash)
+                if (stopRequested.get()) break
                 if (accepted) {
                     sessionHashes.set(found.totalHashes)
                     running.set(false)
