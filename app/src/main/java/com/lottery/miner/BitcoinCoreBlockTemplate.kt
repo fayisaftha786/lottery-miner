@@ -44,6 +44,9 @@ class BitcoinCoreBlockTemplate private constructor(
     data class Candidate internal constructor(
         val height: Long,
         val coinbaseTransaction: ByteArray,
+        val coinbaseTxidDisplay: String,
+        val coinbaseValueSats: Long,
+        val payoutScriptHex: String,
         override val headerWithoutNonce: ByteArray,
         override val target: BigInteger,
         val transactionCount: Int,
@@ -133,6 +136,11 @@ class BitcoinCoreBlockTemplate private constructor(
         return Candidate(
             height = height,
             coinbaseTransaction = coinbase,
+            coinbaseTxidDisplay = coinbaseHashes.txidInternal.reversedArray().joinToString("") {
+                "%02x".format(it.toInt() and 0xff)
+            },
+            coinbaseValueSats = coinbaseValueSats,
+            payoutScriptHex = payoutScript.joinToString("") { "%02x".format(it.toInt() and 0xff) },
             headerWithoutNonce = header,
             target = target,
             transactionCount = transactions.size + 1,
