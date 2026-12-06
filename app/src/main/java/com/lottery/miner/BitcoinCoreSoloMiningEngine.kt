@@ -35,6 +35,9 @@ class BitcoinCoreSoloMiningEngine(
         val logicalLanes: Int = 0,
         val nonceSpaceCompleted: Boolean = false,
         val candidateHash: String = "",
+        val transactionId: String = "",
+        val amountSats: Long = 0L,
+        val payoutScriptHex: String = "",
         val submitResult: String = "",
         val activeChainAccepted: Boolean = false
     )
@@ -225,7 +228,10 @@ class BitcoinCoreSoloMiningEngine(
                     parentHash = template.previousBlockHashDisplay,
                     hashes = sessionHashes.get(),
                     hashesPerSecond = found.hashesPerSecond,
-                    candidateHash = blockHash
+                    candidateHash = blockHash,
+                    transactionId = candidate.coinbaseTxidDisplay,
+                    amountSats = candidate.coinbaseValueSats,
+                    payoutScriptHex = candidate.payoutScriptHex
                 ))
 
                 val response = rpc.submitBlock(found.blockBytes)
@@ -238,6 +244,9 @@ class BitcoinCoreSoloMiningEngine(
                     hashes = sessionHashes.get(),
                     hashesPerSecond = found.hashesPerSecond,
                     candidateHash = blockHash,
+                    transactionId = candidate.coinbaseTxidDisplay,
+                    amountSats = candidate.coinbaseValueSats,
+                    payoutScriptHex = candidate.payoutScriptHex,
                     submitResult = response ?: "null (no RPC rejection)"
                 ))
 
@@ -253,6 +262,9 @@ class BitcoinCoreSoloMiningEngine(
                         hashes = sessionHashes.get(),
                         hashesPerSecond = found.hashesPerSecond,
                         candidateHash = blockHash,
+                        transactionId = candidate.coinbaseTxidDisplay,
+                        amountSats = candidate.coinbaseValueSats,
+                        payoutScriptHex = candidate.payoutScriptHex,
                         submitResult = response ?: "null (no RPC rejection)",
                         activeChainAccepted = true
                     ))
@@ -267,6 +279,9 @@ class BitcoinCoreSoloMiningEngine(
                         hashes = sessionHashes.get(),
                         hashesPerSecond = found.hashesPerSecond,
                         candidateHash = blockHash,
+                        transactionId = candidate.coinbaseTxidDisplay,
+                        amountSats = candidate.coinbaseValueSats,
+                        payoutScriptHex = candidate.payoutScriptHex,
                         submitResult = response ?: "null (no RPC rejection)",
                         activeChainAccepted = false
                     ))
