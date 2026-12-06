@@ -112,8 +112,8 @@ class BitcoinCoreRpcClient(
     /** Requests a witness-aware block template and optionally resumes a long poll. */
     fun getBlockTemplate(longPollId: String? = null): JSONObject {
         val request = JSONObject()
-            .put("rules", JSONArray().put("segwit"))
-            .put("capabilities", JSONArray().put("coinbasetxn").put("workid"))
+            .put("rules", JSONArray().put("segwit").put("taproot"))
+            .put("capabilities", JSONArray().put("workid"))
         if (!longPollId.isNullOrBlank()) request.put("longpollid", longPollId)
         return call("getblocktemplate", JSONArray().put(request)) as? JSONObject
             ?: throw IOException("Bitcoin Core returned a malformed getblocktemplate result")
