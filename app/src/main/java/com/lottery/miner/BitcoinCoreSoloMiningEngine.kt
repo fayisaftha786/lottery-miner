@@ -132,8 +132,10 @@ class BitcoinCoreSoloMiningEngine(
                     logicalLanes = laneCount
                 ))
 
+                var finalScanProgress: HundredLaneSha256dScanner.Progress? = null
                 val found = try {
                     scanner.scan(candidate) { progress ->
+                        finalScanProgress = progress
                         if (safetyPauseReason.get() == null) {
                             val pauseReason = try { safetyCheck() } catch (failure: Exception) {
                                 failure.message ?: "Safety monitor failed; mining paused"
@@ -283,7 +285,19 @@ class BitcoinCoreSoloMiningEngine(
         }
     }
 
-    private fun scannerCompletionSnapshot(): Snapshot? = lastSnapshot
+    private fun scannerCompletionSnapshot(): Snapshot? {
+        val p = finalScanProgress ?: return null
+        return Snapshot(
+            state = State.EXHAUSTED,
+            message = "Final scanner accounting snapshot",
+            hashes = p.totalHashes,
+            hashesPerSecond = p.hashesPerSecond,
+            activeWorkers = p.activeExecutionWorkers,
+            logicalLanes = p.laneHashes.size,
+            nonceSpaceCompleted = p.nonceSpaceCompleted,
+            candidateHash = p.bestHashDisplay.orEmpty()
+        )
+    }
 
     private fun verifyMainnetNode() {
         val info = blockchainInfo()
