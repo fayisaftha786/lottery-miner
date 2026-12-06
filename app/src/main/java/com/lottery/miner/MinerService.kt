@@ -192,8 +192,13 @@ class MinerService : Service() {
                         snapshot.state == BitcoinCoreSoloMiningEngine.State.PAUSED_THERMAL ||
                         snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) snapshot.message else ""
                     MinerState.blockCandidateDetected = snapshot.activeChainAccepted
-                    if (snapshot.activeChainAccepted || snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) {
-                        handler.post { stopMining(stopServiceWhenDone = true) }
+                    if ((snapshot.activeChainAccepted || snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) &&
+                        shutdownInProgress.compareAndSet(false, true)
+                    ) {
+                        Thread({
+                            try { mining.stop() } catch (_: Exception) { }
+                            handler.post { stopMining(stopServiceWhenDone = true) }
+                        }, "lottery-core-terminal-stop").apply { isDaemon = true; start() }
                     }
                 }
             )
