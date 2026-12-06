@@ -37,7 +37,8 @@ class BitcoinCoreBlockTemplate private constructor(
         val depends: List<Int>,
         internal val txidInternal: ByteArray,
         internal val wtxidInternal: ByteArray,
-        internal val hasWitness: Boolean
+        internal val hasWitness: Boolean,
+        internal val strippedSize: Int
     )
 
     data class Candidate internal constructor(
@@ -47,6 +48,7 @@ class BitcoinCoreBlockTemplate private constructor(
         override val target: BigInteger,
         val transactionCount: Int,
         private val transactions: List<ByteArray>,
+        private val strippedBlockSize: Long,
         private val enforceMainnetPowLimit: Boolean
     ) : BitcoinWorkCandidate {
         fun headerForNonce(nonce: Long): ByteArray {
@@ -67,6 +69,8 @@ class BitcoinCoreBlockTemplate private constructor(
             transactions.forEach { transaction -> out.write(transaction) }
             val block = out.toByteArray()
             require(block.size <= MAX_BLOCK_BYTES) { "assembled block exceeds the 4 MB wire-size safety limit" }
+            val weight = Math.addExact(Math.multiplyExact(strippedBlockSize, 3L), block.size.toLong())
+            require(weight <= MAX_BLOCK_WEIGHT) { "assembled block exceeds Bitcoin's 4,000,000 weight-unit limit" }
             return block
         }
 
@@ -116,7 +120,8 @@ class BitcoinCoreBlockTemplate private constructor(
         }
 
         val coinbase = serializeCoinbase(scriptBytes, outputs, commitment != null)
-        val coinbaseTxid = BitcoinTransactionHash.calculate(coinbase).txidInternal
+        val coinbaseHashes = BitcoinTransactionHash.calculate(coinbase)
+        val coinbaseTxid = coinbaseHashes.txidInternal
         val txMerkleRoot = merkleRoot(listOf(coinbaseTxid) + transactions.map { it.txidInternal })
 
         val header = ByteArray(80)
@@ -132,12 +137,15 @@ class BitcoinCoreBlockTemplate private constructor(
             target = target,
             transactionCount = transactions.size + 1,
             transactions = transactions.map { it.data },
+            strippedBlockSize = 80L + compactSizeLength(transactions.size + 1) + coinbaseHashes.strippedSize +
+                transactions.sumOf { it.strippedSize.toLong() },
             enforceMainnetPowLimit = enforceMainnetPowLimit
         )
     }
 
     companion object {
         private const val MAX_BLOCK_BYTES = 4_000_000
+        private const val MAX_BLOCK_WEIGHT = 4_000_000L
         private const val MAX_TEMPLATE_TRANSACTIONS = 100_000
         private const val MAX_MONEY_SATS = 2_100_000_000_000_000L
         private const val MAX_TRANSACTION_BYTES = 4_000_000
@@ -236,8 +244,11 @@ class BitcoinCoreBlockTemplate private constructor(
                 val fee = item.getLong("fee")
                 require(fee >= 0L) { "template transaction $index has a negative fee" }
                 totalFees = Math.addExact(totalFees, fee)
-                val weight = item.optLong("weight", data.size.toLong() * 4L)
-                require(weight > 0L && weight <= 4_000_000L) { "template transaction $index has invalid weight" }
+                val actualWeight = hashes.strippedSize.toLong() * 3L + data.size.toLong()
+                val weight = item.optLong("weight", actualWeight)
+                require(weight == actualWeight && weight in 1L..MAX_BLOCK_WEIGHT) {
+                    "template transaction $index weight does not match its serialized bytes"
+                }
 
                 val dependsArray = item.optJSONArray("depends") ?: JSONArray()
                 val depends = ArrayList<Int>(dependsArray.length())
@@ -259,7 +270,8 @@ class BitcoinCoreBlockTemplate private constructor(
                         depends = depends,
                         txidInternal = hashes.txidInternal,
                         wtxidInternal = hashes.wtxidInternal,
-                        hasWitness = hashes.hasWitness
+                        hasWitness = hashes.hasWitness,
+                        strippedSize = hashes.strippedSize
                     )
                 )
             }
@@ -403,6 +415,12 @@ class BitcoinCoreBlockTemplate private constructor(
             repeat(8) { out.write((value ushr (8 * it)).toInt() and 0xff) }
         }
 
+        private fun compactSizeLength(value: Int): Long = when {
+            value < 253 -> 1L
+            value <= 0xffff -> 3L
+            else -> 5L
+        }
+
         private fun writeCompactSize(out: ByteArrayOutputStream, value: Long) {
             require(value >= 0L)
             when {
@@ -427,7 +445,7 @@ class BitcoinCoreBlockTemplate private constructor(
 
 /** Strict Bitcoin transaction parser used to derive txid from stripped bytes and wtxid from wire bytes. */
 private object BitcoinTransactionHash {
-    data class Hashes(val txidInternal: ByteArray, val wtxidInternal: ByteArray, val hasWitness: Boolean)
+    data class Hashes(val txidInternal: ByteArray, val wtxidInternal: ByteArray, val hasWitness: Boolean, val strippedSize: Int)
 
     fun calculate(raw: ByteArray): Hashes {
         require(raw.size in 10..4_000_000) { "serialized transaction size is invalid" }
@@ -477,9 +495,10 @@ private object BitcoinTransactionHash {
         val lockTime = cursor.take(4)
         require(cursor.position == raw.size) { "trailing bytes after serialized transaction" }
         stripped.write(lockTime)
-        val txid = sha256d(stripped.toByteArray())
+        val strippedBytes = stripped.toByteArray()
+        val txid = sha256d(strippedBytes)
         val wtxid = if (hasWitness) sha256d(raw) else txid.copyOf()
-        return Hashes(txid, wtxid, hasWitness)
+        return Hashes(txid, wtxid, hasWitness, strippedBytes.size)
     }
 
     private class Cursor(private val bytes: ByteArray) {
