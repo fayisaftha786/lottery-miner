@@ -1015,7 +1015,11 @@ class BitcoinP2pSoloEngine(
         validatedTipHeight: Long
     ) {
         val advertisedHeight = peerStartHeightByConnection[peer] ?: return
-        require(advertisedHeight <= validatedTipHeight + MAX_ADVERTISED_HEIGHT_LAG) {
+        require(P2pPeerHeightGate.hasAcceptableLag(
+            advertisedHeight,
+            validatedTipHeight,
+            MAX_ADVERTISED_HEIGHT_LAG
+        )) {
             "peer advertised start height $advertisedHeight but its validated header stream ends at " +
                 "$validatedTipHeight (more than $MAX_ADVERTISED_HEIGHT_LAG blocks behind); refusing stale tip"
         }
