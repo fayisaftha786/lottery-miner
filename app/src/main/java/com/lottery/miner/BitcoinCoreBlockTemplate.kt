@@ -445,7 +445,7 @@ private object BitcoinTransactionHash {
         }
 
         val inputCount = cursor.copyCompactSize(stripped)
-        require(inputCount in 1..100_000) { "transaction input count is invalid" }
+        require(inputCount in 1L..100_000L) { "transaction input count is invalid" }
         repeat(inputCount.toInt()) {
             cursor.copy(36, stripped) // prevout hash and index
             cursor.copyCompactSize(stripped) // scriptSig length
@@ -455,7 +455,7 @@ private object BitcoinTransactionHash {
         }
 
         val outputCount = cursor.copyCompactSize(stripped)
-        require(outputCount in 1..100_000) { "transaction output count is invalid" }
+        require(outputCount in 1L..100_000L) { "transaction output count is invalid" }
         repeat(outputCount.toInt()) {
             cursor.copy(8, stripped) // value
             cursor.copyCompactSize(stripped) // scriptPubKey length
