@@ -1,5 +1,6 @@
 package com.lottery.miner
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -74,37 +75,8 @@ internal object BitcoinPayoutExplorerVerifier {
             return SourceSnapshot(source, true, false, false, error = "Explorer returned a different txid")
         }
 
-        val outputs = tx.optJSONArray("vout")
-            ?: return SourceSnapshot(source, true, false, false, error = "Transaction response has no outputs")
-        if (outputs.length() !in 1..2) {
-            return SourceSnapshot(source, true, false, false, error = "Coinbase payout has an unsupported output count")
-        }
-        val matchingPayouts = ArrayList<Int>()
-        val extraOutputs = ArrayList<JSONObject>()
-        for (index in 0 until outputs.length()) {
-            val output = outputs.optJSONObject(index)
-                ?: return SourceSnapshot(source, true, false, false, error = "Transaction output is malformed")
-            val scriptHex = output.optString("scriptpubkey", "")
-            val amount = output.optLong("value", -1L)
-            if (scriptHex.equals(record.payoutScriptHex, ignoreCase = true) && amount == record.amountSats) {
-                matchingPayouts.add(index)
-            } else {
-                extraOutputs.add(output)
-            }
-        }
-        if (matchingPayouts.size != 1) {
-            return SourceSnapshot(source, true, false, false, error = "Explorer transaction does not contain exactly one output matching the locally verified payout script and amount")
-        }
-        // Core's SegWit templates add a zero-value BIP141 witness-commitment output
-        // beside the configured payout. Phone-only coinbase candidates may have
-        // only the payout output. No arbitrary second output is accepted.
-        if (extraOutputs.any { output ->
-                val script = output.optString("scriptpubkey", "").lowercase()
-                val amount = output.optLong("value", -1L)
-                amount != 0L || script.length != 76 || !script.startsWith("6a24aa21a9ed")
-            }
-        ) {
-            return SourceSnapshot(source, true, false, false, error = "Additional coinbase output is not a canonical zero-value SegWit witness commitment")
+        if (!hasMatchingPayoutOutputs(outputs, record.payoutScriptHex, record.amountSats)) {
+            return SourceSnapshot(source, true, false, false, error = "Explorer coinbase outputs do not match the locally verified payout and optional SegWit commitment")
         }
 
         val txStatus = getJson("$base/tx/${record.transactionId}/status")
@@ -261,6 +233,29 @@ internal object BitcoinPayoutExplorerVerifier {
                 "The candidate transaction is not yet indexed by both explorers. A local proof-of-work result or peer getdata request is not a payout."
         }
         return PayoutVerification(status, 0, "", 0L, summary, detail, checked)
+    }
+
+    internal fun hasMatchingPayoutOutputs(
+        outputs: JSONArray,
+        expectedScriptHex: String,
+        expectedAmountSats: Long
+    ): Boolean {
+        if (outputs.length() !in 1..2) return false
+        var matchingPayouts = 0
+        var validCommitments = 0
+        for (index in 0 until outputs.length()) {
+            val output = outputs.optJSONObject(index) ?: return false
+            val script = output.optString("scriptpubkey", "").lowercase()
+            val amount = output.optLong("value", -1L)
+            if (script.equals(expectedScriptHex, ignoreCase = true) && amount == expectedAmountSats) {
+                matchingPayouts++
+            } else if (amount == 0L && script.length == 76 && script.startsWith("6a24aa21a9ed")) {
+                validCommitments++
+            } else {
+                return false
+            }
+        }
+        return matchingPayouts == 1 && validCommitments == outputs.length() - 1
     }
 
     private fun getJson(url: String): JSONObject? {
