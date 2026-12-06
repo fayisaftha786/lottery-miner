@@ -78,6 +78,7 @@ class MinerService : Service() {
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         )
         if (engine != null || p2pEngine != null || coreEngine != null) return
+        shutdownInProgress.set(false)
         CoreSoloState.modeSelected = false
 
         val pm = getSystemService(POWER_SERVICE) as PowerManager
