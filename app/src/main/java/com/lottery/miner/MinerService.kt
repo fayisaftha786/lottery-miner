@@ -22,6 +22,7 @@ class MinerService : Service() {
         const val ACTION_START = "com.lottery.miner.START"
         const val ACTION_STOP = "com.lottery.miner.STOP"
         const val ACTION_START_P2P = "com.lottery.miner.START_P2P"
+        const val ACTION_START_CORE = "com.lottery.miner.START_CORE"
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_HOST = "host"
         const val EXTRA_PORT = "port"
@@ -35,6 +36,7 @@ class MinerService : Service() {
 
     private var engine: MinerEngine? = null
     private var p2pEngine: BitcoinP2pSoloEngine? = null
+    private var coreEngine: BitcoinCoreSoloMiningEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
     private val shutdownInProgress = AtomicBoolean(false)
@@ -42,7 +44,7 @@ class MinerService : Service() {
 
     private val ticker = object : Runnable {
         override fun run() {
-            if ((engine != null || p2pEngine != null) && !MinerState.running) {
+            if ((engine != null || p2pEngine != null || coreEngine != null) && !MinerState.running) {
                 stopMining(stopServiceWhenDone = true)
                 return
             }
@@ -59,6 +61,7 @@ class MinerService : Service() {
         when (intent?.action) {
             ACTION_START -> startMining(intent)
             ACTION_START_P2P -> startP2pMining(intent)
+            ACTION_START_CORE -> startCoreMining(intent)
             ACTION_STOP -> stopMining(stopServiceWhenDone = true)
         }
         return START_NOT_STICKY
@@ -74,7 +77,8 @@ class MinerService : Service() {
             this, NOTIF_ID, buildNotification(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         )
-        if (engine != null || p2pEngine != null) return
+        if (engine != null || p2pEngine != null || coreEngine != null) return
+        CoreSoloState.modeSelected = false
 
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lotteryminer:cpu").also { it.acquire() }
@@ -104,7 +108,8 @@ class MinerService : Service() {
             this, NOTIF_ID, buildNotification(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         )
-        if (engine != null || p2pEngine != null) return
+        if (engine != null || p2pEngine != null || coreEngine != null) return
+        CoreSoloState.modeSelected = false
 
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lotteryminer:p2p-cpu").also { it.acquire() }
@@ -120,9 +125,92 @@ class MinerService : Service() {
         handler.postDelayed(ticker, 5_000)
     }
 
+    private fun startCoreMining(i: Intent) {
+        if (shutdownInProgress.get()) return
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL, "Bitcoin Core solo mining", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+        ServiceCompat.startForeground(
+            this, NOTIF_ID, buildNotification(),
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        )
+        if (engine != null || p2pEngine != null || coreEngine != null) return
+
+        try {
+            val saved = BitcoinCoreRpcConfigStore(applicationContext).load()
+                ?: throw IllegalStateException("Bitcoin Core RPC settings are not configured")
+            val rpc = BitcoinCoreRpcClient(saved.endpoint, cookie = saved.authMaterial)
+            val requestedWorkers = i.getIntExtra(EXTRA_THREADS, 1).coerceIn(1, 8)
+            val maxTemp = i.getDoubleExtra(EXTRA_MAX_TEMP, 40.0).coerceIn(30.0, 65.0)
+            val maxBattery = i.getIntExtra(EXTRA_MAX_BATT, 100).coerceIn(50, 100)
+            val safety = CoreMiningSafetyMonitor(applicationContext, requestedWorkers, maxTemp, maxBattery)
+            val selection = safety.selectWorkers()
+            CoreSoloState.reset()
+            if (selection.workers <= 0) {
+                CoreSoloState.update(BitcoinCoreSoloMiningEngine.Snapshot(
+                    BitcoinCoreSoloMiningEngine.State.PAUSED,
+                    selection.reason
+                ))
+                MinerState.running = false
+                MinerState.pauseReason = selection.reason
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
+
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lotteryminer:core-cpu").also { it.acquire() }
+            MinerState.running = true
+            MinerState.status = "Bitcoin Core solo mining starting"
+            MinerState.totalThreads = selection.workers
+            MinerState.pauseReason = ""
+            MinerState.hwSha = Native.initCore() > 0
+
+            val mining = BitcoinCoreSoloMiningEngine(
+                rpc = rpc,
+                payoutAddress = i.getStringExtra(EXTRA_ADDRESS) ?: "",
+                workerCount = selection.workers,
+                safetyCheck = { safety.pauseReason(selection.workers) },
+                onUpdate = { snapshot ->
+                    CoreSoloState.update(snapshot)
+                    MinerState.running = snapshot.state !in setOf(
+                        BitcoinCoreSoloMiningEngine.State.STOPPED,
+                        BitcoinCoreSoloMiningEngine.State.PAUSED,
+                        BitcoinCoreSoloMiningEngine.State.ERROR
+                    )
+                    MinerState.status = snapshot.message
+                    MinerState.hashrate = snapshot.hashesPerSecond
+                    MinerState.totalHashes = snapshot.hashes
+                    MinerState.activeThreads = snapshot.activeWorkers
+                    MinerState.totalThreads = selection.workers
+                    MinerState.pauseReason = if (snapshot.state == BitcoinCoreSoloMiningEngine.State.PAUSED ||
+                        snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) snapshot.message else ""
+                    MinerState.blockCandidateDetected = snapshot.activeChainAccepted
+                }
+            )
+            coreEngine = mining
+            if (!mining.start()) throw IllegalStateException("Bitcoin Core mining controller did not start")
+            handler.postDelayed(ticker, 5_000)
+        } catch (failure: Exception) {
+            CoreSoloState.modeSelected = true
+            CoreSoloState.update(BitcoinCoreSoloMiningEngine.Snapshot(
+                BitcoinCoreSoloMiningEngine.State.ERROR,
+                failure.message ?: failure.javaClass.simpleName
+            ))
+            MinerState.running = false
+            MinerState.status = CoreSoloState.snapshot.message
+            MinerState.pauseReason = CoreSoloState.snapshot.message
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
     private fun updateWakeLock() {
         val p2pNeedsCpu = p2pEngine != null && MinerState.running && P2pSoloState.pauseReason.isBlank()
-        if (MinerState.activeThreads > 0 || p2pNeedsCpu) {
+        val coreNeedsCpu = coreEngine != null && MinerState.running &&
+            CoreSoloState.snapshot.state == BitcoinCoreSoloMiningEngine.State.MINING
+        if (MinerState.activeThreads > 0 || p2pNeedsCpu || coreNeedsCpu) {
             if (wakeLock?.isHeld != true) {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lotteryminer:cpu").also { it.acquire() }
@@ -144,18 +232,21 @@ class MinerService : Service() {
 
         var oldEngine: MinerEngine? = null
         var oldP2pEngine: BitcoinP2pSoloEngine? = null
+        var oldCoreEngine: BitcoinCoreSoloMiningEngine? = null
         var oldWakeLock: PowerManager.WakeLock? = null
         synchronized(this) {
             if (!shutdownInProgress.compareAndSet(false, true)) return
             oldEngine = engine
             oldP2pEngine = p2pEngine
+            oldCoreEngine = coreEngine
             oldWakeLock = wakeLock
             engine = null
             p2pEngine = null
+            coreEngine = null
             wakeLock = null
         }
 
-        if (oldEngine == null && oldP2pEngine == null && oldWakeLock == null) {
+        if (oldEngine == null && oldP2pEngine == null && oldCoreEngine == null && oldWakeLock == null) {
             shutdownInProgress.set(false)
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             finishStopIfRequested()
@@ -169,6 +260,7 @@ class MinerService : Service() {
             try {
                 try { oldEngine?.stop() } catch (_: Exception) { }
                 try { oldP2pEngine?.stop() } catch (_: Exception) { }
+                try { oldCoreEngine?.stop() } catch (_: Exception) { }
             } finally {
                 try {
                     if (oldWakeLock?.isHeld == true) oldWakeLock?.release()
@@ -209,7 +301,9 @@ class MinerService : Service() {
             this, 1, Intent(this, MinerService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val text = if (P2pSoloState.modeSelected) {
+        val text = if (coreEngine != null) {
+            CoreSoloState.snapshot.message
+        } else if (P2pSoloState.modeSelected) {
             P2pSoloState.pauseReason.ifBlank { Util.fmtRate(P2pSoloState.hashrate) + " · " + P2pSoloState.peerCount + " P2P peers" }
         } else if (MinerState.pauseReason.isNotEmpty()) {
             MinerState.pauseReason
