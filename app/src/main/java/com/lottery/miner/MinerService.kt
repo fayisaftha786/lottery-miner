@@ -192,6 +192,9 @@ class MinerService : Service() {
                         snapshot.state == BitcoinCoreSoloMiningEngine.State.PAUSED_THERMAL ||
                         snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) snapshot.message else ""
                     MinerState.blockCandidateDetected = snapshot.activeChainAccepted
+                    if (snapshot.activeChainAccepted || snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) {
+                        handler.post { stopMining(stopServiceWhenDone = true) }
+                    }
                 }
             )
             coreEngine = mining
