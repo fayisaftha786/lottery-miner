@@ -196,6 +196,10 @@ class MinerService : Service() {
             if (!mining.start()) throw IllegalStateException("Bitcoin Core mining controller did not start")
             handler.postDelayed(ticker, 5_000)
         } catch (failure: Exception) {
+            MinerState.running = false
+            MinerState.activeThreads = 0
+            MinerState.hashrate = 0.0
+            MinerState.pauseReason = failure.message ?: "Bitcoin Core preflight failed"
             CoreSoloState.modeSelected = true
             CoreSoloState.update(BitcoinCoreSoloMiningEngine.Snapshot(
                 BitcoinCoreSoloMiningEngine.State.ERROR,
