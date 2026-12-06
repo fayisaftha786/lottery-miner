@@ -48,6 +48,13 @@ class BitcoinP2pPeer(
         const val MIN_PROTOCOL_VERSION = 70_001
         const val NODE_NETWORK = 1L
         const val NODE_NETWORK_LIMITED = 1L shl 10
+
+        internal fun p2pUserAgent(versionName: String = BuildConfig.VERSION_NAME): String {
+            require(versionName.matches(Regex("[A-Za-z0-9._+-]{1,64}"))) {
+                "app version contains characters that are not safe for a Bitcoin user-agent"
+            }
+            return "/LotteryMiner:$versionName-p2p/"
+        }
         private val DNS_SEEDS = listOf(
             "seed.bitcoin.sipa.be", "dnsseed.bluematt.me",
             "seed.bitcoin.jonasschnelli.ch", "seed.btc.petertodd.net",
@@ -341,7 +348,7 @@ class BitcoinP2pPeer(
         writeNetworkAddress(out, peer, port)
         writeNetworkAddress(out, InetAddress.getByAddress(ByteArray(16)), MAINNET_PORT)
         out.write(ByteArray(8).also { SecureRandom().nextBytes(it) })
-        val agent = "/LotteryMiner:2.0-p2p/".toByteArray(Charsets.US_ASCII)
+        val agent = p2pUserAgent().toByteArray(Charsets.US_ASCII)
         out.write(BitcoinP2pCodec.encodeCompactSize(agent.size.toLong()))
         out.write(agent)
         writeUint32LE(out, 0L) // height unknown until header sync

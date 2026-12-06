@@ -178,13 +178,15 @@ class MainActivity : AppCompatActivity() {
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
-        // This build is configured for direct phone-to-Bitcoin-Mainnet P2P only.
-        // Hide the legacy Stratum/Pool and pool-profitability controls.
+        // Phone-only build: direct Mainnet P2P is the only visible mining path.
+        // Hide legacy pool controls and the optional Bitcoin Core RPC setup, which
+        // requires a separate synchronized node and is not usable on this phone-only setup.
         listOf(
             R.id.etHost, R.id.etPort, R.id.btnPoolStats,
             R.id.etMiningPower, R.id.etElectricityTariff, R.id.etPoolFee,
             R.id.btnRefreshProfitability, R.id.tvProfitability, R.id.tvExternalStats,
-            R.id.tvProfitabilityHeader, R.id.tvProfitabilityHelp
+            R.id.tvProfitabilityHeader, R.id.tvProfitabilityHelp,
+            R.id.btnCoreNode, R.id.tvCoreNodeState
         ).forEach { id -> findViewById<View>(id)?.visibility = View.GONE }
         btn.text = "Start direct P2P mining"
 
@@ -1326,7 +1328,9 @@ class MainActivity : AppCompatActivity() {
             sb.append("MODE: DIRECT BITCOIN MAINNET P2P ONLY\n")
             sb.append("Pool / Gateway: NOT USED\n")
             sb.append("Status: ").append(p.status).append('\n')
-            sb.append("Direct peers: ").append(p.peerCount).append('/').append(2).append(" minimum\n")
+            sb.append("Independent header peers: ").append(p.peerCount).append('/').append(2).append(" minimum\n")
+            sb.append("Block-serving peers: ").append(p.blockRelayPeerCount)
+                .append(" (at least 1 required for block relay)\n")
             if (p.peerAddresses.isNotEmpty()) sb.append("Peer IPs: ").append(p.peerAddresses).append('\n')
             sb.append("Header sync height: ").append(p.headerHeight).append('\n')
             sb.append("Header-chain tip: ").append(p.headerHash.ifBlank { "not peer-synchronized" }).append('\n')

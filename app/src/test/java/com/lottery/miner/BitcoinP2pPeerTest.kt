@@ -86,4 +86,17 @@ class BitcoinP2pPeerTest {
         assertEquals(2, selected.map { it.hostAddress }.distinct().size)
         assertEquals(2, selected.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size)
     }
+
+    @Test fun p2pUserAgentTracksTheBuiltAppVersion() {
+        assertEquals(
+            "/LotteryMiner:${BuildConfig.VERSION_NAME}-p2p/",
+            BitcoinP2pPeer.p2pUserAgent()
+        )
+    }
+
+    @Test fun p2pUserAgentRejectsUnsafeVersionText() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pPeer.p2pUserAgent("3.0.1/evil")
+        }
+    }
 }
