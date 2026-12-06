@@ -190,7 +190,7 @@ class BitcoinCoreSoloMiningEngine(
                     "Rechecking Mainnet template freshness before submitting candidate",
                     height = template.height,
                     parentHash = template.previousBlockHashDisplay,
-                    hashes = found.totalHashes,
+                    hashes = sessionHashes.get(),
                     hashesPerSecond = found.hashesPerSecond,
                     candidateHash = BitcoinHeader.parseAndCheck(found.blockBytes.copyOfRange(0, 80)).hashDisplay
                 ))
@@ -198,7 +198,7 @@ class BitcoinCoreSoloMiningEngine(
                 val latest = BitcoinCoreBlockTemplate.fromJson(rpc.getBlockTemplate())
                 if (latest.height != template.height ||
                     !latest.previousBlockHashDisplay.equals(template.previousBlockHashDisplay, true) ||
-                    latest.bits != template.bits
+                    latest.bits != template.bits || latest.version != template.version
                 ) {
                     publish(Snapshot(
                         State.FETCHING_TEMPLATE,
