@@ -57,6 +57,7 @@ class BitcoinCoreSoloMiningEngine(
     private val currentScanner = AtomicReference<HundredLaneSha256dScanner?>(null)
     private val currentThread = AtomicReference<Thread?>(null)
     private val safetyPauseReason = AtomicReference<String?>(null)
+    private val sessionHashes = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var lastSnapshot = Snapshot(State.STOPPED, "Not started")
 
     init {
@@ -120,6 +121,7 @@ class BitcoinCoreSoloMiningEngine(
                     laneCount = laneCount
                 )
                 currentScanner.set(scanner)
+                val sessionBaseHashes = sessionHashes.get()
                 publish(Snapshot(
                     State.MINING,
                     "Scanning Core template using real native SHA256d",
@@ -148,7 +150,7 @@ class BitcoinCoreSoloMiningEngine(
                             },
                             height = template.height,
                             parentHash = template.previousBlockHashDisplay,
-                            hashes = progress.totalHashes,
+                            hashes = sessionBaseHashes + progress.totalHashes,
                             hashesPerSecond = progress.hashesPerSecond,
                             activeWorkers = progress.activeExecutionWorkers,
                             logicalLanes = laneCount,
@@ -160,6 +162,7 @@ class BitcoinCoreSoloMiningEngine(
                     currentScanner.compareAndSet(scanner, null)
                 }
 
+                sessionHashes.set(lastSnapshot.hashes)
                 if (stopRequested.get()) break
                 safetyPauseReason.get()?.let { reason ->
                     publish(Snapshot(State.PAUSED, "Mining paused by device safety policy: $reason"))
