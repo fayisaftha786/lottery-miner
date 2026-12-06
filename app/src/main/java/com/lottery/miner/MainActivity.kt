@@ -1162,9 +1162,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCoreMining(address: String) {
+        val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
         val threads = etThreads.text.toString().trim().toIntOrNull()
-        if (threads == null || threads !in 1..8) {
-            Toast.makeText(this, "CPU workers 1–8 നൽകുക.", Toast.LENGTH_LONG).show()
+        if (threads == null || threads !in 1..maxWorkers) {
+            Toast.makeText(this, "ഈ ഫോണിൽ അനുവദിച്ച CPU workers 1–$maxWorkers വരെ മാത്രം നൽകുക.", Toast.LENGTH_LONG).show()
             return
         }
         val maxTemp = etTemp.text.toString().trim().toDoubleOrNull()
