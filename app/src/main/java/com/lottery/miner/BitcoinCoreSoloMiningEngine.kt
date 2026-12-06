@@ -294,7 +294,7 @@ class BitcoinCoreSoloMiningEngine(
         return Snapshot(
             state = State.EXHAUSTED,
             message = "Final scanner accounting snapshot",
-            hashes = p.totalHashes,
+            hashes = sessionHashes.get() + p.totalHashes,
             hashesPerSecond = p.hashesPerSecond,
             activeWorkers = p.activeExecutionWorkers,
             logicalLanes = p.laneHashes.size,
