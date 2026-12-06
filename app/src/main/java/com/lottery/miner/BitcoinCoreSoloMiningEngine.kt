@@ -58,6 +58,7 @@ class BitcoinCoreSoloMiningEngine(
     private val currentThread = AtomicReference<Thread?>(null)
     private val safetyPauseReason = AtomicReference<String?>(null)
     private val sessionHashes = java.util.concurrent.atomic.AtomicLong(0L)
+    private val lastProgress = AtomicReference<HundredLaneSha256dScanner.Progress?>(null)
     @Volatile private var lastSnapshot = Snapshot(State.STOPPED, "Not started")
 
     init {
@@ -135,6 +136,7 @@ class BitcoinCoreSoloMiningEngine(
                 var finalScanProgress: HundredLaneSha256dScanner.Progress? = null
                 val found = try {
                     scanner.scan(candidate) { progress ->
+                        lastProgress.set(progress)
                         finalScanProgress = progress
                         if (safetyPauseReason.get() == null) {
                             val pauseReason = try { safetyCheck() } catch (failure: Exception) {
@@ -286,7 +288,7 @@ class BitcoinCoreSoloMiningEngine(
     }
 
     private fun scannerCompletionSnapshot(): Snapshot? {
-        val p = finalScanProgress ?: return null
+        val p = lastProgress.get() ?: return null
         return Snapshot(
             state = State.EXHAUSTED,
             message = "Final scanner accounting snapshot",
