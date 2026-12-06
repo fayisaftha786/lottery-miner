@@ -341,7 +341,7 @@ class BitcoinP2pPeer(
         writeNetworkAddress(out, peer, port)
         writeNetworkAddress(out, InetAddress.getByAddress(ByteArray(16)), MAINNET_PORT)
         out.write(ByteArray(8).also { SecureRandom().nextBytes(it) })
-        val agent = "/LotteryMiner:2.0-p2p/".toByteArray(Charsets.US_ASCII)
+        val agent = "/LotteryMiner:${BuildConfig.VERSION_NAME}-p2p/".toByteArray(Charsets.US_ASCII)
         out.write(BitcoinP2pCodec.encodeCompactSize(agent.size.toLong()))
         out.write(agent)
         writeUint32LE(out, 0L) // height unknown until header sync
