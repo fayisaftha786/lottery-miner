@@ -207,7 +207,11 @@ class BitcoinCoreSoloMiningEngine(
                 ))
 
                 val latest = BitcoinCoreBlockTemplate.fromJson(rpc.getBlockTemplate())
-                if (latest.height != template.height ||
+                val currentTip = blockchainInfo()
+                verifyMainnetSync(currentTip)
+                if (currentTip.optLong("blocks", -1L) != template.height - 1L ||
+                    !currentTip.optString("bestblockhash", "").equals(template.previousBlockHashDisplay, true) ||
+                    latest.height != template.height ||
                     !latest.previousBlockHashDisplay.equals(template.previousBlockHashDisplay, true) ||
                     latest.bits != template.bits || latest.version != template.version
                 ) {
