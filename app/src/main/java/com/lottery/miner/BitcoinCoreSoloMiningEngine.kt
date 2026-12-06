@@ -90,7 +90,9 @@ class BitcoinCoreSoloMiningEngine(
         stopRequested.set(true)
         currentScanner.get()?.cancel()
         currentThread.get()?.interrupt()
-        if (!running.get()) publish(Snapshot(State.STOPPED, "Stopped"))
+        if (!running.get() && lastSnapshot.state !in setOf(State.STOPPED, State.PAUSED, State.ERROR)) {
+            publish(Snapshot(State.STOPPED, "Stopped"))
+        }
     }
 
     private fun runLoop() {
@@ -164,8 +166,9 @@ class BitcoinCoreSoloMiningEngine(
 
                 sessionHashes.set(lastSnapshot.hashes)
                 if (stopRequested.get()) break
-                safetyPauseReason.get()?.let { reason ->
-                    publish(Snapshot(State.PAUSED, "Mining paused by device safety policy: $reason"))
+                val pauseReason = safetyPauseReason.get()
+                if (!pauseReason.isNullOrBlank()) {
+                    publish(Snapshot(State.PAUSED, "Mining paused by device safety policy: $pauseReason"))
                     break
                 }
                 if (found == null) {
