@@ -203,6 +203,7 @@ class MinerService : Service() {
                 }
             )
             coreEngine = mining
+            shutdownInProgress.set(false)
             if (!mining.start()) throw IllegalStateException("Bitcoin Core mining controller did not start")
             handler.postDelayed(ticker, 5_000)
         } catch (failure: Exception) {
