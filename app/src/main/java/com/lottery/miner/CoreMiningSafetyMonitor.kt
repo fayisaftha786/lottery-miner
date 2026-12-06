@@ -24,7 +24,10 @@ internal class CoreMiningSafetyMonitor(
     private var temperaturePaused = false
 
     init {
-        require(configuredWorkers in 1..8)
+        val physicalWorkerLimit = minOf(8, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+        require(configuredWorkers in 1..physicalWorkerLimit) {
+            "configured workers exceed the phone's available CPU worker count ($physicalWorkerLimit)"
+        }
         require(maximumTemperatureC in 30.0..65.0)
         require(maximumBatteryPercent in 50..100)
     }
