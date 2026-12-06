@@ -1,6 +1,6 @@
 # Lottery Miner — Android Bitcoin Mainnet P2P experiment
 
-Current Android app version: **2.5.8** (versionCode **15**).
+Current Android app version: **3.0.1** (versionCode **17**).
 
 Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
 
@@ -26,6 +26,10 @@ The CI regtest test now exercises the candidate payout/relay preflight and sends
 ## Relay-peer loss safety gate (v2.5.8)
 
 The engine now requires both (1) at least two independently verified header peers and (2) at least one connected peer advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. This is rechecked after ancestry synchronization, before each scan, during hashing, and before candidate payout persistence/relay. Losing the last block-serving peer cancels the active nonce scan and triggers peer recovery, even when two header-only peers remain connected.
+
+## Peer advertised-height guard (v3.0.1)
+
+The P2P handshake now reads each peer's advisory `start_height`, prefers peers reporting a more current starting height, and refuses to count a peer when its fully validated header stream ends more than 144 blocks below the height it advertised. The peer-reported value is never treated as consensus proof: header proof-of-work, linkage, difficulty, timestamp, and selected-tip checks remain authoritative. The fix is intended to improve stale-peer diagnosis and recovery; it cannot make a network that blocks TCP/8333 reachable.
 
 ## What the app currently does
 
