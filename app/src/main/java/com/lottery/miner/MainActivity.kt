@@ -1280,7 +1280,7 @@ class MainActivity : AppCompatActivity() {
         if (CoreSoloState.modeSelected) {
             val core = CoreSoloState.snapshot
             val active = s.running
-            updateTextIfChanged(btnCoreNode, if (active) "Stop Bitcoin Core solo mining" else "Restart Bitcoin Core solo mining")
+            updateTextIfChanged(btnCoreNode, if (active) "Stop Bitcoin Core solo mining" else if (core.state == BitcoinCoreSoloMiningEngine.State.PAUSED_THERMAL) "Resume Bitcoin Core mining" else "Restart Bitcoin Core solo mining")
             btnCoreNode.isEnabled = true
             updateTextIfChanged(btn, if (active) "Bitcoin Core mode is active" else "Switch to direct P2P mining")
             btn.isEnabled = !active
@@ -1308,7 +1308,7 @@ class MainActivity : AppCompatActivity() {
             coreStats.append("Exact block observed in Core active chain: ").append(if (core.activeChainAccepted) "YES" else "NO / NOT VERIFIED").append('\n')
             coreStats.append("Payout note: coinbase remains immature for 100 confirmations; no payout is claimed before verification.")
             updateTextIfChanged(tvStats, coreStats.toString())
-            renderP2pLoading(active, core.message, core.hashesPerSecond, if (core.state == BitcoinCoreSoloMiningEngine.State.PAUSED) core.message else "")
+            renderP2pLoading(active, core.message, core.hashesPerSecond, if (core.state == BitcoinCoreSoloMiningEngine.State.PAUSED || core.state == BitcoinCoreSoloMiningEngine.State.PAUSED_THERMAL) core.message else "")
             updateTextIfChanged(tvLog, core.message)
             return
         }
