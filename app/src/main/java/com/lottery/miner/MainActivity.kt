@@ -13,9 +13,11 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -45,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etTemp: EditText
     private lateinit var etBatt: EditText
     private lateinit var btn: Button
+    private lateinit var btnCoreNode: Button
+    private lateinit var tvCoreNodeState: TextView
     private lateinit var btnPoolStats: Button
     private lateinit var btnExportDiagnostics: Button
     private lateinit var btnExportBackup: Button
@@ -104,6 +108,8 @@ class MainActivity : AppCompatActivity() {
         etTemp = findViewById(R.id.etTemp)
         etBatt = findViewById(R.id.etBatt)
         btn = findViewById(R.id.btnToggle)
+        btnCoreNode = findViewById(R.id.btnCoreNode)
+        tvCoreNodeState = findViewById(R.id.tvCoreNodeState)
         btnPoolStats = findViewById(R.id.btnPoolStats)
         btnExportDiagnostics = findViewById(R.id.btnExportDiagnostics)
         btnExportBackup = findViewById(R.id.btnExportBackup)
@@ -144,7 +150,25 @@ class MainActivity : AppCompatActivity() {
         etElectricityTariff.setText(p.getString("electricityTariff", ""))
         etPoolFee.setText(p.getString("poolFeePercent", "2.0"))
 
-        btn.setOnClickListener { if (MinerState.running) stopMining() else startMining() }
+        btn.setOnClickListener {
+            if (CoreSoloState.modeSelected && !MinerState.running) {
+                CoreSoloState.modeSelected = false
+                startMining()
+            } else if (MinerState.running) {
+                stopMining()
+            } else {
+                startMining()
+            }
+        }
+        btnCoreNode.setOnClickListener {
+            if (CoreSoloState.modeSelected && MinerState.running) {
+                stopMining()
+            } else if (MinerState.running) {
+                Toast.makeText(this, "ആദ്യം നിലവിലെ mining mode stop ചെയ്യുക.", Toast.LENGTH_LONG).show()
+            } else {
+                showCoreNodeConfigDialog()
+            }
+        }
         btnPoolStats.setOnClickListener { openPoolStatistics() }
         btnExportDiagnostics.setOnClickListener { exportVerificationReport() }
         btnExportBackup.setOnClickListener { chooseBackupExport() }
@@ -1018,6 +1042,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMining() {
+        CoreSoloState.modeSelected = false
         if (!AppDataBackup.isAutomaticTimeEnabled(this)) {
             Toast.makeText(
                 this,
@@ -1068,6 +1093,107 @@ class MainActivity : AppCompatActivity() {
             .putExtra(MinerService.EXTRA_MAX_BATT, maxBatt)
         ContextCompat.startForegroundService(this, intent)
     }
+
+    private fun showCoreNodeConfigDialog() {
+        if (benchmarkRunning || Sha256dBenchmark.isRunning() || MultiCoreSha256dBenchmark.isRunning()) {
+            Toast.makeText(this, "Benchmark പൂർത്തിയായതിന് ശേഷം Core mining start ചെയ്യുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val address = etAddress.text.toString().trim()
+        if (!Util.isValidBitcoinPayoutAddress(address)) {
+            Toast.makeText(this, "ശരിയായ Bitcoin Mainnet wallet address നൽകുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val store = BitcoinCoreRpcConfigStore(this)
+        val saved = try { store.load() } catch (failure: Exception) {
+            Toast.makeText(this, "Saved RPC credentials തുറക്കാൻ കഴിഞ്ഞില്ല: ${failure.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(4))
+        }
+        val endpoint = EditText(this).apply {
+            hint = "https://your-private-node.example:8332/"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setText(saved?.endpoint.orEmpty())
+        }
+        val username = EditText(this).apply {
+            hint = "Bitcoin Core RPC username"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setText(saved?.authMaterial?.substringBefore(':').orEmpty())
+        }
+        val password = EditText(this).apply {
+            hint = if (saved == null) "Bitcoin Core RPC password" else "New password (leave blank to keep saved password)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        panel.addView(endpoint, LinearLayout.LayoutParams(-1, dp(52)))
+        panel.addView(username, LinearLayout.LayoutParams(-1, dp(52)))
+        panel.addView(password, LinearLayout.LayoutParams(-1, dp(52)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Bitcoin Core Mainnet solo mode")
+            .setMessage("നിങ്ങളുടെ സ്വന്തം fully synchronized Bitcoin Core node മാത്രം ഉപയോഗിക്കുക. Remote RPC HTTPS/private VPN വഴി മാത്രം; public internet-ൽ RPC port തുറക്കരുത്. ഇത് pool അല്ല.")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save & start", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    val endpointValue = endpoint.text.toString().trim()
+                    val usernameValue = username.text.toString().trim().ifBlank {
+                        saved?.authMaterial?.substringBefore(':').orEmpty()
+                    }
+                    val passwordValue = password.text.toString().ifBlank {
+                        saved?.authMaterial?.substringAfter(':') ?: ""
+                    }
+                    store.save(endpointValue, usernameValue, passwordValue)
+                    dialog.dismiss()
+                    startCoreMining(address)
+                } catch (failure: Exception) {
+                    Toast.makeText(this, failure.message ?: "Core settings invalid", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun startCoreMining(address: String) {
+        val threads = etThreads.text.toString().trim().toIntOrNull()
+        if (threads == null || threads !in 1..8) {
+            Toast.makeText(this, "CPU workers 1–8 നൽകുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val maxTemp = etTemp.text.toString().trim().toDoubleOrNull()
+        if (maxTemp == null || !maxTemp.isFinite() || maxTemp !in 30.0..45.0) {
+            Toast.makeText(this, "സുരക്ഷയ്ക്കായി temperature limit 30–45°C നൽകുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val maxBattery = etBatt.text.toString().trim().toIntOrNull()
+        if (maxBattery == null || maxBattery !in 50..100) {
+            Toast.makeText(this, "Core mode battery pause limit 50–100% നൽകുക.", Toast.LENGTH_LONG).show()
+            return
+        }
+        getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+            .putString("address", address)
+            .putInt("threads", threads)
+            .putFloat("maxTemp", maxTemp.toFloat())
+            .putInt("maxBatt", maxBattery)
+            .apply()
+        CoreSoloState.reset()
+        val intent = Intent(this, MinerService::class.java)
+            .setAction(MinerService.ACTION_START_CORE)
+            .putExtra(MinerService.EXTRA_ADDRESS, address)
+            .putExtra(MinerService.EXTRA_THREADS, threads)
+            .putExtra(MinerService.EXTRA_MAX_TEMP, maxTemp)
+            .putExtra(MinerService.EXTRA_MAX_BATT, maxBattery)
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun stopMining() {
         startService(Intent(this, MinerService::class.java).setAction(MinerService.ACTION_STOP))
@@ -1150,6 +1276,44 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         val s = MinerState
+        if (CoreSoloState.modeSelected) {
+            val core = CoreSoloState.snapshot
+            val active = s.running
+            updateTextIfChanged(btnCoreNode, if (active) "Stop Bitcoin Core solo mining" else "Restart Bitcoin Core solo mining")
+            btnCoreNode.isEnabled = true
+            updateTextIfChanged(btn, if (active) "Bitcoin Core mode is active" else "Switch to direct P2P mining")
+            btn.isEnabled = !active
+            updateTextIfChanged(tvCoreNodeState, core.message)
+            val coreStats = StringBuilder()
+            coreStats.append("MODE: BITCOIN CORE MAINNET SOLO\n")
+            coreStats.append("Pool / Gateway / external hashrate: NOT USED\n")
+            coreStats.append("State: ").append(core.state.name).append('\n')
+            coreStats.append("Message: ").append(core.message).append('\n')
+            if (core.height != null) {
+                coreStats.append("Template height: ").append(core.height).append('\n')
+                coreStats.append("Template parent: ").append(core.parentHash).append('\n')
+            }
+            coreStats.append("Phone SHA256d: ").append(Util.fmtRate(core.hashesPerSecond)).append('\n')
+            coreStats.append("CPU workers: ").append(core.activeWorkers).append('/').append(s.totalThreads).append('\n')
+            coreStats.append("Logical nonce lanes: ").append(core.logicalLanes).append(" (not CPU cores)\n")
+            coreStats.append("Total real hashes this session: ").append(String.format(Locale.US, "%.3e", core.hashes.toDouble())).append('\n')
+            coreStats.append("Full uint32 nonce coverage completed: ").append(if (core.nonceSpaceCompleted) "yes" else "no").append('\n')
+            if (core.candidateHash.isNotBlank()) {
+                coreStats.append("Candidate / best hash: ").append(core.candidateHash).append('\n')
+            }
+            if (core.submitResult.isNotBlank()) {
+                coreStats.append("submitblock response: ").append(core.submitResult).append('\n')
+            }
+            coreStats.append("Exact block observed in Core active chain: ").append(if (core.activeChainAccepted) "YES" else "NO / NOT VERIFIED").append('\n')
+            coreStats.append("Payout note: coinbase remains immature for 100 confirmations; no payout is claimed before verification.")
+            updateTextIfChanged(tvStats, coreStats.toString())
+            renderP2pLoading(active, core.message, core.hashesPerSecond, if (core.state == BitcoinCoreSoloMiningEngine.State.PAUSED) core.message else "")
+            updateTextIfChanged(tvLog, core.message)
+            return
+        }
+        btnCoreNode.isEnabled = !s.running
+        updateTextIfChanged(btnCoreNode, "Use my Bitcoin Core node (optional)")
+        btn.isEnabled = true
         if (P2pSoloState.modeSelected) {
             updateTextIfChanged(
                 btn,
