@@ -40,6 +40,8 @@ class BitcoinP2pSoloEngine(
         private const val MAX_CACHED_BLOCKS = 8
         private const val PEER_HEARTBEAT_INTERVAL_MS = 20_000L
         private const val PEER_HEARTBEAT_TIMEOUT_MS = 45_000L
+        // Peer version start_height is advisory only; never use it instead of headers/PoW.
+        private const val MAX_ADVERTISED_HEIGHT_LAG = 144L
     }
 
     private data class Safety(
@@ -66,6 +68,7 @@ class BitcoinP2pSoloEngine(
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val blockRelayPeers = ConcurrentHashMap.newKeySet<BitcoinP2pPeer>()
     private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
+    private val peerStartHeightByConnection = ConcurrentHashMap<BitcoinP2pPeer, Long>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
     private val heartbeatThreads = CopyOnWriteArrayList<Thread>()
     private val expectedPongs = ConcurrentHashMap<BitcoinP2pPeer, AtomicReference<ByteArray?>>()
@@ -129,6 +132,7 @@ class BitcoinP2pSoloEngine(
         blockRelayPeers.clear()
         peers.clear()
         peerAddressByConnection.clear()
+        peerStartHeightByConnection.clear()
         readerPeers.clear()
         P2pSoloState.blockRelayPeerCount = 0
         P2pSoloState.peerCount = 0
@@ -481,6 +485,7 @@ class BitcoinP2pSoloEngine(
             blockRelayPeers.clear()
             peers.clear()
             peerAddressByConnection.clear()
+        peerStartHeightByConnection.clear()
             P2pSoloState.blockRelayPeerCount = 0
             P2pSoloState.peerCount = 0
             P2pSoloState.peerAddresses = ""
@@ -564,6 +569,7 @@ class BitcoinP2pSoloEngine(
                 val handshake = peer.connectAndHandshake(address)
                 peers.add(peer)
                 peerAddressByConnection[peer] = handshake.peerAddress
+                peerStartHeightByConnection[peer] = handshake.peerStartHeight
                 if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
                 P2pSoloState.peerCount = peers.size
                 P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
@@ -572,6 +578,7 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.log(
                     "P2P handshake ${handshake.peerAddress}:${BitcoinP2pPeer.MAINNET_PORT} " +
                         "protocol ${handshake.peerVersion}, services=0x${java.lang.Long.toHexString(handshake.peerServices)}, " +
+                        "advertised-start-height=${handshake.peerStartHeight}, " +
                         "block-serving=${handshake.supportsBlockServing}"
                 )
             } catch (e: Exception) {
@@ -671,7 +678,7 @@ class BitcoinP2pSoloEngine(
             )
             replayed
         }
-        for ((index, peer) in peers.toList().withIndex()) {
+        for ((index, peer) in peers.sortedByDescending { peerStartHeightByConnection[it] ?: 0L }.withIndex()) {
             if (!running.get()) error("Mining stopped during header synchronization")
             try {
                 P2pSoloState.status = "Syncing Mainnet headers from peer " + (index + 1) +
@@ -691,6 +698,7 @@ class BitcoinP2pSoloEngine(
                         headerStore.appendValidatedBatch(batch)
                     }
                 )
+                requirePeerHeightIsNearValidatedTip(peer, synced.tip().height)
                 sourcePeer = peer
                 selectedChain = synced
                 P2pSoloState.log("Full header sync completed at height " +
@@ -749,7 +757,7 @@ class BitcoinP2pSoloEngine(
         // that knows this tip returns an empty batch; a peer ahead returns only the
         // continuation. A peer on an unrelated/behind chain falls back to genesis,
         // which fails the selected-chain linkage check and is not counted.
-        for (peer in peers.toList()) {
+        for (peer in peers.sortedByDescending { peerStartHeightByConnection[it] ?: 0L }) {
             if (peer === trustedSource || peer === reorgConfirmedPeer) continue
             if (!running.get()) error("Mining stopped during independent peer verification")
             try {
@@ -767,6 +775,7 @@ class BitcoinP2pSoloEngine(
                     }
                 )
                 val checkedTip = continued.tip()
+                requirePeerHeightIsNearValidatedTip(peer, checkedTip.height)
                 val currentTip = bestChain.tip()
                 require(checkedTip.height >= currentTip.height &&
                     checkedTip.cumulativeChainWork >= currentTip.cumulativeChainWork) {
@@ -795,7 +804,7 @@ class BitcoinP2pSoloEngine(
         while (confirmationRound < 3) {
             finalAgreement = 0
             var chainAdvanced = false
-            for (peer in peers.toList()) {
+            for (peer in peers.sortedByDescending { peerStartHeightByConnection[it] ?: 0L }) {
                 if (!running.get()) error("Mining stopped during final peer-quorum confirmation")
                 try {
                     val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
@@ -812,6 +821,7 @@ class BitcoinP2pSoloEngine(
                         }
                     )
                     val checkedTip = confirmedChain.tip()
+                    requirePeerHeightIsNearValidatedTip(peer, checkedTip.height)
                     val selectedTip = bestChain.tip()
                     if (checkedTip.cumulativeChainWork > selectedTip.cumulativeChainWork) {
                         bestChain = confirmedChain
@@ -994,6 +1004,23 @@ class BitcoinP2pSoloEngine(
         return synced
     }
 
+    /**
+     * start_height is untrusted peer metadata, not a consensus checkpoint. It is used
+     * only as a conservative stale-tip guard after the actual header stream has been
+     * validated. A peer claiming a much higher height but ending its header stream far
+     * behind is not counted toward Mainnet quorum.
+     */
+    private fun requirePeerHeightIsNearValidatedTip(
+        peer: BitcoinP2pPeer,
+        validatedTipHeight: Long
+    ) {
+        val advertisedHeight = peerStartHeightByConnection[peer] ?: return
+        require(advertisedHeight <= validatedTipHeight + MAX_ADVERTISED_HEIGHT_LAG) {
+            "peer advertised start height $advertisedHeight but its validated header stream ends at " +
+                "$validatedTipHeight (more than $MAX_ADVERTISED_HEIGHT_LAG blocks behind); refusing stale tip"
+        }
+    }
+
     private fun maskBitcoinAddress(address: String): String =
         if (address.length >= 12) address.take(5) + "…" + address.takeLast(5) else "provided (masked)"
 
@@ -1070,6 +1097,7 @@ class BitcoinP2pSoloEngine(
         blockRelayPeers.remove(peer)
         peers.remove(peer)
         peerAddressByConnection.remove(peer)
+        peerStartHeightByConnection.remove(peer)
         P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
         P2pSoloState.peerCount = peers.size
         P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
@@ -1196,6 +1224,7 @@ class BitcoinP2pSoloEngine(
         blockRelayPeers.clear()
         peers.clear()
         peerAddressByConnection.clear()
+        peerStartHeightByConnection.clear()
         P2pSoloState.blockRelayPeerCount = 0
         readerPeers.clear()
         heartbeatThreads.forEach { it.interrupt() }
@@ -1230,6 +1259,7 @@ class BitcoinP2pSoloEngine(
                 blockRelayPeers.clear()
                 peers.clear()
                 peerAddressByConnection.clear()
+        peerStartHeightByConnection.clear()
                 readerPeers.clear()
                 P2pSoloState.blockRelayPeerCount = 0
                 P2pSoloState.peerCount = 0
