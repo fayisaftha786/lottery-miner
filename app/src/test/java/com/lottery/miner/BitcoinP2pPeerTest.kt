@@ -113,6 +113,15 @@ class BitcoinP2pPeerTest {
         }
     }
 
+    @Test fun peerHeightGateAllowsSmallTipLagButRejectsStaleHeaderChains() {
+        assertEquals(true, P2pPeerHeightGate.hasAcceptableLag(979_015L, 979_000L, 144L))
+        assertEquals(true, P2pPeerHeightGate.hasAcceptableLag(979_000L, 979_000L, 144L))
+        assertEquals(false, P2pPeerHeightGate.hasAcceptableLag(979_200L, 979_000L, 144L))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            P2pPeerHeightGate.hasAcceptableLag(-1L, 979_000L, 144L)
+        }
+    }
+
     @Test fun p2pUserAgentTracksTheBuiltAppVersion() {
         assertEquals(
             "/LotteryMiner:${BuildConfig.VERSION_NAME}-p2p/",
