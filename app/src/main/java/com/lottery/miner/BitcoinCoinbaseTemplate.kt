@@ -20,10 +20,10 @@ object BitcoinCoinbaseTemplate {
     data class Candidate(
         val height: Long,
         val coinbaseTransaction: ByteArray,
-        val headerWithoutNonce: ByteArray,
-        val target: BigInteger,
+        override val headerWithoutNonce: ByteArray,
+        override val target: BigInteger,
         private val enforceMainnetPowLimit: Boolean = true
-    ) {
+    ) : BitcoinWorkCandidate {
         fun headerForNonce(nonce: Long): ByteArray {
             require(nonce in 0..0xffffffffL)
             return headerWithoutNonce.copyOf().also {
@@ -32,7 +32,7 @@ object BitcoinCoinbaseTemplate {
         }
 
         /** Serializes and checks the header's encoded PoW before returning a full block. */
-        fun serializeBlock(nonce: Long): ByteArray {
+        override fun serializeBlock(nonce: Long): ByteArray {
             val header = headerForNonce(nonce)
             BitcoinHeader.parseAndCheck(header, enforceMainnetPowLimit)
             val out = ByteArrayOutputStream(header.size + 9 + coinbaseTransaction.size)
