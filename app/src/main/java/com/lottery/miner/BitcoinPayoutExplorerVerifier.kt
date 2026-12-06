@@ -75,6 +75,8 @@ internal object BitcoinPayoutExplorerVerifier {
             return SourceSnapshot(source, true, false, false, error = "Explorer returned a different txid")
         }
 
+        val outputs = tx.optJSONArray("vout")
+            ?: return SourceSnapshot(source, true, false, false, error = "Transaction response has no outputs")
         if (!hasMatchingPayoutOutputs(outputs, record.payoutScriptHex, record.amountSats)) {
             return SourceSnapshot(source, true, false, false, error = "Explorer coinbase outputs do not match the locally verified payout and optional SegWit commitment")
         }
