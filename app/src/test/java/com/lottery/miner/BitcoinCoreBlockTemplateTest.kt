@@ -87,8 +87,11 @@ class BitcoinCoreBlockTemplateTest {
     }
 
     private fun templateJson(items: List<JSONObject>): JSONObject {
-        val zeroWitnessRoot = merkleRoot(listOf(ByteArray(32)))
-        val commitment = sha256d(zeroWitnessRoot + ByteArray(32))
+        val witnessLeaves = listOf(ByteArray(32)) + items.map { item ->
+            decodeHex(item.getString("hash")).reversedArray()
+        }
+        val witnessRoot = merkleRoot(witnessLeaves)
+        val commitment = sha256d(witnessRoot + ByteArray(32))
         return JSONObject()
             .put("height", 100)
             .put("previousblockhash", "00".repeat(32))
@@ -149,6 +152,11 @@ class BitcoinCoreBlockTemplateTest {
         val digest = MessageDigest.getInstance("SHA-256")
         return digest.digest(digest.digest(data))
     }
+
+    private fun decodeHex(value: String): ByteArray =
+        ByteArray(value.length / 2) { index ->
+            value.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
 
     private fun hashDisplay(internalHash: ByteArray) = toHex(internalHash.reversedArray())
 
