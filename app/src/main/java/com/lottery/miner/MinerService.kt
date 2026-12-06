@@ -178,6 +178,39 @@ class MinerService : Service() {
                 safetyCheck = { safety.pauseReason(selection.workers) },
                 onUpdate = { snapshot ->
                     CoreSoloState.update(snapshot)
+                    if (snapshot.transactionId.isNotBlank() &&
+                        snapshot.candidateHash.isNotBlank() &&
+                        snapshot.amountSats > 0L &&
+                        snapshot.payoutScriptHex.isNotBlank() &&
+                        PayoutWatchStore.all(applicationContext).none {
+                            it.blockHash.equals(snapshot.candidateHash, ignoreCase = true)
+                        }
+                    ) {
+                        val payoutAddress = i.getStringExtra(EXTRA_ADDRESS).orEmpty()
+                        val record = MinedPayoutRecord(
+                            blockHash = snapshot.candidateHash,
+                            transactionId = snapshot.transactionId,
+                            blockHeight = snapshot.height ?: 0L,
+                            amountSats = snapshot.amountSats,
+                            payoutScriptHex = snapshot.payoutScriptHex,
+                            payoutAddressMasked = if (payoutAddress.length >= 12) {
+                                payoutAddress.take(5) + "…" + payoutAddress.takeLast(5)
+                            } else {
+                                "provided (masked)"
+                            },
+                            foundAtMillis = System.currentTimeMillis(),
+                            status = MinedPayoutRecord.STATUS_LOCAL_CANDIDATE,
+                            confirmations = 0,
+                            sourceAgreement = "Bitcoin Core submission/active-chain check pending",
+                            detail = "Exact coinbase transaction and payout script were built from the Bitcoin Core template. Explorer verification is still required."
+                        )
+                        val saved = PayoutWatchStore.saveCandidate(applicationContext, record)
+                        P2pSoloState.applyPayoutRecord(
+                            if (saved) record else record.copy(
+                                detail = "Core candidate was constructed, but durable payout-watch storage failed. No payout is claimed."
+                            )
+                        )
+                    }
                     MinerState.running = snapshot.state !in setOf(
                         BitcoinCoreSoloMiningEngine.State.STOPPED,
                         BitcoinCoreSoloMiningEngine.State.PAUSED,
