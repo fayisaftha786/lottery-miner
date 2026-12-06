@@ -43,12 +43,12 @@ class BitcoinCoreBlockTemplate private constructor(
     data class Candidate internal constructor(
         val height: Long,
         val coinbaseTransaction: ByteArray,
-        val headerWithoutNonce: ByteArray,
-        val target: BigInteger,
+        override val headerWithoutNonce: ByteArray,
+        override val target: BigInteger,
         val transactionCount: Int,
         private val transactions: List<ByteArray>,
         private val enforceMainnetPowLimit: Boolean
-    ) {
+    ) : BitcoinWorkCandidate {
         fun headerForNonce(nonce: Long): ByteArray {
             require(nonce in 0..0xffffffffL) { "nonce must be an unsigned uint32" }
             return headerWithoutNonce.copyOf().also { header ->
@@ -57,7 +57,7 @@ class BitcoinCoreBlockTemplate private constructor(
         }
 
         /** Builds the exact block represented by this template and checks its header PoW. */
-        fun serializeBlock(nonce: Long): ByteArray {
+        override fun serializeBlock(nonce: Long): ByteArray {
             val header = headerForNonce(nonce)
             BitcoinHeader.parseAndCheck(header, enforceMainnetPowLimit)
             val out = ByteArrayOutputStream()
