@@ -76,15 +76,35 @@ internal object BitcoinPayoutExplorerVerifier {
 
         val outputs = tx.optJSONArray("vout")
             ?: return SourceSnapshot(source, true, false, false, error = "Transaction response has no outputs")
-        if (outputs.length() != 1) {
-            return SourceSnapshot(source, true, false, false, error = "Coinbase-only payout must have exactly one output")
+        if (outputs.length() !in 1..2) {
+            return SourceSnapshot(source, true, false, false, error = "Coinbase payout has an unsupported output count")
         }
-        val output = outputs.optJSONObject(0)
-            ?: return SourceSnapshot(source, true, false, false, error = "Transaction output is malformed")
-        val scriptHex = output.optString("scriptpubkey", "")
-        val amount = output.optLong("value", -1L)
-        if (!scriptHex.equals(record.payoutScriptHex, ignoreCase = true) || amount != record.amountSats) {
-            return SourceSnapshot(source, true, false, false, error = "Explorer payout output does not match the locally verified address script and subsidy")
+        val matchingPayouts = ArrayList<Int>()
+        val extraOutputs = ArrayList<JSONObject>()
+        for (index in 0 until outputs.length()) {
+            val output = outputs.optJSONObject(index)
+                ?: return SourceSnapshot(source, true, false, false, error = "Transaction output is malformed")
+            val scriptHex = output.optString("scriptpubkey", "")
+            val amount = output.optLong("value", -1L)
+            if (scriptHex.equals(record.payoutScriptHex, ignoreCase = true) && amount == record.amountSats) {
+                matchingPayouts.add(index)
+            } else {
+                extraOutputs.add(output)
+            }
+        }
+        if (matchingPayouts.size != 1) {
+            return SourceSnapshot(source, true, false, false, error = "Explorer transaction does not contain exactly one output matching the locally verified payout script and amount")
+        }
+        // Core's SegWit templates add a zero-value BIP141 witness-commitment output
+        // beside the configured payout. Phone-only coinbase candidates may have
+        // only the payout output. No arbitrary second output is accepted.
+        if (extraOutputs.any { output ->
+                val script = output.optString("scriptpubkey", "").lowercase()
+                val amount = output.optLong("value", -1L)
+                amount != 0L || script.length != 76 || !script.startsWith("6a24aa21a9ed")
+            }
+        ) {
+            return SourceSnapshot(source, true, false, false, error = "Additional coinbase output is not a canonical zero-value SegWit witness commitment")
         }
 
         val txStatus = getJson("$base/tx/${record.transactionId}/status")
