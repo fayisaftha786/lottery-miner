@@ -55,6 +55,29 @@ class BitcoinP2pPeer(
             }
             return "/LotteryMiner:$versionName-p2p/"
         }
+
+        /**
+         * Read the advisory start_height from a peer's version message.
+         * The reported height is never trusted as consensus evidence; callers use
+         * it only to rank peers and reject a demonstrably stale/incomplete sync.
+         */
+        internal fun parseAdvertisedStartHeight(versionPayload: ByteArray): Long {
+            require(versionPayload.size >= 80) { "truncated version payload" }
+            var offset = 80
+            val (userAgentLength, prefixBytes) =
+                BitcoinP2pCodec.decodeCompactSize(versionPayload, offset)
+            require(userAgentLength in 0L..256L) { "peer user-agent length exceeds safety limit" }
+            offset += prefixBytes
+            require(userAgentLength <= (versionPayload.size - offset - 4).toLong()) {
+                "version payload is missing its advertised start height"
+            }
+            offset += userAgentLength.toInt()
+            var height = 0L
+            repeat(4) { index ->
+                height = height or ((versionPayload[offset + index].toLong() and 0xffL) shl (8 * index))
+            }
+            return height
+        }
         private val DNS_SEEDS = listOf(
             "seed.bitcoin.sipa.be", "dnsseed.bluematt.me",
             "seed.bitcoin.jonasschnelli.ch", "seed.btc.petertodd.net",
@@ -206,7 +229,8 @@ class BitcoinP2pPeer(
         val peerVersion: Long,
         val peerServices: Long,
         val peerAddress: String,
-        val connectedAt: Long
+        val connectedAt: Long,
+        val peerStartHeight: Long = 0L
     ) {
         /** A peer may serve the complete chain or at least the recent 288 blocks. */
         val supportsBlockServing: Boolean
@@ -236,6 +260,7 @@ class BitcoinP2pPeer(
             var gotVerack = false
             var peerVersion = -1L
             var peerServices = 0L
+            var peerStartHeight = 0L
             while (!gotVersion || !gotVerack) {
                 val msg = readMessage(i)
                 when (msg.command) {
@@ -244,6 +269,7 @@ class BitcoinP2pPeer(
                         require(msg.payload.size >= 80) { "truncated version payload" }
                         peerVersion = uint32le(msg.payload, 0)
                         peerServices = uint64le(msg.payload, 4)
+                        peerStartHeight = parseAdvertisedStartHeight(msg.payload)
                         require(peerVersion >= MIN_PROTOCOL_VERSION) { "peer protocol version too old" }
                         gotVersion = true
                         send("verack", byteArrayOf())
@@ -269,7 +295,8 @@ class BitcoinP2pPeer(
                 peerVersion,
                 peerServices,
                 address.hostAddress ?: address.toString(),
-                System.currentTimeMillis() / 1000L
+                System.currentTimeMillis() / 1000L,
+                peerStartHeight
             )
         } catch (t: Throwable) {
             close()
