@@ -180,6 +180,7 @@ class MinerService : Service() {
                     MinerState.running = snapshot.state !in setOf(
                         BitcoinCoreSoloMiningEngine.State.STOPPED,
                         BitcoinCoreSoloMiningEngine.State.PAUSED,
+                        BitcoinCoreSoloMiningEngine.State.PAUSED_THERMAL,
                         BitcoinCoreSoloMiningEngine.State.ERROR
                     )
                     MinerState.status = snapshot.message
@@ -188,6 +189,7 @@ class MinerService : Service() {
                     MinerState.activeThreads = snapshot.activeWorkers
                     MinerState.totalThreads = selection.workers
                     MinerState.pauseReason = if (snapshot.state == BitcoinCoreSoloMiningEngine.State.PAUSED ||
+                        snapshot.state == BitcoinCoreSoloMiningEngine.State.PAUSED_THERMAL ||
                         snapshot.state == BitcoinCoreSoloMiningEngine.State.ERROR) snapshot.message else ""
                     MinerState.blockCandidateDetected = snapshot.activeChainAccepted
                 }
