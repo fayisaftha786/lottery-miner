@@ -114,11 +114,6 @@ class BitcoinCoreSoloMiningEngine(
                 ) {
                     "Bitcoin Core chain tip changed or template parent is not the active tip; refuse stale work"
                 }
-                require(freshNode.getLong("blocks") == template.height - 1L &&
-                    freshNode.optString("bestblockhash", "").equals(template.previousBlockHashDisplay, true)
-                ) {
-                    "Bitcoin Core active chain tip does not match the getblocktemplate parent"
-                }
 
                 val extraNonce = ByteArray(16).also(random::nextBytes)
                 val candidate = template.buildCandidate(
@@ -140,11 +135,9 @@ class BitcoinCoreSoloMiningEngine(
                     logicalLanes = laneCount
                 ))
 
-                var finalScanProgress: HundredLaneSha256dScanner.Progress? = null
                 val found = try {
                     scanner.scan(candidate) { progress ->
                         lastProgress.set(progress)
-                        finalScanProgress = progress
                         if (safetyPauseReason.get() == null) {
                             val pauseReason = try { safetyCheck() } catch (failure: Exception) {
                                 failure.message ?: "Safety monitor failed; mining paused"
@@ -179,7 +172,7 @@ class BitcoinCoreSoloMiningEngine(
                 if (stopRequested.get()) break
                 val pauseReason = safetyPauseReason.get()
                 if (!pauseReason.isNullOrBlank()) {
-                    publish(Snapshot(State.PAUSED, "Mining paused by device safety policy: $pauseReason"))
+                    publish(Snapshot(State.PAUSED_THERMAL, "Mining paused by device safety policy: $pauseReason"))
                     break
                 }
                 if (found == null) {
@@ -251,7 +244,6 @@ class BitcoinCoreSoloMiningEngine(
                 val accepted = waitForActiveChain(template.height, blockHash)
                 if (stopRequested.get()) break
                 if (accepted) {
-                    sessionHashes.set(found.totalHashes)
                     running.set(false)
                     publish(Snapshot(
                         State.STOPPED,
@@ -307,7 +299,7 @@ class BitcoinCoreSoloMiningEngine(
         return Snapshot(
             state = State.EXHAUSTED,
             message = "Final scanner accounting snapshot",
-            hashes = sessionHashes.get() + p.totalHashes,
+            hashes = sessionHashes.get(),
             hashesPerSecond = p.hashesPerSecond,
             activeWorkers = p.activeExecutionWorkers,
             logicalLanes = p.laneHashes.size,
