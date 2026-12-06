@@ -250,6 +250,8 @@ class BitcoinCoreSoloMiningEngine(
 
                 val accepted = waitForActiveChain(template.height, blockHash)
                 if (accepted) {
+                    sessionHashes.set(found.totalHashes)
+                    running.set(false)
                     publish(Snapshot(
                         State.STOPPED,
                         "Bitcoin Core confirms this exact block is in its active Mainnet chain. Coinbase remains immature until 100 confirmations.",
@@ -263,6 +265,7 @@ class BitcoinCoreSoloMiningEngine(
                     ))
                     break
                 } else {
+                    running.set(false)
                     publish(Snapshot(
                         State.ERROR,
                         "The block was not independently observed at the expected active-chain height. No payout or acceptance is claimed.",
