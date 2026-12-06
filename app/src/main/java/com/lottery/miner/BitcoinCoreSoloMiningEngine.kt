@@ -109,6 +109,11 @@ class BitcoinCoreSoloMiningEngine(
                 val template = BitcoinCoreBlockTemplate.fromJson(templateJson)
                 val freshNode = blockchainInfo()
                 verifyMainnetSync(freshNode)
+                require(freshNode.optLong("blocks", -1L) == template.height - 1L &&
+                    freshNode.optString("bestblockhash", "").equals(template.previousBlockHashDisplay, true)
+                ) {
+                    "Bitcoin Core chain tip changed or template parent is not the active tip; refuse stale work"
+                }
                 require(freshNode.getLong("blocks") == template.height - 1L &&
                     freshNode.optString("bestblockhash", "").equals(template.previousBlockHashDisplay, true)
                 ) {
