@@ -1357,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
                 .append(" · ").append(p.workerPolicyReason).append('\n')
             sb.append("MINING AI AGENT: ").append(p.miningAiStatus).append('\n')
             sb.append("AI action: ").append(p.miningAiAction).append('\n')
-            sb.append("AI-selected workers: ").append(p.miningAiWorkerCount)
+            sb.append("Next-candidate worker choice: ").append(p.miningAiWorkerCount)
                 .append('/').append(p.maximumAllowedWorkers)
                 .append(" (safety cap always wins)").append('\n')
             sb.append("Difficulty trend: ").append(p.miningAiDifficultyForecast)
