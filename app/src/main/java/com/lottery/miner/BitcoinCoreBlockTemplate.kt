@@ -81,6 +81,41 @@ class BitcoinCoreBlockTemplate private constructor(
             BitcoinHeader.parseAndCheck(headerForNonce(nonce), enforceMainnetPowLimit).hashDisplay
     }
 
+    /**
+     * Compares every field that changes the serialized block or its expected reward.
+     * A changed longpollid alone is not new mining work; mempool/template changes are.
+     */
+    fun sameMiningWorkAs(other: BitcoinCoreBlockTemplate): Boolean {
+        if (height != other.height ||
+            previousBlockHashDisplay != other.previousBlockHashDisplay ||
+            version != other.version ||
+            timestamp != other.timestamp ||
+            bits != other.bits ||
+            coinbaseValueSats != other.coinbaseValueSats ||
+            !coinbaseFlags.contentEquals(other.coinbaseFlags) ||
+            transactions.size != other.transactions.size
+        ) return false
+
+        val leftCommitment = defaultWitnessCommitment
+        val rightCommitment = other.defaultWitnessCommitment
+        if (leftCommitment == null || rightCommitment == null) {
+            if (leftCommitment != null || rightCommitment != null) return false
+        } else if (!leftCommitment.contentEquals(rightCommitment)) {
+            return false
+        }
+
+        return transactions.indices.all { index ->
+            val left = transactions[index]
+            val right = other.transactions[index]
+            left.data.contentEquals(right.data) &&
+                left.txidInternal.contentEquals(right.txidInternal) &&
+                left.wtxidInternal.contentEquals(right.wtxidInternal) &&
+                left.feeSats == right.feeSats &&
+                left.weight == right.weight &&
+                left.depends == right.depends
+        }
+    }
+
     fun buildCandidate(
         payoutAddress: String,
         extraNonce: ByteArray,
