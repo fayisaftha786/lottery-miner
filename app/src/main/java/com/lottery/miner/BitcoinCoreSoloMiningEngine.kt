@@ -1,6 +1,7 @@
 package com.lottery.miner
 
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -65,6 +66,25 @@ class BitcoinCoreSoloMiningEngine(
     private val lastProgress = AtomicReference<HundredLaneSha256dScanner.Progress?>(null)
     @Volatile private var lastSnapshot = Snapshot(State.STOPPED, "Not started")
 
+    private class TemplateWatchHandle(
+        val updatedTemplate: AtomicReference<BitcoinCoreBlockTemplate?>,
+        val failure: AtomicReference<String?>,
+        private val stopped: AtomicBoolean,
+        private val activeRequest: AtomicReference<BitcoinCoreRpcClient.LongPollRequest?>,
+        private val thread: Thread
+    ) {
+        fun stopAndJoin() {
+            stopped.set(true)
+            activeRequest.getAndSet(null)?.cancel()
+            thread.interrupt()
+            if (thread !== Thread.currentThread()) {
+                try { thread.join(2_000L) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
+    }
+
     init {
         require(workerCount in 1..8) { "worker count must be 1..8 physical phone CPU workers" }
         require(laneCount in 1..NonceLanes.MAX_LANES) { "logical nonce lane count is outside the supported range" }
@@ -105,11 +125,12 @@ class BitcoinCoreSoloMiningEngine(
         try {
             publish(Snapshot(State.CHECKING_NODE, "Checking Bitcoin Core Mainnet sync state"))
             verifyMainnetNode()
+            var pendingTemplate: BitcoinCoreBlockTemplate? = null
 
             while (!stopRequested.get()) {
                 publish(Snapshot(State.FETCHING_TEMPLATE, "Requesting a real Mainnet block template"))
-                val templateJson = rpc.getBlockTemplate()
-                val template = BitcoinCoreBlockTemplate.fromJson(templateJson)
+                val template = pendingTemplate.also { pendingTemplate = null }
+                    ?: BitcoinCoreBlockTemplate.fromJson(rpc.getBlockTemplate())
                 val freshNode = blockchainInfo()
                 verifyMainnetSync(freshNode)
                 require(freshNode.optLong("blocks", -1L) == template.height - 1L &&
@@ -132,11 +153,16 @@ class BitcoinCoreSoloMiningEngine(
                 val sessionBaseHashes = sessionHashes.get()
                 publish(Snapshot(
                     State.MINING,
-                    "Scanning Core template using real native SHA256d",
+                    if (template.longPollId.isNullOrBlank()) {
+                        "Scanning Core template using real native SHA256d; node long-poll unavailable, final freshness check enabled"
+                    } else {
+                        "Scanning Core template using real native SHA256d; watching for block/mempool template updates"
+                    },
                     height = template.height,
                     parentHash = template.previousBlockHashDisplay,
                     logicalLanes = laneCount
                 ))
+                val templateWatch = startTemplateWatch(template, scanner)
 
                 val found = try {
                     scanner.scan(candidate) { progress ->
@@ -168,11 +194,24 @@ class BitcoinCoreSoloMiningEngine(
                         ))
                     }
                 } finally {
+                    templateWatch?.stopAndJoin()
                     currentScanner.compareAndSet(scanner, null)
                 }
 
                 sessionHashes.set(lastSnapshot.hashes)
                 if (stopRequested.get()) break
+                val updatedTemplate = templateWatch?.updatedTemplate?.get()
+                if (updatedTemplate != null) {
+                    pendingTemplate = updatedTemplate
+                    publish(Snapshot(
+                        State.FETCHING_TEMPLATE,
+                        "Bitcoin Core long-poll reported changed block/mempool work; unfinished scan discarded and refreshed template selected",
+                        height = updatedTemplate.height,
+                        parentHash = updatedTemplate.previousBlockHashDisplay,
+                        hashes = sessionHashes.get()
+                    ))
+                    continue
+                }
                 val pauseReason = safetyPauseReason.get()
                 if (!pauseReason.isNullOrBlank()) {
                     publish(Snapshot(State.PAUSED_THERMAL, "Mining paused by device safety policy: $pauseReason"))
@@ -207,13 +246,11 @@ class BitcoinCoreSoloMiningEngine(
                 verifyMainnetSync(currentTip)
                 if (currentTip.optLong("blocks", -1L) != template.height - 1L ||
                     !currentTip.optString("bestblockhash", "").equals(template.previousBlockHashDisplay, true) ||
-                    latest.height != template.height ||
-                    !latest.previousBlockHashDisplay.equals(template.previousBlockHashDisplay, true) ||
-                    latest.bits != template.bits || latest.version != template.version
+                    !template.sameMiningWorkAs(latest)
                 ) {
                     publish(Snapshot(
                         State.FETCHING_TEMPLATE,
-                        "Candidate discarded: Mainnet tip or target changed before submission; fetching fresh work",
+                        "Candidate discarded: Mainnet tip or complete block/mempool template changed before submission; fetching fresh work",
                         height = latest.height,
                         parentHash = latest.previousBlockHashDisplay
                     ))
@@ -307,6 +344,69 @@ class BitcoinCoreSoloMiningEngine(
                 publish(Snapshot(State.STOPPED, "Mining stopped"))
             }
         }
+    }
+
+    /**
+     * Watches Bitcoin Core's BIP22 long-poll while native hashing is active.
+     * A changed parent, timestamp, version, coinbase reward, witness commitment,
+     * or transaction set cancels unfinished work immediately. A long-poll transport
+     * failure only disables the watcher for this candidate; the mandatory final
+     * active-tip and full-template comparison still prevents stale submission.
+     */
+    private fun startTemplateWatch(
+        template: BitcoinCoreBlockTemplate,
+        scanner: HundredLaneSha256dScanner
+    ): TemplateWatchHandle? {
+        val initialLongPollId = template.longPollId?.takeIf { it.isNotBlank() } ?: return null
+        val stopped = AtomicBoolean(false)
+        val updatedTemplate = AtomicReference<BitcoinCoreBlockTemplate?>(null)
+        val failureMessage = AtomicReference<String?>(null)
+        val activeRequest = AtomicReference<BitcoinCoreRpcClient.LongPollRequest?>(null)
+        val thread = Thread({
+            var currentLongPollId = initialLongPollId
+            while (!stopped.get() && !stopRequested.get()) {
+                val request = try {
+                    rpc.newLongPollRequest(currentLongPollId)
+                } catch (failure: Exception) {
+                    if (!stopped.get() && !stopRequested.get()) {
+                        failureMessage.compareAndSet(null, failure.message ?: failure.javaClass.simpleName)
+                    }
+                    break
+                }
+                activeRequest.set(request)
+                try {
+                    val response = request.execute()
+                    if (stopped.get() || stopRequested.get()) break
+                    val refreshed = BitcoinCoreBlockTemplate.fromJson(response)
+                    if (!template.sameMiningWorkAs(refreshed)) {
+                        updatedTemplate.set(refreshed)
+                        scanner.cancel()
+                        break
+                    }
+                    currentLongPollId = refreshed.longPollId ?: break
+                } catch (_: SocketTimeoutException) {
+                    // The long-poll read is deliberately bounded. Reissue the same ID
+                    // after timeout; a Core template update remains observable by its ID.
+                } catch (interrupted: InterruptedException) {
+                    if (!stopped.get() && !stopRequested.get()) {
+                        failureMessage.compareAndSet(null, interrupted.message ?: "long-poll interrupted")
+                    }
+                    break
+                } catch (failure: Exception) {
+                    if (!stopped.get() && !stopRequested.get()) {
+                        failureMessage.compareAndSet(null, failure.message ?: failure.javaClass.simpleName)
+                    }
+                    break
+                } finally {
+                    activeRequest.compareAndSet(request, null)
+                }
+            }
+        }, "bitcoin-core-template-longpoll").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+        thread.start()
+        return TemplateWatchHandle(updatedTemplate, failureMessage, stopped, activeRequest, thread)
     }
 
     private fun scannerCompletionSnapshot(): Snapshot? {
