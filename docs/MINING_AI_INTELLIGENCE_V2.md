@@ -17,11 +17,17 @@ The on-device Mining AI Agent now receives a single, inspectable context snapsho
 ## Derived intelligence
 
 - Current target difficulty, derived from the exact target used by the scanner.
-- A difficulty-implied network hashrate estimate using the protocol's 600-second target interval. This is an estimate, not a direct measurement of global miners.
+- A difficulty-derived target-equivalent network hashrate estimate using the protocol's 600-second target interval. This is an estimate, not a direct measurement of global miners.
 - Estimated device/network hashrate share and expected blocks/day, both statistical expectations.
 - Exact-target expected block interval and 24-hour probability at the measured local hashrate.
-- Candidate coverage and best-hash quality, explicitly labelled telemetry rather than block acceptance.
+- Candidate coverage is sourced from the active candidate counters; the verification report prints that live counter only once rather than comparing two independently timed percentages.
+- The best hash from the active candidate is labelled separately from the lowest hash seen across the whole session. Both are telemetry, not block acceptance.
+- The AI reports its measured best worker count, measured SHA256d rate, sample count, tuning phase, and any queued next-candidate trial. The standalone diagnostic benchmark remains a separate measurement.
 - A fee-opportunity status that exposes whether the work template contains only a coinbase transaction or includes a larger fee-bearing transaction set.
+
+## Adaptive worker measurement
+
+The agent establishes an interval-rate baseline from scanner counter deltas. It proposes only one additional physical worker at a time, starts a trial only when a new candidate actually uses that worker count, and retains the previous measured configuration if the trial does not improve it by the configured margin. A live battery/thermal cap always takes precedence; a thermal recovery hold must not be bypassed to force all device cores online. The diagnostic benchmark and the agent's rolling worker measurements are separate data sources and must be labelled separately.
 
 ## Direct P2P mode limitations
 
