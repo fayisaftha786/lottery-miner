@@ -1,6 +1,6 @@
 # Bitcoin Core-backed solo mode — implementation notes
 
-> **Availability in v3.0.4 and later:** Bitcoin Core RPC solo mode is an optional setup path in the Android UI, alongside Direct Mainnet P2P mining. It requires a Bitcoin Core Mainnet full node that you operate and keep synchronized. The ordinary Direct P2P mode does not require this node.
+> **Availability in v3.0.5 and later:** Bitcoin Core RPC solo mode is an optional setup path in the Android UI, alongside Direct Mainnet P2P mining. It requires a Bitcoin Core Mainnet full node that you operate and keep synchronized. The ordinary Direct P2P mode does not require this node.
 
 ## What this mode does
 
@@ -24,8 +24,8 @@ Bitcoin Core's RPC server normally listens on loopback unless configured otherwi
 1. Update to v3.0.5 or later and open the optional Bitcoin Core solo mode setup from the mining screen.
 2. Enter a valid Bitcoin Mainnet payout address that you control. The app does not need the wallet's private key and never asks for it.
 3. Enter the private HTTPS RPC endpoint, RPC username, and RPC password. Leave the password empty on subsequent edits to retain the encrypted saved password.
-3. Select a conservative CPU-worker count and device safety limits. The phone is limited to at most eight physical CPU workers; one hundred nonce lanes are logical scheduling partitions, not one hundred CPU cores.
-4. Start Core solo mining. The app checks that the node reports chain=main, is not in initial block download, and that the active chain tip exactly matches the template parent before work begins.
+4. Select a conservative CPU-worker count and device safety limits. The phone is limited to at most eight physical CPU workers; one hundred nonce lanes are logical scheduling partitions, not one hundred CPU cores.
+5. Start Core solo mining. The app checks that the node reports chain=main, is not in initial block download, and that the active chain tip exactly matches the template parent before work begins.
 
 ## Work, submission, and status
 
