@@ -1355,6 +1355,25 @@ class MainActivity : AppCompatActivity() {
                 .append(" · thermal/power cap ").append(p.maximumAllowedWorkers)
                 .append(" · effective ").append(p.allowedWorkers)
                 .append(" · ").append(p.workerPolicyReason).append('\n')
+            sb.append("MINING AI AGENT: ").append(p.miningAiStatus).append('\n')
+            sb.append("AI action: ").append(p.miningAiAction).append('\n')
+            sb.append("Next-candidate worker choice: ").append(p.miningAiWorkerCount)
+                .append('/').append(p.maximumAllowedWorkers)
+                .append(" (safety cap always wins)").append('\n')
+            sb.append("Difficulty trend: ").append(p.miningAiDifficultyForecast)
+            p.miningAiDifficultyChangePercent?.let {
+                sb.append(" · projected change ").append(String.format(Locale.US, "%.2f%%", it))
+            }
+            sb.append('\n')
+            sb.append("AI-estimated block interval at measured rate: ")
+                .append(p.miningAiExpectedBlockInterval).append('\n')
+            p.miningAiChance24hPercent?.let {
+                sb.append("Current-target 24h chance: ")
+                    .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
+            }
+            if (p.miningAiReason.isNotBlank()) {
+                sb.append("AI reasoning: ").append(p.miningAiReason).append('\n')
+            }
             sb.append("Logical nonce lanes progressed: ").append(p.progressedLanes).append('/').append(p.configuredLanes)
                 .append(" · SHA256d consensus equation unchanged").append('\n')
             sb.append("Total real hashes (P2P session): ").append(String.format(Locale.US, "%.3e", p.totalHashes.toDouble())).append('\n')

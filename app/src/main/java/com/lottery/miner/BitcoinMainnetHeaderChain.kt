@@ -132,6 +132,45 @@ class BitcoinMainnetHeaderChain private constructor(
     }
 
     /**
+     * Estimate the next 2,016-block retarget from validated headers in this chain.
+     * This is a trend estimate only. The next block keeps the current target until
+     * the retarget boundary is reached and the new nBits has passed consensus checks.
+     */
+    @Synchronized
+    internal fun difficultyWindowForecast(): MiningAiDifficultyForecast {
+        val blocksIntoPeriod = (height % BitcoinMainnetHeaderRules.DIFFICULTY_INTERVAL).toInt()
+        val blocksUntilAdjustment =
+            (BitcoinMainnetHeaderRules.DIFFICULTY_INTERVAL - blocksIntoPeriod).toInt()
+        val elapsedSeconds = (tip.timestamp - difficultyPeriodStartTime).coerceAtLeast(0L)
+        val currentTarget = BitcoinHeader.compactToTarget(tip.bits)
+        val difficultyOneTarget = BitcoinHeader.compactToTarget(0x1d00ffffL)
+        val currentDifficulty = difficultyOneTarget.toDouble() / currentTarget.toDouble()
+        val projectedPeriodSeconds = if (blocksIntoPeriod > 0 && elapsedSeconds > 0L) {
+            elapsedSeconds.toDouble() *
+                BitcoinMainnetHeaderRules.DIFFICULTY_INTERVAL.toDouble() /
+                blocksIntoPeriod.toDouble()
+        } else {
+            null
+        }
+        val projectedNextDifficulty = projectedPeriodSeconds
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { currentDifficulty * (BitcoinMainnetHeaderRules.TARGET_TIMESPAN_SECONDS / it)
+                .coerceIn(0.25, 4.0) }
+        val projectedChangePercent = projectedNextDifficulty?.let {
+            (it / currentDifficulty - 1.0) * 100.0
+        }
+        return MiningAiDifficultyForecast(
+            currentDifficulty = currentDifficulty,
+            blocksIntoPeriod = blocksIntoPeriod,
+            blocksUntilAdjustment = blocksUntilAdjustment,
+            elapsedSeconds = elapsedSeconds,
+            projectedPeriodSeconds = projectedPeriodSeconds,
+            projectedNextDifficulty = projectedNextDifficulty,
+            projectedChangePercent = projectedChangePercent
+        )
+    }
+
+    /**
      * Validate an unsolicited peer announcement without mutating or persisting the
      * selected chain. A direct extension is only a reason to pause mining when every
      * announced header passes proof-of-work, expected difficulty, timestamp and
