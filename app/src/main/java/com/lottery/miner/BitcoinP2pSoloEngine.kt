@@ -180,6 +180,21 @@ class BitcoinP2pSoloEngine(
                 val safety = readSafety()
                 applySafety(safety)
                 if (safety.workers == 0) {
+                    val pauseDecision = miningAiAgent.evaluate(
+                        MiningAiInput(
+                            elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+                            safetyWorkerLimit = 0,
+                            currentWorkerCount = aiSelectedWorkers,
+                            hashrateHps = 0.0,
+                            connectedPeers = peers.size,
+                            blockServingPeers = blockRelayPeers.size,
+                            independentQuorumVerified = !quorumLost.get(),
+                            target = null,
+                            difficultyForecast = chain?.difficultyWindowForecast()
+                        )
+                    )
+                    aiSelectedWorkers = 0
+                    publishMiningAiDecision(pauseDecision)
                     MinerState.activeThreads = 0
                     Thread.sleep(2_000L)
                     continue
