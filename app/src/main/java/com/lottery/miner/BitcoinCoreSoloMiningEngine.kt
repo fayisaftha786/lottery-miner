@@ -348,7 +348,7 @@ class BitcoinCoreSoloMiningEngine(
 
     /**
      * Watches Bitcoin Core's BIP22 long-poll while native hashing is active.
-     * A changed parent, timestamp, version, coinbase reward, witness commitment,
+     * A changed parent, version, coinbase reward, witness commitment,
      * or transaction set cancels unfinished work immediately. A long-poll transport
      * failure only disables the watcher for this candidate; the mandatory final
      * active-tip and full-template comparison still prevents stale submission.
