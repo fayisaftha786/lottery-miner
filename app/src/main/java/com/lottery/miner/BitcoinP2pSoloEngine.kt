@@ -182,6 +182,7 @@ class BitcoinP2pSoloEngine(
                 if (safety.workers == 0) {
                     val pauseDecision = miningAiAgent.evaluate(
                         MiningAiInput(
+                            candidateId = "safety-pause",
                             elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
                             safetyWorkerLimit = 0,
                             currentWorkerCount = aiSelectedWorkers,
@@ -206,8 +207,14 @@ class BitcoinP2pSoloEngine(
                     extraNonce = encodeExtraNonce(extraNonce),
                     nowSeconds = System.currentTimeMillis() / 1000L
                 )
+                val candidateParentHash = candidate.headerWithoutNonce
+                    .copyOfRange(4, 36)
+                    .reversedArray()
+                    .joinToString("") { String.format(java.util.Locale.US, "%02x", it.toInt() and 0xff) }
+                val aiCandidateId = candidate.height.toString() + ":" + candidateParentHash + ":" + extraNonce
                 val startDecision = miningAiAgent.evaluate(
                     MiningAiInput(
+                        candidateId = aiCandidateId,
                         elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
                         safetyWorkerLimit = safety.workers,
                         currentWorkerCount = aiSelectedWorkers,
@@ -228,10 +235,6 @@ class BitcoinP2pSoloEngine(
                 }
                 val candidateWorkers = aiSelectedWorkers
                 val pendingAiWorkers = AtomicLong(candidateWorkers.toLong())
-                val candidateParentHash = candidate.headerWithoutNonce
-                    .copyOfRange(4, 36)
-                    .reversedArray()
-                    .joinToString("") { String.format(java.util.Locale.US, "%02x", it.toInt() and 0xff) }
                 P2pSoloState.currentBlockTarget = candidate.target
                 P2pSoloState.currentNetworkDifficulty =
                     Util.DIFF1.toDouble() / candidate.target.toDouble()
@@ -320,6 +323,7 @@ class BitcoinP2pSoloEngine(
                                 }
                                 val aiDecision = miningAiAgent.evaluate(
                                     MiningAiInput(
+                                        candidateId = aiCandidateId,
                                         elapsedRealtimeMillis = now,
                                         safetyWorkerLimit = nextSafety.workers,
                                         currentWorkerCount = candidateWorkers,
@@ -1298,6 +1302,7 @@ class BitcoinP2pSoloEngine(
         quorumLost.set(true)
         val quorumWaitDecision = miningAiAgent.evaluate(
             MiningAiInput(
+                candidateId = "quorum-recovery",
                 elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
                 safetyWorkerLimit = 0,
                 currentWorkerCount = P2pSoloState.miningAiWorkerCount,
