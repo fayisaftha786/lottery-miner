@@ -21,9 +21,9 @@ Bitcoin Core's RPC server normally listens on loopback unless configured otherwi
 
 ## Core-mode setup
 
-1. Update to v3.0.4 or later and open the optional Bitcoin Core solo mode setup from the mining screen.
+1. Update to v3.0.5 or later and open the optional Bitcoin Core solo mode setup from the mining screen.
 2. Enter a valid Bitcoin Mainnet payout address that you control. The app does not need the wallet's private key and never asks for it.
-2. Enter the private HTTPS RPC endpoint, RPC username, and RPC password. Leave the password empty on subsequent edits to retain the encrypted saved password.
+3. Enter the private HTTPS RPC endpoint, RPC username, and RPC password. Leave the password empty on subsequent edits to retain the encrypted saved password.
 3. Select a conservative CPU-worker count and device safety limits. The phone is limited to at most eight physical CPU workers; one hundred nonce lanes are logical scheduling partitions, not one hundred CPU cores.
 4. Start Core solo mining. The app checks that the node reports chain=main, is not in initial block download, and that the active chain tip exactly matches the template parent before work begins.
 
