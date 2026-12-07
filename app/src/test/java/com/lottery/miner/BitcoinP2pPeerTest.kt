@@ -120,6 +120,7 @@ class BitcoinP2pPeerTest {
         assertEquals(false, P2pPeerHeightGate.hasAcceptableLag(978_855L, 979_000L, 144L))
         assertEquals(false, P2pPeerHeightGate.hasAcceptableLag(979_145L, 979_000L, 144L))
         assertEquals(6_007L, P2pPeerHeightGate.heightDistance(985_098L, 979_091L))
+        assertEquals(false, P2pPeerHeightGate.hasAcceptableLag(985_098L, 979_091L, 144L))
         assertEquals(true, P2pPeerHeightGate.couldBeAtOrAheadOfTip(985_098L, 979_091L, 12L))
         assertEquals(false, P2pPeerHeightGate.couldBeAtOrAheadOfTip(636_000L, 979_091L, 12L))
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
