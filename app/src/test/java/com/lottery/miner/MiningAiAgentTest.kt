@@ -108,6 +108,15 @@ class MiningAiAgentTest {
         assertEquals("STARTING_BASELINE", decision.state)
     }
 
+    @Test fun exposesTheMeasuredBaselineAndQueuedWorkerTrialSeparatelyFromTheManualBenchmark() {
+        val decision = establishOneWorkerBaseline(fastAgent())
+        assertEquals(1, decision.measuredBestWorkerCount)
+        assertEquals(100.0, decision.measuredBestHashrateHps!!, 0.0)
+        assertEquals(3, decision.measurementSampleCount)
+        assertEquals("WAITING_FOR_TRIAL_CANDIDATE", decision.measurementPhase)
+        assertEquals(2, decision.pendingWorkerCount)
+    }
+
     @Test fun trialTimerStartsOnlyWhenANewCandidateActuallyUsesTheProposedWorkerCount() {
         val agent = fastAgent()
         establishOneWorkerBaseline(agent)
@@ -260,7 +269,10 @@ class MiningAiAgentTest {
         assertNotNull(decision.expectedBlocksPerDay)
         assertTrue(decision.expectedBlocksPerDay!! > 0.0)
         assertEquals(68.0534, decision.candidateCoveragePercent!!, 0.0001)
-        assertEquals(15.9528, decision.bestHashDifficulty!!, 0.0001)
+        assertEquals(15.9528, decision.candidateBestHashDifficulty!!, 0.0001)
+        assertTrue(decision.opportunitySummary.contains("current candidate best hash"))
+        assertTrue(decision.opportunitySummary.contains("ExtraNonce=0"))
+        assertTrue(!decision.opportunitySummary.contains("candidate coverage"))
         assertEquals(312_500_000L, decision.coinbaseRewardSats)
         assertTrue(decision.candidateChainStatus.contains("matches selected validated Mainnet tip"))
         assertTrue(decision.feeOpportunityStatus.contains("MEMPOOL FEES NOT INCLUDED"))
