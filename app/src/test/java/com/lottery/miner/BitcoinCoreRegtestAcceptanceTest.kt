@@ -136,18 +136,17 @@ class BitcoinCoreRegtestAcceptanceTest {
             var echoedHeaders: List<ByteArray>? = null
             repeat(8) {
                 if (echoedHeaders != null) return@repeat
-                when (val message = peer.receiveMessage(20_000)) {
-                    else -> when (message.command) {
-                        "headers" -> echoedHeaders = BitcoinP2pSync.parseHeaders(
-                            message.payload,
-                            verifyProofOfWork = false
-                        )
-                        "ping" -> {
-                            assertEquals(8, message.payload.size)
-                            peer.send("pong", message.payload)
-                        }
-                        else -> { /* ignore unrelated, checksum-validated P2P messages */ }
+                val message = peer.receiveMessage(20_000)
+                when (message.command) {
+                    "headers" -> echoedHeaders = BitcoinP2pSync.parseHeaders(
+                        message.payload,
+                        verifyProofOfWork = false
+                    )
+                    "ping" -> {
+                        assertEquals(8, message.payload.size)
+                        peer.send("pong", message.payload)
                     }
+                    else -> { /* ignore unrelated, checksum-validated P2P messages */ }
                 }
             }
             val provedHeaders = requireNotNull(echoedHeaders) {
