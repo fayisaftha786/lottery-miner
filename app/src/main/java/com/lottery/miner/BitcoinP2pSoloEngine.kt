@@ -1296,6 +1296,20 @@ class BitcoinP2pSoloEngine(
         if (!running.get()) return
         scannerRef.get()?.cancel()
         quorumLost.set(true)
+        val quorumWaitDecision = miningAiAgent.evaluate(
+            MiningAiInput(
+                elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+                safetyWorkerLimit = 0,
+                currentWorkerCount = P2pSoloState.miningAiWorkerCount,
+                hashrateHps = 0.0,
+                connectedPeers = peers.size,
+                blockServingPeers = blockRelayPeers.size,
+                independentQuorumVerified = false,
+                target = null,
+                difficultyForecast = chain?.difficultyWindowForecast()
+            )
+        )
+        publishMiningAiDecision(quorumWaitDecision)
         P2pSoloState.status = "Peer quorum lost; reconnecting before mining resumes"
         P2pSoloState.hashrate = 0.0
         P2pSoloState.activeWorkers = 0
