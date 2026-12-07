@@ -1,4 +1,4 @@
-# Mining AI Intelligence v2 — v3.0.3
+# Mining AI Intelligence v2 — v3.0.4
 
 ## Purpose
 
