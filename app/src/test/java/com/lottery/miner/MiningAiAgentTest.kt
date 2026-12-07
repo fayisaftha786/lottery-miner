@@ -28,7 +28,8 @@ class MiningAiAgentTest {
         coveragePercent: Double? = null,
         batteryPercent: Int? = null,
         batteryTemperatureC: Double? = null,
-        thermalStatus: String = "LIGHT · headroom 0.83"
+        thermalStatus: String = "LIGHT · headroom 0.83",
+        targetOverride: java.math.BigInteger = target
     ) = MiningAiInput(
         candidateId = candidate,
         elapsedRealtimeMillis = now,
@@ -40,7 +41,7 @@ class MiningAiAgentTest {
         connectedPeers = peers,
         blockServingPeers = relays,
         independentQuorumVerified = quorum,
-        target = target,
+        target = targetOverride,
         difficultyForecast = forecast,
         selectedTipHeight = tipHeight,
         candidateHeight = candidateHeight,
@@ -233,6 +234,8 @@ class MiningAiAgentTest {
             input(
                 rate = 56_630_000.0,
                 candidateElapsedSeconds = 1.0,
+                targetOverride = BitcoinHeader.compactToTarget(0x1d00ffffL)
+                    .divide(java.math.BigInteger.valueOf(145_089_000_000_000L)),
                 tipHeight = 979_132L,
                 candidateHeight = 979_133L,
                 parentMatches = true,
