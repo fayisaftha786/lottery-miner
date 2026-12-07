@@ -1617,7 +1617,12 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.miningAiEstimatedDeviceSharePercent = decision.estimatedDeviceSharePercent
         P2pSoloState.miningAiExpectedBlocksPerDay = decision.expectedBlocksPerDay
         P2pSoloState.miningAiCandidateCoveragePercent = decision.candidateCoveragePercent
-        P2pSoloState.miningAiBestHashDifficulty = decision.bestHashDifficulty
+        P2pSoloState.miningAiCandidateBestHashDifficulty = decision.candidateBestHashDifficulty
+        P2pSoloState.miningAiMeasuredBestWorkerCount = decision.measuredBestWorkerCount
+        P2pSoloState.miningAiMeasuredBestHashrateHps = decision.measuredBestHashrateHps
+        P2pSoloState.miningAiMeasurementSampleCount = decision.measurementSampleCount
+        P2pSoloState.miningAiMeasurementPhase = decision.measurementPhase
+        P2pSoloState.miningAiPendingWorkerCount = decision.pendingWorkerCount
         P2pSoloState.miningAiCoinbaseRewardSats = decision.coinbaseRewardSats
         P2pSoloState.miningAiFeeOpportunityStatus = decision.feeOpportunityStatus
         P2pSoloState.miningAiCandidateChainStatus = decision.candidateChainStatus
