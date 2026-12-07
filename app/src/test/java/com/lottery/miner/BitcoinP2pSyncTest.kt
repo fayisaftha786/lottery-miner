@@ -126,6 +126,18 @@ class BitcoinP2pSyncTest {
 
 
 class BitcoinP2pSelectedTipProofLocatorTest {
+    @Test fun emptyHeadersCannotBeCountedAsSelectedTipProof() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipResponse(979_091L, emptyList())
+        }
+    }
+
+    @Test fun emptyGenesisResponseIsAlsoRejected() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipResponse(0L, emptyList())
+        }
+    }
+
     @Test fun genesisProofLocatorUsesGenesisAsItsParentCheckpoint() {
         val chain = BitcoinMainnetHeaderChain.fromGenesis()
         val locator = BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(chain)
