@@ -65,6 +65,7 @@ class BitcoinP2pSoloEngine(
     private val headerStore = BitcoinHeaderStore(File(context.filesDir, "bitcoin-mainnet-headers.dat"))
     private val thermalHeadroomSampler = ThermalHeadroomSampler()
     private val thermalWorkerGovernor = ThermalWorkerGovernor()
+    private val miningAiAgent = MiningAiAgent()
     private val running = AtomicBoolean(false)
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val blockRelayPeers = ConcurrentHashMap.newKeySet<BitcoinP2pPeer>()
@@ -92,6 +93,7 @@ class BitcoinP2pSoloEngine(
     @Volatile private var cachedThermalThresholds: Map<Int, Float>? = null
     @Volatile private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
     @Volatile private var lastWorkerPolicySignature: String? = null
+    @Volatile private var lastMiningAiSignature: String? = null
 
     init {
         require(Util.isValidBitcoinPayoutAddress(payoutAddress)) {
@@ -106,6 +108,7 @@ class BitcoinP2pSoloEngine(
         if (!running.compareAndSet(false, true)) return
         P2pSoloState.reset(configuredWorkers)
         lastWorkerPolicySignature = null
+        lastMiningAiSignature = null
         PayoutWatchStore.latest(context)?.let(P2pSoloState::applyPayoutRecord)
         MinerState.reset()
         MinerState.running = true
@@ -163,6 +166,7 @@ class BitcoinP2pSoloEngine(
             startPayoutMonitor()
 
             var extraNonce = 1L
+            var aiSelectedWorkers = 0
             while (running.get()) {
                 if (quorumLost.get() || !hasMiningPeerRequirements()) {
                     recoverPeerQuorum()
@@ -187,6 +191,28 @@ class BitcoinP2pSoloEngine(
                     extraNonce = encodeExtraNonce(extraNonce),
                     nowSeconds = System.currentTimeMillis() / 1000L
                 )
+                val startDecision = miningAiAgent.evaluate(
+                    MiningAiInput(
+                        elapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+                        safetyWorkerLimit = safety.workers,
+                        currentWorkerCount = aiSelectedWorkers,
+                        hashrateHps = P2pSoloState.hashrate,
+                        connectedPeers = peers.size,
+                        blockServingPeers = blockRelayPeers.size,
+                        independentQuorumVerified = !quorumLost.get(),
+                        target = candidate.target,
+                        difficultyForecast = activeChain.difficultyWindowForecast()
+                    )
+                )
+                aiSelectedWorkers = startDecision.workerCount
+                publishMiningAiDecision(startDecision)
+                if (aiSelectedWorkers == 0) {
+                    MinerState.activeThreads = 0
+                    Thread.sleep(2_000L)
+                    continue
+                }
+                val candidateWorkers = aiSelectedWorkers
+                val pendingAiWorkers = AtomicLong(candidateWorkers.toLong())
                 val candidateParentHash = candidate.headerWithoutNonce
                     .copyOfRange(4, 36)
                     .reversedArray()
@@ -202,18 +228,19 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.status = "Mining candidate at Mainnet height " + candidate.height
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
                     " with " + NonceLanes.DEFAULT_LANES + " logical nonce lanes on " +
-                    safety.workers + " physical CPU thread(s)")
+                    candidateWorkers + " physical CPU thread(s); Mining AI Agent selected " +
+                    candidateWorkers + "/" + safety.workers + " allowed worker(s)")
 
                 P2pSoloState.allowedWorkers = safety.workers
-                P2pSoloState.candidateWorkerCount = safety.workers
+                P2pSoloState.candidateWorkerCount = candidateWorkers
                 P2pSoloState.activeWorkers = 0
                 P2pSoloState.updateCandidateProgress(
                     0L,
                     List(NonceLanes.DEFAULT_LANES) { 0L },
-                    List(safety.workers) { 0L }
+                    List(candidateWorkers) { 0L }
                 )
                 val scanner = HundredLaneSha256dScanner(
-                    workerCount = safety.workers,
+                    workerCount = candidateWorkers,
                     batchSize = NONCE_BATCH,
                     laneCount = NonceLanes.DEFAULT_LANES
                 )
@@ -269,13 +296,28 @@ class BitcoinP2pSoloEngine(
                                 // A thermal/power policy reduction must stop this scan immediately.
                                 // A policy increase is safe to defer until the next candidate:
                                 // restarting here would discard already searched nonce work.
-                                if (nextSafety.workers < safety.workers) {
+                                if (nextSafety.workers < candidateWorkers) {
                                     val detail = "Worker policy reduced physical workers " +
-                                        safety.workers + " -> " + nextSafety.workers +
+                                        candidateWorkers + " -> " + nextSafety.workers +
                                         ": " + nextSafety.reason.ifBlank { "safety limit changed" }
                                     candidateCancelReason.compareAndSet(null, detail)
                                     scanner.cancel()
                                 }
+                                val aiDecision = miningAiAgent.evaluate(
+                                    MiningAiInput(
+                                        elapsedRealtimeMillis = now,
+                                        safetyWorkerLimit = nextSafety.workers,
+                                        currentWorkerCount = candidateWorkers,
+                                        hashrateHps = progress.hashesPerSecond,
+                                        connectedPeers = peers.size,
+                                        blockServingPeers = blockRelayPeers.size,
+                                        independentQuorumVerified = !quorumLost.get(),
+                                        target = candidate.target,
+                                        difficultyForecast = chain?.difficultyWindowForecast()
+                                    )
+                                )
+                                pendingAiWorkers.set(aiDecision.workerCount.toLong())
+                                publishMiningAiDecision(aiDecision)
                             }
                             MinerState.hashrate = progress.hashesPerSecond
                             MinerState.activeThreads = progress.activeExecutionWorkers
@@ -303,6 +345,7 @@ class BitcoinP2pSoloEngine(
                 // a competing-header reader cleared running while scan() was returning.
                 // The scanner's final callback includes any worker batches that
                 // completed after the first worker found a target hit.
+                aiSelectedWorkers = pendingAiWorkers.get().toInt().coerceIn(0, configuredWorkers)
                 val candidateHashes = lastProgressHashes.get()
                 totalHashes.addAndGet(candidateHashes)
                 P2pSoloState.currentCandidateHashes = candidateHashes
@@ -1479,6 +1522,33 @@ class BitcoinP2pSoloEngine(
         MinerState.netDiff = diff1.toBigDecimal().divide(tip.cumulativeChainWork.let {
             BitcoinHeader.compactToTarget(tip.bits).toBigDecimal()
         }, 8, java.math.RoundingMode.HALF_UP).toDouble()
+    }
+
+    private fun publishMiningAiDecision(decision: MiningAiDecision) {
+        P2pSoloState.miningAiStatus = decision.state
+        P2pSoloState.miningAiAction = decision.action
+        P2pSoloState.miningAiReason = decision.reason
+        P2pSoloState.miningAiWorkerCount = decision.workerCount
+        P2pSoloState.miningAiDifficultyForecast = decision.difficultyForecastLabel
+        P2pSoloState.miningAiDifficultyChangePercent = decision.difficultyChangePercent
+        P2pSoloState.miningAiExpectedBlockInterval = decision.expectedBlockSeconds?.let {
+            BitcoinMiningProbability.formatExpectedInterval(it)
+        } ?: "Waiting for measured hashrate"
+        P2pSoloState.miningAiChance24hPercent = decision.chance24hPercent
+        P2pSoloState.miningAiUpdatedAtMillis = System.currentTimeMillis()
+        val signature = listOf(
+            decision.state,
+            decision.action,
+            decision.workerCount.toString(),
+            decision.difficultyForecastLabel
+        ).joinToString("|")
+        if (signature != lastMiningAiSignature) {
+            P2pSoloState.log(
+                "Mining AI Agent: " + decision.state + " · workers=" + decision.workerCount +
+                    " · " + decision.action + " · retarget=" + decision.difficultyForecastLabel
+            )
+            lastMiningAiSignature = signature
+        }
     }
 
     @Synchronized
