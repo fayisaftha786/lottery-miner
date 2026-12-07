@@ -14,6 +14,7 @@ class MiningAiAgentTest {
         safety: Int = 8,
         current: Int = 0,
         rate: Double = 0.0,
+        candidateElapsedSeconds: Double = 0.0,
         peers: Int = 2,
         relays: Int = 1,
         quorum: Boolean = true,
@@ -24,6 +25,8 @@ class MiningAiAgentTest {
         safetyWorkerLimit = safety,
         currentWorkerCount = current,
         hashrateHps = rate,
+        candidateHashes = (rate * candidateElapsedSeconds).toLong(),
+        candidateElapsedSeconds = candidateElapsedSeconds,
         connectedPeers = peers,
         blockServingPeers = relays,
         independentQuorumVerified = quorum,
@@ -44,7 +47,14 @@ class MiningAiAgentTest {
         var decision = agent.evaluate(input(now = 0L, current = 0))
         assertEquals(1, decision.workerCount)
         for (time in listOf(400L, 800L, 1_200L)) {
-            decision = agent.evaluate(input(now = time, current = 1, rate = 100.0))
+            decision = agent.evaluate(
+                input(
+                    now = time,
+                    current = 1,
+                    rate = 100.0,
+                    candidateElapsedSeconds = time / 1_000.0
+                )
+            )
         }
         assertEquals("TRIAL_QUEUED", decision.state)
         assertEquals(2, decision.workerCount)
@@ -82,7 +92,13 @@ class MiningAiAgentTest {
         // The current candidate is still using one worker. Queuing two workers
         // must not start or collect a two-worker trial from one-worker samples.
         val stillOldCandidate = agent.evaluate(
-            input(candidate = "candidate-a", now = 2_000L, current = 1, rate = 500.0)
+            input(
+                candidate = "candidate-a",
+                now = 2_000L,
+                current = 1,
+                rate = 500.0,
+                candidateElapsedSeconds = 2.0
+            )
         )
         assertEquals("TRIAL_QUEUED", stillOldCandidate.state)
         assertEquals(2, stillOldCandidate.workerCount)
@@ -94,7 +110,13 @@ class MiningAiAgentTest {
         assertEquals("MEASURING_WORKER_TRIAL", decision.state)
         for (time in listOf(2_500L, 3_000L, 3_500L)) {
             decision = agent.evaluate(
-                input(candidate = "candidate-b", now = time, current = 2, rate = 110.0)
+                input(
+                    candidate = "candidate-b",
+                    now = time,
+                    current = 2,
+                    rate = 110.0,
+                    candidateElapsedSeconds = (time - 2_100L) / 1_000.0
+                )
             )
         }
         assertEquals("WORKER_TRIAL_ACCEPTED", decision.state)
@@ -106,13 +128,31 @@ class MiningAiAgentTest {
         establishOneWorkerBaseline(agent)
         agent.evaluate(input(candidate = "candidate-b", now = 2_100L, current = 2))
         var decision = agent.evaluate(
-            input(candidate = "candidate-b", now = 2_500L, current = 2, rate = 101.0)
+            input(
+                candidate = "candidate-b",
+                now = 2_500L,
+                current = 2,
+                rate = 101.0,
+                candidateElapsedSeconds = 0.4
+            )
         )
         decision = agent.evaluate(
-            input(candidate = "candidate-b", now = 3_000L, current = 2, rate = 101.0)
+            input(
+                candidate = "candidate-b",
+                now = 3_000L,
+                current = 2,
+                rate = 101.0,
+                candidateElapsedSeconds = 0.9
+            )
         )
         decision = agent.evaluate(
-            input(candidate = "candidate-b", now = 3_500L, current = 2, rate = 101.0)
+            input(
+                candidate = "candidate-b",
+                now = 3_500L,
+                current = 2,
+                rate = 101.0,
+                candidateElapsedSeconds = 1.4
+            )
         )
         assertEquals("WORKER_TRIAL_REJECTED", decision.state)
         assertEquals(1, decision.workerCount)
