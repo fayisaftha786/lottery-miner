@@ -3,6 +3,7 @@ package com.lottery.miner
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -247,7 +248,14 @@ class BitcoinCoreRegtestAcceptanceTest {
             extraNonce = byteArrayOf(0x4c, 0x50, 0x01, 0x02, 0x03, 0x04),
             tag = "LotteryMiner/longpoll-test"
         )
-        val nonce = mineNonce(candidate)
+        val nonce = (0L..128L).firstOrNull { value ->
+            try {
+                BitcoinHeader.parseAndCheck(candidate.headerForNonce(value), enforceMainnetPowLimit = false)
+                true
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+        } ?: throw AssertionError("Regtest target was not found for long-poll test")
         val blockBytes = candidate.serializeBlock(nonce)
         val expectedHash = candidate.hashDisplay(nonce)
         val request = rpc.newLongPollRequest(requireNotNull(longPollId))
