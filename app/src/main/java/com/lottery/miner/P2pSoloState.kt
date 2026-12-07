@@ -78,7 +78,9 @@ object P2pSoloState {
     @Volatile var miningAiExpectedBlocksPerDay: Double? = null
     @Volatile var miningAiCandidateCoveragePercent: Double? = null
     @Volatile var miningAiBestHashDifficulty: Double? = null
+    @Volatile var miningAiCoinbaseRewardSats: Long? = null
     @Volatile var miningAiFeeOpportunityStatus = "N/A"
+    @Volatile var miningAiCandidateChainStatus = "N/A"
     @Volatile var miningAiOpportunitySummary = "Waiting for live mining telemetry"
     @Volatile var miningAiUpdatedAtMillis = 0L
 
@@ -228,7 +230,9 @@ object P2pSoloState {
         miningAiExpectedBlocksPerDay = null
         miningAiCandidateCoveragePercent = null
         miningAiBestHashDifficulty = null
+        miningAiCoinbaseRewardSats = null
         miningAiFeeOpportunityStatus = "N/A"
+        miningAiCandidateChainStatus = "N/A"
         miningAiOpportunitySummary = "Waiting for live mining telemetry"
         miningAiUpdatedAtMillis = 0L
         payoutStatus = "No locally found block candidate"
