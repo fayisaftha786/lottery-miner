@@ -23,6 +23,9 @@ internal data class MiningAiInput(
     val safetyWorkerLimit: Int,
     val currentWorkerCount: Int,
     val hashrateHps: Double,
+    /** Monotonic candidate-local counters from the active SHA256d scanner. */
+    val candidateHashes: Long,
+    val candidateElapsedSeconds: Double,
     val connectedPeers: Int,
     val blockServingPeers: Int,
     val independentQuorumVerified: Boolean,
@@ -76,6 +79,8 @@ internal class MiningAiAgent(
     private var windowStartedAtMillis = 0L
     private var sampleRateSum = 0.0
     private var sampleCount = 0
+    private var lastCandidateHashes = 0L
+    private var lastCandidateElapsedSeconds = 0.0
     private var cooldownUntilMillis = 0L
 
     @Volatile
@@ -98,6 +103,8 @@ internal class MiningAiAgent(
         require(input.safetyWorkerLimit in 0..8)
         require(input.currentWorkerCount in 0..8)
         require(input.hashrateHps.isFinite() && input.hashrateHps >= 0.0)
+        require(input.candidateHashes >= 0L)
+        require(input.candidateElapsedSeconds.isFinite() && input.candidateElapsedSeconds >= 0.0)
         require(input.connectedPeers >= 0 && input.blockServingPeers >= 0)
 
         val quorumReady = input.independentQuorumVerified &&
@@ -211,6 +218,8 @@ internal class MiningAiAgent(
                 // Keep valid samples across consecutive candidates with the same
                 // worker count. A quorum/safety pause clears observation separately.
                 observedCandidateId = input.candidateId
+                lastCandidateHashes = 0L
+                lastCandidateElapsedSeconds = 0.0
             } else {
                 beginCandidateWindow(input.candidateId, currentWorkers, input.elapsedRealtimeMillis)
             }
@@ -239,8 +248,9 @@ internal class MiningAiAgent(
             return decision(input, next, "ROLLBACK_QUEUED", statusMessage, statusMessage)
         }
 
-        if (input.hashrateHps > 0.0) {
-            sampleRateSum += input.hashrateHps
+        val intervalRate = candidateIntervalHashrate(input)
+        if (intervalRate > 0.0 && intervalRate.isFinite()) {
+            sampleRateSum += intervalRate
             sampleCount++
         }
         val elapsed = (input.elapsedRealtimeMillis - windowStartedAtMillis).coerceAtLeast(0L)
@@ -319,6 +329,8 @@ internal class MiningAiAgent(
     private fun beginCandidateWindow(candidateId: String, workers: Int, nowMillis: Long) {
         observedCandidateId = candidateId
         observedWorkerCount = workers
+        lastCandidateHashes = 0L
+        lastCandidateElapsedSeconds = 0.0
         resetWindow(nowMillis)
     }
 
@@ -333,7 +345,22 @@ internal class MiningAiAgent(
         observedWorkerCount = 0
         sampleRateSum = 0.0
         sampleCount = 0
+        lastCandidateHashes = 0L
+        lastCandidateElapsedSeconds = 0.0
         windowStartedAtMillis = 0L
+    }
+
+    /**
+     * Convert cumulative scanner counters into a real interval rate. Averaging
+     * cumulative H/s snapshots would overweight early work and mislabel trials.
+     */
+    private fun candidateIntervalHashrate(input: MiningAiInput): Double {
+        val deltaHashes = input.candidateHashes - lastCandidateHashes
+        val deltaSeconds = input.candidateElapsedSeconds - lastCandidateElapsedSeconds
+        lastCandidateHashes = input.candidateHashes
+        lastCandidateElapsedSeconds = input.candidateElapsedSeconds
+        if (deltaHashes <= 0L || !deltaSeconds.isFinite() || deltaSeconds <= 0.0) return 0.0
+        return deltaHashes.toDouble() / deltaSeconds
     }
 
     private fun decision(
