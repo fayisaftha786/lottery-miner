@@ -30,7 +30,23 @@ internal data class MiningAiInput(
     val blockServingPeers: Int,
     val independentQuorumVerified: Boolean,
     val target: BigInteger?,
-    val difficultyForecast: MiningAiDifficultyForecast?
+    val difficultyForecast: MiningAiDifficultyForecast?,
+    /** The selected, consensus-validated parent tip and the candidate built on it. */
+    val selectedTipHeight: Long? = null,
+    val selectedTipHash: String = "",
+    val candidateHeight: Long? = null,
+    val candidateParentHash: String = "",
+    val candidateParentMatchesSelectedTip: Boolean? = null,
+    val candidateExtraNonce: Long? = null,
+    /** Direct P2P currently builds a coinbase-only template and therefore has no fee data. */
+    val templateTransactionCount: Int? = null,
+    val templateFeesSats: Long = 0L,
+    val coinbaseRewardSats: Long? = null,
+    val bestHashDifficulty: Double? = null,
+    val candidateCoveragePercent: Double? = null,
+    val batteryPercent: Int? = null,
+    val batteryTemperatureC: Double? = null,
+    val thermalStatus: String = "UNKNOWN"
 )
 
 internal data class MiningAiDecision(
@@ -42,7 +58,16 @@ internal data class MiningAiDecision(
     val difficultyForecastLabel: String,
     val difficultyChangePercent: Double?,
     val expectedBlockSeconds: Double?,
-    val chance24hPercent: Double?
+    val chance24hPercent: Double?,
+    val targetDifficulty: Double?,
+    /** Difficulty-derived estimate, not a direct measurement of global ASIC hashrate. */
+    val estimatedNetworkHashrateHps: Double?,
+    val estimatedDeviceSharePercent: Double?,
+    val expectedBlocksPerDay: Double?,
+    val candidateCoveragePercent: Double?,
+    val bestHashDifficulty: Double?,
+    val feeOpportunityStatus: String,
+    val opportunitySummary: String
 )
 
 /**
@@ -106,6 +131,16 @@ internal class MiningAiAgent(
         require(input.candidateHashes >= 0L)
         require(input.candidateElapsedSeconds.isFinite() && input.candidateElapsedSeconds >= 0.0)
         require(input.connectedPeers >= 0 && input.blockServingPeers >= 0)
+        require(input.templateFeesSats >= 0L)
+        require(input.templateTransactionCount == null || input.templateTransactionCount >= 1)
+        require(input.coinbaseRewardSats == null || input.coinbaseRewardSats >= 0L)
+        require(input.bestHashDifficulty == null ||
+            (input.bestHashDifficulty.isFinite() && input.bestHashDifficulty >= 0.0))
+        require(input.candidateCoveragePercent == null ||
+            (input.candidateCoveragePercent.isFinite() && input.candidateCoveragePercent in 0.0..100.0))
+        require(input.batteryPercent == null || input.batteryPercent in 0..100)
+        require(input.batteryTemperatureC == null ||
+            (input.batteryTemperatureC.isFinite() && input.batteryTemperatureC >= 0.0))
 
         val quorumReady = input.independentQuorumVerified &&
             input.connectedPeers >= MIN_INDEPENDENT_PEERS &&
@@ -116,6 +151,16 @@ internal class MiningAiAgent(
             return decision(
                 input, 0, "WAITING_FOR_QUORUM",
                 "Pause nonce search and wait for independent peer quorum",
+                statusMessage
+            )
+        }
+
+        if (input.candidateParentMatchesSelectedTip == false) {
+            clearObservation()
+            statusMessage = "Candidate parent no longer matches the selected validated Mainnet tip"
+            return decision(
+                input, 0, "STALE_CANDIDATE",
+                "Discard stale candidate and rebuild from the selected chain tip",
                 statusMessage
             )
         }
@@ -371,6 +416,18 @@ internal class MiningAiAgent(
         reason: String
     ): MiningAiDecision {
         val validRate = input.hashrateHps > 0.0 && input.hashrateHps.isFinite()
+        val targetDifficulty = input.target?.takeIf { it.signum() > 0 }?.let {
+            DIFFICULTY_ONE_TARGET.toDouble() / it.toDouble()
+        }?.takeIf { it.isFinite() && it > 0.0 }
+        val estimatedNetworkHashrate = targetDifficulty?.let {
+            it * HASHES_PER_DIFFICULTY_ONE / TARGET_BLOCK_SECONDS
+        }?.takeIf { it.isFinite() && it > 0.0 }
+        val deviceShare = if (validRate && estimatedNetworkHashrate != null) {
+            input.hashrateHps / estimatedNetworkHashrate * 100.0
+        } else null
+        val expectedBlocksPerDay = if (validRate && estimatedNetworkHashrate != null) {
+            input.hashrateHps / estimatedNetworkHashrate * BLOCKS_PER_DAY
+        } else null
         val expectedSeconds = if (validRate && input.target != null) {
             BitcoinMiningProbability.expectedSeconds(input.target, input.hashrateHps)
         } else null
@@ -379,6 +436,42 @@ internal class MiningAiAgent(
                 input.target, input.hashrateHps, SECONDS_PER_DAY
             ) * 100.0
         } else null
+        val coverage = input.candidateCoveragePercent ?: (
+            input.candidateHashes.toDouble() * 100.0 / NonceLanes.NONCE_SPACE.toDouble()
+        ).coerceIn(0.0, 100.0)
+        val feeStatus = when {
+            input.templateTransactionCount == null -> "TEMPLATE FEE DATA NOT AVAILABLE"
+            input.templateTransactionCount == 1 && input.templateFeesSats == 0L ->
+                "COINBASE-ONLY TEMPLATE · MEMPOOL FEES NOT INCLUDED IN DIRECT P2P MODE"
+            else -> "TEMPLATE ${input.templateTransactionCount} TX · FEES ${input.templateFeesSats} SAT"
+        }
+        val chainContext = if (input.selectedTipHeight != null && input.candidateHeight != null) {
+            "validated tip ${input.selectedTipHeight} → candidate ${input.candidateHeight}"
+        } else {
+            "validated chain context available from local Mainnet header view"
+        }
+        val peerContext = "P2P ${input.connectedPeers} peers/${input.blockServingPeers} block-serving · " +
+            if (input.independentQuorumVerified) "quorum verified" else "quorum not verified"
+        val hashContext = input.bestHashDifficulty?.let {
+            "best observed hash diff1-relative %.6g (telemetry only)".format(java.util.Locale.US, it)
+        } ?: "best-hash quality not sampled yet"
+        val deviceContext = buildString {
+            append("workers ").append(input.currentWorkerCount).append('/').append(input.safetyWorkerLimit)
+            input.batteryPercent?.let { append(" · battery ").append(it).append('%') }
+            input.batteryTemperatureC?.let {
+                append(" · battery temp ").append(String.format(java.util.Locale.US, "%.1f°C", it))
+            }
+            if (input.thermalStatus.isNotBlank()) append(" · thermal ").append(input.thermalStatus)
+        }
+        val opportunitySummary = listOf(
+            chainContext,
+            peerContext,
+            "target difficulty ${targetDifficulty?.let { String.format(java.util.Locale.US, "%.6g", it) } ?: "N/A"}",
+            "candidate coverage ${String.format(java.util.Locale.US, "%.2f%%", coverage)}",
+            hashContext,
+            deviceContext,
+            feeStatus
+        ).joinToString(" · ")
         return MiningAiDecision(
             workerCount = workerCount.coerceIn(0, input.safetyWorkerLimit),
             state = state,
@@ -387,7 +480,15 @@ internal class MiningAiAgent(
             difficultyForecastLabel = forecastLabel(input.difficultyForecast),
             difficultyChangePercent = input.difficultyForecast?.projectedChangePercent,
             expectedBlockSeconds = expectedSeconds,
-            chance24hPercent = chance24hPercent
+            chance24hPercent = chance24hPercent,
+            targetDifficulty = targetDifficulty,
+            estimatedNetworkHashrateHps = estimatedNetworkHashrate,
+            estimatedDeviceSharePercent = deviceShare,
+            expectedBlocksPerDay = expectedBlocksPerDay,
+            candidateCoveragePercent = coverage,
+            bestHashDifficulty = input.bestHashDifficulty,
+            feeOpportunityStatus = feeStatus,
+            opportunitySummary = opportunitySummary
         )
     }
 
@@ -404,6 +505,10 @@ internal class MiningAiAgent(
         private const val MIN_INDEPENDENT_PEERS = 2
         private const val MIN_BLOCK_SERVING_PEERS = 1
         private const val SECONDS_PER_DAY = 86_400.0
+        private const val TARGET_BLOCK_SECONDS = 600.0
+        private const val HASHES_PER_DIFFICULTY_ONE = 4_294_967_296.0
+        private const val BLOCKS_PER_DAY = 144.0
+        private val DIFFICULTY_ONE_TARGET = BigInteger.valueOf(65_535L).shiftLeft(208)
 
         const val DEFAULT_BASELINE_WINDOW_MILLIS = 45_000L
         const val DEFAULT_TRIAL_WINDOW_MILLIS = 30_000L
