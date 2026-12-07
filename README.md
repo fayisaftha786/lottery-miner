@@ -2,7 +2,7 @@
 
 Current Android app version: **3.0.5** (versionCode **21**).
 
-Lottery Miner is an experimental Android app with two separate solo-mining paths. The default phone-only path connects directly to Bitcoin Mainnet P2P peers. An optional Bitcoin Core RPC path can use a full transaction template supplied by a Bitcoin Core Mainnet node that you operate and keep synchronized. Neither path uses Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
+Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
 This is a solo-mining experiment, not a profitable replacement for ASIC hardware. A valid block requires finding a SHA-256d hash below the current Bitcoin network target. There is no shortcut equation or alternate low-difficulty target that Bitcoin nodes will accept.
 
@@ -18,11 +18,11 @@ This is a solo-mining experiment, not a profitable replacement for ASIC hardware
 - Builds a coinbase-only candidate. It does not download/validate the full mempool or claim transaction fees.
 - The phone is **not a full Bitcoin validating node**: it does not maintain historical block bodies, the UTXO set, full transaction/script validation, or a complete fork/reorganization DAG. Peer relay or a local proof-of-work candidate is not proof of network acceptance or payout.
 
-### Optional Bitcoin Core RPC solo mode (v3.0.5+)
+### Bitcoin Core RPC engine status
 
-This separate mode requires your own fully synchronized Bitcoin Core Mainnet node. Core supplies `getblocktemplate` transactions and fees, validates submitted full blocks, and reports whether a submitted candidate is in its active chain. During scanning, the app uses BIP22 long-poll updates when available and discards unfinished work when the mining template changes. Remote RPC must use private-network HTTPS/TLS; do not expose port 8332 or RPC credentials publicly.
+The codebase includes a separate Bitcoin Core RPC mining engine with BIP22 long-poll handling, full-template freshness checks, `submitblock`, and active-chain confirmation logic. It is currently hidden from the phone-only app UI and cannot be configured or started through the normal user interface. Its automated acceptance coverage runs against Bitcoin Core regtest; this is not a claim of user-ready Mainnet availability or a real payout.
 
-See [Bitcoin Core mode setup and security requirements](docs/CORE_NODE_MODE_SETUP.md). Core mode is optional and does not convert phone-only P2P mode into a full node.
+[Developer implementation and regtest notes](docs/CORE_NODE_MODE_SETUP.md) describe this internal path. Do not expose RPC credentials or port 8332 publicly; any future user-facing Core mode must require private-network HTTPS/TLS.
 
 ## Exact best-hash telemetry
 
