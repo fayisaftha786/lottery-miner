@@ -66,7 +66,9 @@ internal data class MiningAiDecision(
     val expectedBlocksPerDay: Double?,
     val candidateCoveragePercent: Double?,
     val bestHashDifficulty: Double?,
+    val coinbaseRewardSats: Long?,
     val feeOpportunityStatus: String,
+    val candidateChainStatus: String,
     val opportunitySummary: String
 )
 
@@ -439,6 +441,16 @@ internal class MiningAiAgent(
         val coverage = input.candidateCoveragePercent ?: (
             input.candidateHashes.toDouble() * 100.0 / NonceLanes.NONCE_SPACE.toDouble()
         ).coerceIn(0.0, 100.0)
+        val rewardStatus = input.coinbaseRewardSats?.let {
+            "coinbase subsidy %.8f BTC (maximum template reward; no fee included)".format(
+                java.util.Locale.US, it / 100_000_000.0
+            )
+        } ?: "coinbase reward not available"
+        val chainStatus = when (input.candidateParentMatchesSelectedTip) {
+            true -> "candidate parent matches selected validated Mainnet tip"
+            false -> "STALE: candidate parent does not match selected validated Mainnet tip"
+            null -> "candidate-parent freshness not available"
+        }
         val feeStatus = when {
             input.templateTransactionCount == null -> "TEMPLATE FEE DATA NOT AVAILABLE"
             input.templateTransactionCount == 1 && input.templateFeesSats == 0L ->
@@ -470,6 +482,8 @@ internal class MiningAiAgent(
             "candidate coverage ${String.format(java.util.Locale.US, "%.2f%%", coverage)}",
             hashContext,
             deviceContext,
+            chainStatus,
+            rewardStatus,
             feeStatus
         ).joinToString(" · ")
         return MiningAiDecision(
@@ -487,7 +501,9 @@ internal class MiningAiAgent(
             expectedBlocksPerDay = expectedBlocksPerDay,
             candidateCoveragePercent = coverage,
             bestHashDifficulty = input.bestHashDifficulty,
+            coinbaseRewardSats = input.coinbaseRewardSats,
             feeOpportunityStatus = feeStatus,
+            candidateChainStatus = chainStatus,
             opportunitySummary = opportunitySummary
         )
     }
