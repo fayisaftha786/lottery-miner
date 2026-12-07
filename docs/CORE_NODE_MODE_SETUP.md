@@ -1,6 +1,6 @@
 # Bitcoin Core-backed solo mode — implementation notes
 
-> **Availability in v3.0.1:** This page describes the optional Bitcoin Core RPC engine present in the source tree, but its setup button is intentionally hidden in the current phone-only UI. The v3.0.1 APK exposes Direct Mainnet P2P mining only. These steps are not currently reachable from the released screen; do not follow them expecting to find a Core-node button.
+> **Availability in v3.0.4 and later:** Bitcoin Core RPC solo mode is an optional setup path in the Android UI, alongside Direct Mainnet P2P mining. It requires a Bitcoin Core Mainnet full node that you operate and keep synchronized. The ordinary Direct P2P mode does not require this node.
 
 ## What this mode does
 
@@ -19,20 +19,21 @@ The existing direct-P2P phone mode remains separate and unchanged. Core mode req
 
 Bitcoin Core's RPC server normally listens on loopback unless configured otherwise. If the node is remote, use a properly authenticated private network and a TLS reverse proxy rather than opening RPC broadly. The phone and node must be able to reach each other over the chosen private network.
 
-## Requirements before re-enabling the Core-mode UI
+## Core-mode setup
 
-1. Update to a build containing the Core mode feature.
+1. Update to v3.0.4 or later and open the optional Bitcoin Core solo mode setup from the mining screen.
 2. Enter a valid Bitcoin Mainnet payout address that you control. The app does not need the wallet's private key and never asks for it.
-3. Re-enable the Core-mode setup entry point in a future build before expecting these settings to be available.
-4. Enter the private HTTPS RPC endpoint, RPC username, and RPC password. Leave the password empty on subsequent edits to retain the encrypted saved password.
-5. Select a conservative CPU-worker count and device safety limits. The phone is limited to at most eight physical CPU workers; one hundred nonce lanes are logical scheduling partitions, not one hundred CPU cores.
-6. Start Core solo mining. The app checks that the node reports chain=main, is not in initial block download, and that the active chain tip exactly matches the template parent before work begins.
+2. Enter the private HTTPS RPC endpoint, RPC username, and RPC password. Leave the password empty on subsequent edits to retain the encrypted saved password.
+3. Select a conservative CPU-worker count and device safety limits. The phone is limited to at most eight physical CPU workers; one hundred nonce lanes are logical scheduling partitions, not one hundred CPU cores.
+4. Start Core solo mining. The app checks that the node reports chain=main, is not in initial block download, and that the active chain tip exactly matches the template parent before work begins.
 
 ## Work, submission, and status
 
 - Core supplies the transaction set, fees, height, previous block hash, target, time bounds and witness commitment through getblocktemplate.
 - The app checks serialized transaction IDs, witness transaction IDs, fee/reward bounds, coinbase construction, witness commitment, Merkle root, target encoding, and block weight before scanning.
-- If the node's active tip or target changes, a stale candidate is discarded.
+- While hashing, the engine uses Bitcoin Core's BIP22 `longpollid` when provided. A new block or mempool/template update interrupts the current scan; the next candidate is built from the refreshed template.
+- The long-poll HTTP request has a bounded read timeout and is cancellable when the scan ends or the service stops. If long-poll transport fails, hashing is not falsely marked complete; the final active-tip and full-template comparison still prevents stale submission.
+- Immediately before submission, the engine compares the full mining-work identity: parent, height, version, time, target, coinbase reward/flags, witness commitment and serialized transaction set. A mempool fee/transaction change therefore discards the old candidate and refreshes work.
 - When a valid candidate is found, the exact complete block is sent to submitblock.
 - A successful RPC response alone is not called a payout. The app checks that the exact block hash is visible at the expected height in the node's active chain.
 - Coinbase outputs are not spendable until 100 confirmations. Wallet ownership and final wallet balance still need to be checked in the user's own wallet.
