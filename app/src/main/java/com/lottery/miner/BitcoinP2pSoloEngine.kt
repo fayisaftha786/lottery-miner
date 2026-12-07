@@ -1618,7 +1618,9 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.miningAiExpectedBlocksPerDay = decision.expectedBlocksPerDay
         P2pSoloState.miningAiCandidateCoveragePercent = decision.candidateCoveragePercent
         P2pSoloState.miningAiBestHashDifficulty = decision.bestHashDifficulty
+        P2pSoloState.miningAiCoinbaseRewardSats = decision.coinbaseRewardSats
         P2pSoloState.miningAiFeeOpportunityStatus = decision.feeOpportunityStatus
+        P2pSoloState.miningAiCandidateChainStatus = decision.candidateChainStatus
         P2pSoloState.miningAiOpportunitySummary = decision.opportunitySummary
         P2pSoloState.miningAiUpdatedAtMillis = System.currentTimeMillis()
         val signature = listOf(
