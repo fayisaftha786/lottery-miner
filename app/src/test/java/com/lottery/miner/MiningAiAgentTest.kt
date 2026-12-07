@@ -135,6 +135,15 @@ class MiningAiAgentTest {
         assertTrue(decision.workerCount <= 1)
     }
 
+    @Test fun difficultyForecastStartsWithoutAnEstimateAtTheGenesisBoundary() {
+        val forecast = BitcoinMainnetHeaderChain.fromGenesis().difficultyWindowForecast()
+        assertEquals(1.0, forecast.currentDifficulty, 0.0001)
+        assertEquals(0, forecast.blocksIntoPeriod)
+        assertEquals(2_016, forecast.blocksUntilAdjustment)
+        org.junit.Assert.assertNull(forecast.projectedChangePercent)
+        org.junit.Assert.assertNull(forecast.projectedNextDifficulty)
+    }
+
     @Test fun lowerDifficultyForecastIsAdvisoryAndDoesNotChangeCurrentTarget() {
         val forecast = MiningAiDifficultyForecast(
             currentDifficulty = 100_000.0,
