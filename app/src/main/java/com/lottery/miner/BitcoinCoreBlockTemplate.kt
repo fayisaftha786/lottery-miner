@@ -82,14 +82,14 @@ class BitcoinCoreBlockTemplate private constructor(
     }
 
     /**
-     * Compares every field that changes the serialized block or its expected reward.
-     * A changed longpollid alone is not new mining work; mempool/template changes are.
+     * Compares the consensus/template work package. Core's curtime may advance on each
+     * request; that alone does not invalidate an older timestamp under the same parent.
+     * A changed longpollid alone is also not new mining work; mempool/template changes are.
      */
     fun sameMiningWorkAs(other: BitcoinCoreBlockTemplate): Boolean {
         if (height != other.height ||
             previousBlockHashDisplay != other.previousBlockHashDisplay ||
             version != other.version ||
-            timestamp != other.timestamp ||
             bits != other.bits ||
             coinbaseValueSats != other.coinbaseValueSats ||
             !coinbaseFlags.contentEquals(other.coinbaseFlags) ||
