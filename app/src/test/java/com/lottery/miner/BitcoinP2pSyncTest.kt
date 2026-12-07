@@ -126,6 +126,9 @@ class BitcoinP2pSyncTest {
 
 
 class BitcoinP2pSelectedTipProofLocatorTest {
+    private fun hex(value: String): ByteArray =
+        value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
     @Test fun emptyHeadersCannotBeCountedAsSelectedTipProof() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             BitcoinP2pHeaderSynchronizer.requireSelectedTipResponse(979_091L, emptyList())
