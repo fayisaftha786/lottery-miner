@@ -826,6 +826,23 @@ class MainActivity : AppCompatActivity() {
             appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
             appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
             appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
+            appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
+            appendLine("Mining AI fee opportunity: ${P2pSoloState.miningAiFeeOpportunityStatus}")
+            P2pSoloState.miningAiEstimatedNetworkHashrateHps?.let {
+                appendLine("Difficulty-derived global network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
+            }
+            P2pSoloState.miningAiEstimatedDeviceSharePercent?.let {
+                appendLine("Estimated device share of network hashrate: ${String.format(Locale.US, "%.4e%%", it)}")
+            }
+            P2pSoloState.miningAiExpectedBlocksPerDay?.let {
+                appendLine("Expected blocks/day at current target and rate: ${String.format(Locale.US, "%.4e", it)} (statistical)")
+            }
+            P2pSoloState.miningAiTargetDifficulty?.let {
+                appendLine("AI target difficulty: ${String.format(Locale.US, "%.6g", it)}")
+            }
+            P2pSoloState.miningAiBestHashDifficulty?.let {
+                appendLine("AI best observed hash difficulty: ${String.format(Locale.US, "%.6g", it)} (telemetry only)")
+            }
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
             appendLine("Last local SHA256d benchmark (1 worker): $singleBenchmarkDescription")
@@ -1371,6 +1388,30 @@ class MainActivity : AppCompatActivity() {
                 sb.append("Current-target 24h chance: ")
                     .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
             }
+            p.miningAiEstimatedNetworkHashrateHps?.let {
+                sb.append("Difficulty-derived network hashrate estimate: ").append(Util.fmtRate(it))
+                    .append(" (estimate, not direct measurement)").append('\n')
+            }
+            p.miningAiEstimatedDeviceSharePercent?.let {
+                sb.append("Estimated device/network hashrate share: ")
+                    .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
+            }
+            p.miningAiExpectedBlocksPerDay?.let {
+                sb.append("Expected blocks/day (statistical): ")
+                    .append(String.format(Locale.US, "%.4e", it)).append('\n')
+            }
+            p.miningAiTargetDifficulty?.let {
+                sb.append("AI target difficulty: ").append(String.format(Locale.US, "%.6g", it)).append('\n')
+            }
+            p.miningAiCandidateCoveragePercent?.let {
+                sb.append("AI candidate coverage: ").append(String.format(Locale.US, "%.2f%%", it)).append('\n')
+            }
+            p.miningAiBestHashDifficulty?.let {
+                sb.append("AI best observed hash difficulty: ")
+                    .append(String.format(Locale.US, "%.6g", it)).append(" (telemetry only)").append('\n')
+            }
+            sb.append("AI fee opportunity: ").append(p.miningAiFeeOpportunityStatus).append('\n')
+            sb.append("AI opportunity context: ").append(p.miningAiOpportunitySummary).append('\n')
             if (p.miningAiReason.isNotBlank()) {
                 sb.append("AI reasoning: ").append(p.miningAiReason).append('\n')
             }
