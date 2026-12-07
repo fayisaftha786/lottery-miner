@@ -7,7 +7,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Small, bounded Bitcoin Core JSON-RPC client.
@@ -23,7 +25,8 @@ class BitcoinCoreRpcClient(
     password: String? = null,
     cookie: String? = null,
     private val connectTimeoutMs: Int = 8_000,
-    private val readTimeoutMs: Int = 30_000
+    private val readTimeoutMs: Int = 30_000,
+    private val longPollReadTimeoutMs: Int = 120_000
 ) {
     private val endpointUri: URI
     private val authorization: String
@@ -31,6 +34,7 @@ class BitcoinCoreRpcClient(
 
     init {
         require(connectTimeoutMs in 1..120_000 && readTimeoutMs in 1..300_000)
+        require(longPollReadTimeoutMs in 1..300_000) { "long-poll read timeout must be 1..300000 ms" }
         val parsed = URI(endpoint.trim())
         require(parsed.isAbsolute && parsed.host != null) { "RPC endpoint must be an absolute URL with a host" }
         require(parsed.userInfo == null && parsed.query == null && parsed.fragment == null) {
@@ -59,7 +63,16 @@ class BitcoinCoreRpcClient(
     }
 
     /** Performs one JSON-RPC call. The returned object is the decoded JSON result. */
-    fun call(method: String, params: JSONArray = JSONArray()): Any? {
+    fun call(method: String, params: JSONArray = JSONArray()): Any? =
+        callInternal(method, params, readTimeoutMs, null, null)
+
+    private fun callInternal(
+        method: String,
+        params: JSONArray,
+        effectiveReadTimeoutMs: Int,
+        activeConnection: AtomicReference<HttpURLConnection?>?,
+        cancelled: AtomicBoolean?
+    ): Any? {
         require(method.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{0,63}"))) { "invalid RPC method name" }
         val request = JSONObject()
             .put("jsonrpc", "1.0")
@@ -69,11 +82,14 @@ class BitcoinCoreRpcClient(
             .toString()
             .toByteArray(Charsets.UTF_8)
 
+        if (cancelled?.get() == true) throw InterruptedException("Bitcoin Core long-poll was cancelled")
         val connection = URL(endpointUri.toString()).openConnection() as HttpURLConnection
+        activeConnection?.set(connection)
         try {
+            if (cancelled?.get() == true) throw InterruptedException("Bitcoin Core long-poll was cancelled")
             connection.requestMethod = "POST"
             connection.connectTimeout = connectTimeoutMs
-            connection.readTimeout = readTimeoutMs
+            connection.readTimeout = effectiveReadTimeoutMs
             connection.doOutput = true
             connection.useCaches = false
             connection.instanceFollowRedirects = false
@@ -105,18 +121,67 @@ class BitcoinCoreRpcClient(
             val result = response.get("result")
             return if (result == JSONObject.NULL) null else result
         } finally {
+            activeConnection?.compareAndSet(connection, null)
             connection.disconnect()
         }
     }
 
     /** Requests a witness-aware block template and optionally resumes a long poll. */
     fun getBlockTemplate(longPollId: String? = null): JSONObject {
+        val request = buildTemplateRequest(longPollId)
+        val timeout = if (longPollId.isNullOrBlank()) readTimeoutMs else longPollReadTimeoutMs
+        return callInternal("getblocktemplate", JSONArray().put(request), timeout, null, null) as? JSONObject
+            ?: throw IOException("Bitcoin Core returned a malformed getblocktemplate result")
+    }
+
+    /** Create a one-shot long-poll request that can be cancelled when its scan ends. */
+    fun newLongPollRequest(longPollId: String): LongPollRequest {
+        require(longPollId.isNotBlank() && longPollId.length <= 4_096 &&
+            longPollId.none { it.code < 0x20 }
+        ) { "Bitcoin Core longpollid is empty or malformed" }
+        return LongPollRequest(this, longPollId)
+    }
+
+    private fun buildTemplateRequest(longPollId: String?): JSONObject {
         val request = JSONObject()
             .put("rules", JSONArray().put("segwit").put("taproot"))
             .put("capabilities", JSONArray().put("coinbasevalue"))
         if (!longPollId.isNullOrBlank()) request.put("longpollid", longPollId)
-        return call("getblocktemplate", JSONArray().put(request)) as? JSONObject
-            ?: throw IOException("Bitcoin Core returned a malformed getblocktemplate result")
+        return request
+    }
+
+    private fun executeLongPoll(
+        longPollId: String,
+        activeConnection: AtomicReference<HttpURLConnection?>,
+        cancelled: AtomicBoolean
+    ): JSONObject {
+        val request = buildTemplateRequest(longPollId)
+        return callInternal(
+            "getblocktemplate", JSONArray().put(request), longPollReadTimeoutMs,
+            activeConnection, cancelled
+        ) as? JSONObject ?: throw IOException("Bitcoin Core returned a malformed long-poll template")
+    }
+
+    class LongPollRequest internal constructor(
+        private val client: BitcoinCoreRpcClient,
+        val longPollId: String
+    ) {
+        private val cancelled = AtomicBoolean(false)
+        private val executed = AtomicBoolean(false)
+        private val activeConnection = AtomicReference<HttpURLConnection?>(null)
+
+        /** Performs this long poll once. Socket timeouts are surfaced for bounded retry by the caller. */
+        fun execute(): JSONObject {
+            check(executed.compareAndSet(false, true)) { "a Bitcoin Core long-poll request is single-use" }
+            if (cancelled.get()) throw InterruptedException("Bitcoin Core long-poll was cancelled")
+            return client.executeLongPoll(longPollId, activeConnection, cancelled)
+        }
+
+        /** Interrupts the in-flight HTTP read as well as preventing a not-yet-started request. */
+        fun cancel() {
+            cancelled.set(true)
+            activeConnection.getAndSet(null)?.disconnect()
+        }
     }
 
     /** Submit the exact serialized block; null is Core's no-error response, a string is rejection/status. */
