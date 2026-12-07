@@ -12,7 +12,9 @@ import java.net.InetAddress
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * End-to-end test against an isolated Bitcoin Core regtest node.
@@ -222,6 +224,65 @@ class BitcoinCoreRegtestAcceptanceTest {
         assertEquals(template.height, acceptedBlock.getLong("height"))
         assertEquals(expectedHash, acceptedBlock.getString("hash"))
         assertEquals(candidate.transactionCount, acceptedBlock.getJSONArray("tx").length())
+    }
+
+    @Test
+    fun bitcoinCoreLongPollReturnsNewTemplateWhenRegtestBlockAdvancesTip() {
+        val rpcUrl = System.getenv("BITCOIN_CORE_REGTEST_RPC_URL")
+        assumeTrue(
+            "Bitcoin Core regtest RPC is not configured; this integration test is intentionally skipped",
+            !rpcUrl.isNullOrBlank()
+        )
+        val rpc = BitcoinCoreRpcClient(
+            endpoint = requireNotNull(rpcUrl),
+            username = System.getenv("BITCOIN_CORE_REGTEST_RPC_USER") ?: "ci",
+            password = System.getenv("BITCOIN_CORE_REGTEST_RPC_PASSWORD") ?: "ci-regtest-only"
+        )
+        val template = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(rpc.getBlockTemplate())
+        val longPollId = template.longPollId
+        assumeTrue("Bitcoin Core did not provide BIP22 longpollid", !longPollId.isNullOrBlank())
+
+        val candidate = template.buildCandidate(
+            payoutAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+            extraNonce = byteArrayOf(0x4c, 0x50, 0x01, 0x02, 0x03, 0x04),
+            tag = "LotteryMiner/longpoll-test"
+        )
+        val nonce = mineNonce(candidate)
+        val blockBytes = candidate.serializeBlock(nonce)
+        val expectedHash = candidate.hashDisplay(nonce)
+        val request = rpc.newLongPollRequest(requireNotNull(longPollId))
+        val result = AtomicReference<JSONObject?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        val completed = CountDownLatch(1)
+        val thread = Thread({
+            try {
+                result.set(request.execute())
+            } catch (problem: Throwable) {
+                failure.set(problem)
+            } finally {
+                completed.countDown()
+            }
+        }, "regtest-longpoll-acceptance-test").apply { isDaemon = true }
+
+        try {
+            thread.start()
+            val rejection = rpc.submitBlock(blockBytes)
+            assertEquals("Regtest must accept the block built from its current template", null, rejection)
+            assertTrue(
+                "Bitcoin Core long-poll did not return an updated template after the tip advanced",
+                completed.await(30, TimeUnit.SECONDS)
+            )
+            failure.get()?.let { throw AssertionError("Bitcoin Core long-poll request failed", it) }
+            val refreshedJson = requireNotNull(result.get())
+            val refreshed = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(refreshedJson)
+            assertEquals(template.height + 1L, refreshed.height)
+            assertEquals(expectedHash, refreshed.previousBlockHashDisplay)
+            assertFalse(template.sameMiningWorkAs(refreshed))
+        } finally {
+            request.cancel()
+            thread.interrupt()
+            thread.join(2_000L)
+        }
     }
 
     private fun awaitAcceptedBlockHash(rpc: BitcoinCoreRpc, height: Long, expectedHash: String): String {
