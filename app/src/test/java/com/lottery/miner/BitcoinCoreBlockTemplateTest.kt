@@ -59,7 +59,7 @@ class BitcoinCoreBlockTemplateTest {
         assertTrue(first.sameMiningWorkAs(second))
     }
 
-    @Test fun changedParentTimestampOrVersionInvalidatesMiningWorkIdentity() {
+    @Test fun changedParentOrVersionInvalidatesWorkButCurtimeRefreshDoesNot() {
         val original = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(emptyList()))
         val changedParent = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
             templateJson(emptyList()).put("previousblockhash", "11".repeat(32))
@@ -71,7 +71,7 @@ class BitcoinCoreBlockTemplateTest {
             templateJson(emptyList()).put("version", 0x20000001L)
         )
         assertFalse(original.sameMiningWorkAs(changedParent))
-        assertFalse(original.sameMiningWorkAs(changedTime))
+        assertTrue(original.sameMiningWorkAs(changedTime))
         assertFalse(original.sameMiningWorkAs(changedVersion))
     }
 
