@@ -29,7 +29,8 @@ class MiningAiAgentTest {
         batteryPercent: Int? = null,
         batteryTemperatureC: Double? = null,
         thermalStatus: String = "LIGHT · headroom 0.83",
-        targetOverride: java.math.BigInteger = target
+        targetOverride: java.math.BigInteger = target,
+        coinbaseRewardSats: Long? = null
     ) = MiningAiInput(
         candidateId = candidate,
         elapsedRealtimeMillis = now,
@@ -43,6 +44,7 @@ class MiningAiAgentTest {
         independentQuorumVerified = quorum,
         target = targetOverride,
         difficultyForecast = forecast,
+        coinbaseRewardSats = coinbaseRewardSats,
         selectedTipHeight = tipHeight,
         candidateHeight = candidateHeight,
         candidateParentMatchesSelectedTip = parentMatches,
@@ -244,7 +246,8 @@ class MiningAiAgentTest {
                 bestHashDifficulty = 15.9528,
                 coveragePercent = 68.0534,
                 batteryPercent = 100,
-                batteryTemperatureC = 34.3
+                batteryTemperatureC = 34.3,
+                coinbaseRewardSats = 312_500_000L
             )
         )
 
@@ -258,8 +261,11 @@ class MiningAiAgentTest {
         assertTrue(decision.expectedBlocksPerDay!! > 0.0)
         assertEquals(68.0534, decision.candidateCoveragePercent!!, 0.0001)
         assertEquals(15.9528, decision.bestHashDifficulty!!, 0.0001)
+        assertEquals(312_500_000L, decision.coinbaseRewardSats)
+        assertTrue(decision.candidateChainStatus.contains("matches selected validated Mainnet tip"))
         assertTrue(decision.feeOpportunityStatus.contains("MEMPOOL FEES NOT INCLUDED"))
         assertTrue(decision.opportunitySummary.contains("validated tip 979132"))
+        assertTrue(decision.opportunitySummary.contains("coinbase subsidy 3.12500000 BTC"))
         assertTrue(decision.opportunitySummary.contains("battery temp 34.3°C"))
     }
 
