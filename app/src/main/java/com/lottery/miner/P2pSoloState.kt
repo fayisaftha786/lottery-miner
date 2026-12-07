@@ -62,6 +62,18 @@ object P2pSoloState {
     @Volatile var thermalStatus = "N/A"
     @Volatile var pauseReason = ""
 
+    // On-device Mining AI Agent telemetry. Decisions are advisory and never
+    // override consensus validation or the hard battery/thermal safety policy.
+    @Volatile var miningAiStatus = "NOT_STARTED"
+    @Volatile var miningAiAction = "Waiting for direct P2P mining"
+    @Volatile var miningAiReason = ""
+    @Volatile var miningAiWorkerCount = 0
+    @Volatile var miningAiDifficultyForecast = "N/A"
+    @Volatile var miningAiDifficultyChangePercent: Double? = null
+    @Volatile var miningAiExpectedBlockInterval = "N/A"
+    @Volatile var miningAiChance24hPercent: Double? = null
+    @Volatile var miningAiUpdatedAtMillis = 0L
+
     // Persisted payout watch: candidate metadata is public; no wallet keys are stored.
     @Volatile var payoutStatus = "No locally found block candidate"
     @Volatile var payoutTxid = ""
@@ -194,6 +206,15 @@ object P2pSoloState {
         batteryTemperatureC = null
         thermalStatus = "N/A"
         pauseReason = ""
+        miningAiStatus = "NOT_STARTED"
+        miningAiAction = "Waiting for direct P2P mining"
+        miningAiReason = ""
+        miningAiWorkerCount = 0
+        miningAiDifficultyForecast = "N/A"
+        miningAiDifficultyChangePercent = null
+        miningAiExpectedBlockInterval = "N/A"
+        miningAiChance24hPercent = null
+        miningAiUpdatedAtMillis = 0L
         payoutStatus = "No locally found block candidate"
         payoutTxid = ""
         payoutBlockHash = ""
