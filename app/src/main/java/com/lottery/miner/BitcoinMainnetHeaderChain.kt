@@ -253,6 +253,17 @@ object BitcoinP2pHeaderSynchronizer {
     fun selectedTipProofLocator(chain: BitcoinMainnetHeaderChain): List<ByteArray> =
         chain.selectedTipProofLocator()
 
+    /** Every sync locator must be the exact selected-tip parent proof checkpoint. */
+    internal fun requireSelectedTipProofLocator(
+        chain: BitcoinMainnetHeaderChain,
+        locator: List<ByteArray>
+    ) {
+        val expected = chain.selectedTipProofLocator().single()
+        require(locator.size == 1 && locator.single().contentEquals(expected)) {
+            "header locator must contain exactly the selected tip's parent proof hash"
+        }
+    }
+
     /** Reject empty replies: they do not prove the peer knows the selected tip. */
     internal fun requireSelectedTipResponse(
         selectedTipHeight: Long,
@@ -284,12 +295,7 @@ object BitcoinP2pHeaderSynchronizer {
         var totalHeaders = 0L
         while (totalHeaders <= MAX_SYNC_HEADERS) {
             val locator = locatorHashes(chain)
-            require(locator.isNotEmpty() && locator.first().contentEquals(chain.tip().hashInternal)) {
-                "header locator must begin with the exact selected chain tip"
-            }
-            require(locator.size <= 101 && locator.all { it.size == 32 }) {
-                "header locator must contain 1..101 32-byte hashes"
-            }
+            requireSelectedTipProofLocator(chain, locator)
             peer.requestHeaders(locator)
             var receivedHeaders: List<ByteArray>? = null
             while (receivedHeaders == null) {
