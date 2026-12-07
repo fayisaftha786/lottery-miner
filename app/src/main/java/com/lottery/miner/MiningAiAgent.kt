@@ -152,7 +152,8 @@ internal class MiningAiAgent(
                 (bestWorkerCount == null || startWorkers > bestWorkerCount!!)
             when {
                 startingTrial -> phase = Phase.TRIAL
-                phase == Phase.WAITING_FOR_BASELINE_CANDIDATE -> phase = Phase.BASELINE
+                phase == Phase.WAITING_FOR_BASELINE_CANDIDATE || phase == Phase.TRIAL ->
+                    phase = Phase.BASELINE
             }
             pendingWorkerCount = null
             beginCandidateWindow(input.candidateId, startWorkers, input.elapsedRealtimeMillis)
