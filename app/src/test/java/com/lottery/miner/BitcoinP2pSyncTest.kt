@@ -147,6 +147,17 @@ class BitcoinP2pSelectedTipProofLocatorTest {
 
         assertEquals(1, locator.size)
         assertArrayEquals(chain.tip().hashInternal, locator.single())
+        BitcoinP2pHeaderSynchronizer.requireSelectedTipProofLocator(chain, locator)
+    }
+
+    @Test fun synchronizerRejectsAnythingOtherThanTheExactProofLocator() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipProofLocator(chain, listOf(ByteArray(32)))
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipProofLocator(chain, emptyList())
+        }
     }
 
     @Test fun selectedTipEchoIsTrimmedBeforeAppendingNewHeaders() {
