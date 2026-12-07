@@ -827,6 +827,10 @@ class MainActivity : AppCompatActivity() {
             appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
             appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
             appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
+            P2pSoloState.miningAiCoinbaseRewardSats?.let {
+                appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
+            }
+            appendLine("Mining AI candidate-chain status: ${P2pSoloState.miningAiCandidateChainStatus}")
             appendLine("Mining AI fee opportunity: ${P2pSoloState.miningAiFeeOpportunityStatus}")
             P2pSoloState.miningAiEstimatedNetworkHashrateHps?.let {
                 appendLine("Difficulty-derived global network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
@@ -1410,6 +1414,11 @@ class MainActivity : AppCompatActivity() {
                 sb.append("AI best observed hash difficulty: ")
                     .append(String.format(Locale.US, "%.6g", it)).append(" (telemetry only)").append('\n')
             }
+            p.miningAiCoinbaseRewardSats?.let {
+                sb.append("AI coinbase subsidy (not a payout guarantee): ")
+                    .append(String.format(Locale.US, "%.8f", it / 100_000_000.0)).append(" BTC").append('\n')
+            }
+            sb.append("AI candidate-chain status: ").append(p.miningAiCandidateChainStatus).append('\n')
             sb.append("AI fee opportunity: ").append(p.miningAiFeeOpportunityStatus).append('\n')
             sb.append("AI opportunity context: ").append(p.miningAiOpportunitySummary).append('\n')
             if (p.miningAiReason.isNotBlank()) {
