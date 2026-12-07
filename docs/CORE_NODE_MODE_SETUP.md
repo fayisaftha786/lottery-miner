@@ -33,7 +33,7 @@ Bitcoin Core's RPC server normally listens on loopback unless configured otherwi
 - The app checks serialized transaction IDs, witness transaction IDs, fee/reward bounds, coinbase construction, witness commitment, Merkle root, target encoding, and block weight before scanning.
 - While hashing, the engine uses Bitcoin Core's BIP22 `longpollid` when provided. A new block or mempool/template update interrupts the current scan; the next candidate is built from the refreshed template.
 - The long-poll HTTP request has a bounded read timeout and is cancellable when the scan ends or the service stops. If long-poll transport fails, hashing is not falsely marked complete; the final active-tip and full-template comparison still prevents stale submission.
-- Immediately before submission, the engine compares the full mining-work identity: parent, height, version, time, target, coinbase reward/flags, witness commitment and serialized transaction set. A mempool fee/transaction change therefore discards the old candidate and refreshes work.
+- Immediately before submission, the engine compares the full mining-work identity: parent, height, version, target, coinbase reward/flags, witness commitment and serialized transaction set. A mempool fee/transaction change therefore discards the old candidate and refreshes work.
 - When a valid candidate is found, the exact complete block is sent to submitblock.
 - A successful RPC response alone is not called a payout. The app checks that the exact block hash is visible at the expected height in the node's active chain.
 - Coinbase outputs are not spendable until 100 confirmations. Wallet ownership and final wallet balance still need to be checked in the user's own wallet.
