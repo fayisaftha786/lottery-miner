@@ -833,7 +833,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Mining AI candidate-chain status: ${P2pSoloState.miningAiCandidateChainStatus}")
             appendLine("Mining AI fee opportunity: ${P2pSoloState.miningAiFeeOpportunityStatus}")
             P2pSoloState.miningAiEstimatedNetworkHashrateHps?.let {
-                appendLine("Difficulty-derived global network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
+                appendLine("Difficulty-derived target-equivalent network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
             }
             P2pSoloState.miningAiEstimatedDeviceSharePercent?.let {
                 appendLine("Estimated device share of network hashrate: ${String.format(Locale.US, "%.4e%%", it)}")
@@ -844,8 +844,17 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.miningAiTargetDifficulty?.let {
                 appendLine("AI target difficulty: ${String.format(Locale.US, "%.6g", it)}")
             }
-            P2pSoloState.miningAiBestHashDifficulty?.let {
-                appendLine("AI best observed hash difficulty: ${String.format(Locale.US, "%.6g", it)} (telemetry only)")
+            P2pSoloState.miningAiCandidateBestHashDifficulty?.let {
+                appendLine("AI best hash in current candidate (diff1-relative): ${String.format(Locale.US, "%.6g", it)} (telemetry only)")
+            }
+            appendLine("AI adaptive worker measurement: phase=${P2pSoloState.miningAiMeasurementPhase} · samples=${P2pSoloState.miningAiMeasurementSampleCount}")
+            P2pSoloState.miningAiMeasuredBestWorkerCount?.let { workers ->
+                val rate = P2pSoloState.miningAiMeasuredBestHashrateHps
+                appendLine("AI best measured worker configuration: $workers worker(s)" +
+                    (rate?.let { " · ${Util.fmtRate(it)}" } ?: ""))
+            }
+            P2pSoloState.miningAiPendingWorkerCount?.let {
+                appendLine("AI next worker trial: $it worker(s) on a new candidate")
             }
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
@@ -1393,7 +1402,7 @@ class MainActivity : AppCompatActivity() {
                     .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
             }
             p.miningAiEstimatedNetworkHashrateHps?.let {
-                sb.append("Difficulty-derived network hashrate estimate: ").append(Util.fmtRate(it))
+                sb.append("Difficulty-derived target-equivalent network hashrate estimate: ").append(Util.fmtRate(it))
                     .append(" (estimate, not direct measurement)").append('\n')
             }
             p.miningAiEstimatedDeviceSharePercent?.let {
@@ -1407,12 +1416,19 @@ class MainActivity : AppCompatActivity() {
             p.miningAiTargetDifficulty?.let {
                 sb.append("AI target difficulty: ").append(String.format(Locale.US, "%.6g", it)).append('\n')
             }
-            p.miningAiCandidateCoveragePercent?.let {
-                sb.append("AI candidate coverage: ").append(String.format(Locale.US, "%.2f%%", it)).append('\n')
-            }
-            p.miningAiBestHashDifficulty?.let {
-                sb.append("AI best observed hash difficulty: ")
+            p.miningAiCandidateBestHashDifficulty?.let {
+                sb.append("AI best hash in current candidate (diff1-relative): ")
                     .append(String.format(Locale.US, "%.6g", it)).append(" (telemetry only)").append('\n')
+            }
+            sb.append("AI adaptive worker measurement: ").append(p.miningAiMeasurementPhase)
+                .append(" · samples=").append(p.miningAiMeasurementSampleCount).append('\n')
+            p.miningAiMeasuredBestWorkerCount?.let { workers ->
+                sb.append("AI best measured worker configuration: ").append(workers).append(" worker(s)")
+                p.miningAiMeasuredBestHashrateHps?.let { sb.append(" · ").append(Util.fmtRate(it)) }
+                sb.append('\n')
+            }
+            p.miningAiPendingWorkerCount?.let {
+                sb.append("AI next worker trial: ").append(it).append(" worker(s) on a new candidate").append('\n')
             }
             p.miningAiCoinbaseRewardSats?.let {
                 sb.append("AI coinbase subsidy (not a payout guarantee): ")
