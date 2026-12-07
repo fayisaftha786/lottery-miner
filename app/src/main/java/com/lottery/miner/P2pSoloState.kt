@@ -72,6 +72,21 @@ object P2pSoloState {
     @Volatile var miningAiDifficultyChangePercent: Double? = null
     @Volatile var miningAiExpectedBlockInterval = "N/A"
     @Volatile var miningAiChance24hPercent: Double? = null
+    @Volatile var miningAiTargetDifficulty: Double? = null
+    @Volatile var miningAiEstimatedNetworkHashrateHps: Double? = null
+    @Volatile var miningAiEstimatedDeviceSharePercent: Double? = null
+    @Volatile var miningAiExpectedBlocksPerDay: Double? = null
+    @Volatile var miningAiCandidateCoveragePercent: Double? = null
+    @Volatile var miningAiCandidateBestHashDifficulty: Double? = null
+    @Volatile var miningAiMeasuredBestWorkerCount: Int? = null
+    @Volatile var miningAiMeasuredBestHashrateHps: Double? = null
+    @Volatile var miningAiMeasurementSampleCount = 0
+    @Volatile var miningAiMeasurementPhase = "NOT_STARTED"
+    @Volatile var miningAiPendingWorkerCount: Int? = null
+    @Volatile var miningAiCoinbaseRewardSats: Long? = null
+    @Volatile var miningAiFeeOpportunityStatus = "N/A"
+    @Volatile var miningAiCandidateChainStatus = "N/A"
+    @Volatile var miningAiOpportunitySummary = "Waiting for live mining telemetry"
     @Volatile var miningAiUpdatedAtMillis = 0L
 
     // Persisted payout watch: candidate metadata is public; no wallet keys are stored.
@@ -214,6 +229,21 @@ object P2pSoloState {
         miningAiDifficultyChangePercent = null
         miningAiExpectedBlockInterval = "N/A"
         miningAiChance24hPercent = null
+        miningAiTargetDifficulty = null
+        miningAiEstimatedNetworkHashrateHps = null
+        miningAiEstimatedDeviceSharePercent = null
+        miningAiExpectedBlocksPerDay = null
+        miningAiCandidateCoveragePercent = null
+        miningAiCandidateBestHashDifficulty = null
+        miningAiMeasuredBestWorkerCount = null
+        miningAiMeasuredBestHashrateHps = null
+        miningAiMeasurementSampleCount = 0
+        miningAiMeasurementPhase = "NOT_STARTED"
+        miningAiPendingWorkerCount = null
+        miningAiCoinbaseRewardSats = null
+        miningAiFeeOpportunityStatus = "N/A"
+        miningAiCandidateChainStatus = "N/A"
+        miningAiOpportunitySummary = "Waiting for live mining telemetry"
         miningAiUpdatedAtMillis = 0L
         payoutStatus = "No locally found block candidate"
         payoutTxid = ""

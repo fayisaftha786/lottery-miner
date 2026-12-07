@@ -227,7 +227,22 @@ class BitcoinP2pSoloEngine(
                         blockServingPeers = blockRelayPeers.size,
                         independentQuorumVerified = !quorumLost.get(),
                         target = candidate.target,
-                        difficultyForecast = activeChain.difficultyWindowForecast()
+                        difficultyForecast = activeChain.difficultyWindowForecast(),
+                        selectedTipHeight = activeChain.tip().height,
+                        selectedTipHash = activeChain.tip().hashDisplay,
+                        candidateHeight = candidate.height,
+                        candidateParentHash = candidateParentHash,
+                        candidateParentMatchesSelectedTip =
+                            candidate.height == activeChain.tip().height + 1L &&
+                                candidateParentHash.equals(activeChain.tip().hashDisplay, ignoreCase = true),
+                        candidateExtraNonce = extraNonce,
+                        templateTransactionCount = 1,
+                        templateFeesSats = 0L,
+                        coinbaseRewardSats = BitcoinCoinbaseTemplate.subsidyForHeight(candidate.height),
+                        candidateCoveragePercent = 0.0,
+                        batteryPercent = safety.battery,
+                        batteryTemperatureC = safety.temperatureC,
+                        thermalStatus = safety.thermalLabel
                     )
                 )
                 aiSelectedWorkers = startDecision.workerCount
@@ -338,7 +353,27 @@ class BitcoinP2pSoloEngine(
                                         blockServingPeers = blockRelayPeers.size,
                                         independentQuorumVerified = !quorumLost.get(),
                                         target = candidate.target,
-                                        difficultyForecast = chain?.difficultyWindowForecast()
+                                        difficultyForecast = chain?.difficultyWindowForecast(),
+                                        selectedTipHeight = chain?.tip()?.height,
+                                        selectedTipHash = chain?.tip()?.hashDisplay.orEmpty(),
+                                        candidateHeight = candidate.height,
+                                        candidateParentHash = candidateParentHash,
+                                        candidateParentMatchesSelectedTip = !tipChanged.get() &&
+                                            chain?.tip()?.let { tip ->
+                                                candidate.height == tip.height + 1L &&
+                                                    candidateParentHash.equals(tip.hashDisplay, ignoreCase = true)
+                                            } == true,
+                                        candidateExtraNonce = extraNonce,
+                                        templateTransactionCount = 1,
+                                        templateFeesSats = 0L,
+                                        coinbaseRewardSats = BitcoinCoinbaseTemplate.subsidyForHeight(candidate.height),
+                                        bestHashDifficulty = progress.bestHashDifficulty,
+                                        candidateCoveragePercent =
+                                            (progress.totalHashes.toDouble() * 100.0 /
+                                                NonceLanes.NONCE_SPACE.toDouble()).coerceIn(0.0, 100.0),
+                                        batteryPercent = nextSafety.battery,
+                                        batteryTemperatureC = nextSafety.temperatureC,
+                                        thermalStatus = nextSafety.thermalLabel
                                     )
                                 )
                                 pendingAiWorkers.set(aiDecision.workerCount.toLong())
@@ -1577,6 +1612,21 @@ class BitcoinP2pSoloEngine(
             BitcoinMiningProbability.formatExpectedInterval(it)
         } ?: "Waiting for measured hashrate"
         P2pSoloState.miningAiChance24hPercent = decision.chance24hPercent
+        P2pSoloState.miningAiTargetDifficulty = decision.targetDifficulty
+        P2pSoloState.miningAiEstimatedNetworkHashrateHps = decision.estimatedNetworkHashrateHps
+        P2pSoloState.miningAiEstimatedDeviceSharePercent = decision.estimatedDeviceSharePercent
+        P2pSoloState.miningAiExpectedBlocksPerDay = decision.expectedBlocksPerDay
+        P2pSoloState.miningAiCandidateCoveragePercent = decision.candidateCoveragePercent
+        P2pSoloState.miningAiCandidateBestHashDifficulty = decision.candidateBestHashDifficulty
+        P2pSoloState.miningAiMeasuredBestWorkerCount = decision.measuredBestWorkerCount
+        P2pSoloState.miningAiMeasuredBestHashrateHps = decision.measuredBestHashrateHps
+        P2pSoloState.miningAiMeasurementSampleCount = decision.measurementSampleCount
+        P2pSoloState.miningAiMeasurementPhase = decision.measurementPhase
+        P2pSoloState.miningAiPendingWorkerCount = decision.pendingWorkerCount
+        P2pSoloState.miningAiCoinbaseRewardSats = decision.coinbaseRewardSats
+        P2pSoloState.miningAiFeeOpportunityStatus = decision.feeOpportunityStatus
+        P2pSoloState.miningAiCandidateChainStatus = decision.candidateChainStatus
+        P2pSoloState.miningAiOpportunitySummary = decision.opportunitySummary
         P2pSoloState.miningAiUpdatedAtMillis = System.currentTimeMillis()
         val signature = listOf(
             decision.state,

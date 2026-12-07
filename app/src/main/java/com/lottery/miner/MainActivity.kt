@@ -826,14 +826,44 @@ class MainActivity : AppCompatActivity() {
             appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
             appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
             appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
+            appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
+            P2pSoloState.miningAiCoinbaseRewardSats?.let {
+                appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
+            }
+            appendLine("Mining AI candidate-chain status: ${P2pSoloState.miningAiCandidateChainStatus}")
+            appendLine("Mining AI fee opportunity: ${P2pSoloState.miningAiFeeOpportunityStatus}")
+            P2pSoloState.miningAiEstimatedNetworkHashrateHps?.let {
+                appendLine("Difficulty-derived target-equivalent network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
+            }
+            P2pSoloState.miningAiEstimatedDeviceSharePercent?.let {
+                appendLine("Estimated device share of network hashrate: ${String.format(Locale.US, "%.4e%%", it)}")
+            }
+            P2pSoloState.miningAiExpectedBlocksPerDay?.let {
+                appendLine("Expected blocks/day at current target and rate: ${String.format(Locale.US, "%.4e", it)} (statistical)")
+            }
+            P2pSoloState.miningAiTargetDifficulty?.let {
+                appendLine("AI target difficulty: ${String.format(Locale.US, "%.6g", it)}")
+            }
+            P2pSoloState.miningAiCandidateBestHashDifficulty?.let {
+                appendLine("AI best hash in current candidate (diff1-relative): ${String.format(Locale.US, "%.6g", it)} (telemetry only)")
+            }
+            appendLine("AI adaptive worker measurement: phase=${P2pSoloState.miningAiMeasurementPhase} · samples=${P2pSoloState.miningAiMeasurementSampleCount}")
+            P2pSoloState.miningAiMeasuredBestWorkerCount?.let { workers ->
+                val rate = P2pSoloState.miningAiMeasuredBestHashrateHps
+                appendLine("AI best measured worker configuration: $workers worker(s)" +
+                    (rate?.let { " · ${Util.fmtRate(it)}" } ?: ""))
+            }
+            P2pSoloState.miningAiPendingWorkerCount?.let {
+                appendLine("AI next worker trial: $it worker(s) on a new candidate")
+            }
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
-            appendLine("Last local SHA256d benchmark (1 worker): $singleBenchmarkDescription")
+            appendLine("Standalone single-worker diagnostic benchmark: $singleBenchmarkDescription")
             if (singleBenchmarkAt > 0L) {
                 appendLine("Single-worker benchmark time: ${df.format(java.util.Date(singleBenchmarkAt))}")
             }
             appendLine(
-                "Latest multi-core recommendation: " +
+                "Standalone multi-core diagnostic benchmark (separate from AI tuning): " +
                     if (multiBenchmarkWorkers in 1..8 && multiBenchmarkRate != null) {
                         "${multiBenchmarkWorkers} workers · ${Util.fmtRate(multiBenchmarkRate)} · hardware SHA " +
                             (if (multiBenchmarkHardware) "ON" else "OFF")
@@ -1371,6 +1401,42 @@ class MainActivity : AppCompatActivity() {
                 sb.append("Current-target 24h chance: ")
                     .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
             }
+            p.miningAiEstimatedNetworkHashrateHps?.let {
+                sb.append("Difficulty-derived target-equivalent network hashrate estimate: ").append(Util.fmtRate(it))
+                    .append(" (estimate, not direct measurement)").append('\n')
+            }
+            p.miningAiEstimatedDeviceSharePercent?.let {
+                sb.append("Estimated device/network hashrate share: ")
+                    .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
+            }
+            p.miningAiExpectedBlocksPerDay?.let {
+                sb.append("Expected blocks/day (statistical): ")
+                    .append(String.format(Locale.US, "%.4e", it)).append('\n')
+            }
+            p.miningAiTargetDifficulty?.let {
+                sb.append("AI target difficulty: ").append(String.format(Locale.US, "%.6g", it)).append('\n')
+            }
+            p.miningAiCandidateBestHashDifficulty?.let {
+                sb.append("AI best hash in current candidate (diff1-relative): ")
+                    .append(String.format(Locale.US, "%.6g", it)).append(" (telemetry only)").append('\n')
+            }
+            sb.append("AI adaptive worker measurement: ").append(p.miningAiMeasurementPhase)
+                .append(" · samples=").append(p.miningAiMeasurementSampleCount).append('\n')
+            p.miningAiMeasuredBestWorkerCount?.let { workers ->
+                sb.append("AI best measured worker configuration: ").append(workers).append(" worker(s)")
+                p.miningAiMeasuredBestHashrateHps?.let { sb.append(" · ").append(Util.fmtRate(it)) }
+                sb.append('\n')
+            }
+            p.miningAiPendingWorkerCount?.let {
+                sb.append("AI next worker trial: ").append(it).append(" worker(s) on a new candidate").append('\n')
+            }
+            p.miningAiCoinbaseRewardSats?.let {
+                sb.append("AI coinbase subsidy (not a payout guarantee): ")
+                    .append(String.format(Locale.US, "%.8f", it / 100_000_000.0)).append(" BTC").append('\n')
+            }
+            sb.append("AI candidate-chain status: ").append(p.miningAiCandidateChainStatus).append('\n')
+            sb.append("AI fee opportunity: ").append(p.miningAiFeeOpportunityStatus).append('\n')
+            sb.append("AI opportunity context: ").append(p.miningAiOpportunitySummary).append('\n')
             if (p.miningAiReason.isNotBlank()) {
                 sb.append("AI reasoning: ").append(p.miningAiReason).append('\n')
             }
