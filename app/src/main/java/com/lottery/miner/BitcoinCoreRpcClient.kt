@@ -137,7 +137,7 @@ class BitcoinCoreRpcClient(
     /** Create a one-shot long-poll request that can be cancelled when its scan ends. */
     fun newLongPollRequest(longPollId: String): LongPollRequest {
         require(longPollId.isNotBlank() && longPollId.length <= 4_096 &&
-            longPollId.none { it == '\\n' || it == '\\r' || it.code < 0x20 }
+            longPollId.none { it.code < 0x20 }
         ) { "Bitcoin Core longpollid is empty or malformed" }
         return LongPollRequest(this, longPollId)
     }
