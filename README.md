@@ -1,66 +1,62 @@
-# Lottery Miner — Android Bitcoin Mainnet P2P experiment
+# Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.0.1** (versionCode **17**).
+Current Android app version: **3.0.5** (versionCode **21**).
 
-Lottery Miner is an experimental, phone-only Bitcoin Mainnet SHA-256d proof-of-work miner. The current mining path connects directly to Bitcoin P2P peers; it does not use Stratum, CKPool, a gateway, cloud workers, or a remote hash-rate provider.
+Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
 This is a solo-mining experiment, not a profitable replacement for ASIC hardware. A valid block requires finding a SHA-256d hash below the current Bitcoin network target. There is no shortcut equation or alternate low-difficulty target that Bitcoin nodes will accept.
 
-## Exact best-hash telemetry (v2.5.3)
+## Mining modes
 
-The native SHA256d scan now returns the exact lowest hash from each completed batch. The app compares 256-bit hashes in big-endian display order, retains the best result for the session, and reports its nonce, candidate height, ExtraNonce and diff1-relative difficulty. This is observational telemetry only: it does not change the Mainnet target or make an individual hash more likely to qualify as a block.
+### Direct Mainnet P2P (phone-only)
 
-## P2P discovery recovery (v2.5.6)
-
-- DNS seed results are first selected across distinct network groups, then bounded fallback addresses are added only for those already-selected groups.
-- A failed address releases its network group so the next same-group fallback can be tried; a successful peer reserves the group and cannot inflate the independent-peer quorum.
-- Each recovery pass is bounded to 24 TCP/8333 attempts across at most 12 network groups, with 5-second connect and 8-second handshake timeouts. This avoids unbounded serial connection attempts on networks that block direct Bitcoin P2P.
-- Diagnostics report how many candidate addresses and distinct network groups were discovered, the attempt budget, each peer failure, and a clear network/firewall hint when two independent peers cannot be established.
-
-This improves recovery behavior but cannot bypass a mobile carrier, Wi-Fi router, DNS resolver, or firewall that blocks outbound TCP/8333. If the network blocks direct P2P, use a different network; the app must remain paused until its two-peer verification gate passes.
-
-## Real P2P block acceptance verification (v2.5.7)
-
-The CI regtest test now exercises the candidate payout/relay preflight and sends the app-generated block over a real TCP P2P connection to Bitcoin Core. It then verifies the exact candidate hash appears in Core’s active chain. The phone advertises no block-serving service; it parses remote service flags and pushes mined blocks only to peers advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. The app requires both a two-peer verified header quorum and at least one such block-serving peer before scanning, and rechecks that requirement after peer loss and ancestry synchronization. The test-only regtest magic and relaxed proof-of-work ceiling are not used by the Mainnet mining path. See [the v2.5.7 verification notes](docs/V2_5_7_REAL_P2P_REGTEST_ACCEPTANCE.md).
-
-## Relay-peer loss safety gate (v2.5.8)
-
-The engine now requires both (1) at least two independently verified header peers and (2) at least one connected peer advertising `NODE_NETWORK` or `NODE_NETWORK_LIMITED`. This is rechecked after ancestry synchronization, before each scan, during hashing, and before candidate payout persistence/relay. Losing the last block-serving peer cancels the active nonce scan and triggers peer recovery, even when two header-only peers remain connected.
-
-## Peer advertised-height guard (v3.0.1)
-
-The P2P handshake now reads each peer's advisory `start_height`, prefers peers reporting a more current starting height, and refuses to count a peer when its fully validated header stream ends more than 144 blocks below the height it advertised. The peer-reported value is never treated as consensus proof: header proof-of-work, linkage, difficulty, timestamp, and selected-tip checks remain authoritative. The fix is intended to improve stale-peer diagnosis and recovery; it cannot make a network that blocks TCP/8333 reachable.
-
-## What the app currently does
-
-- Performs SHA-256d nonce scanning on the Android device using native code.
+- Performs real SHA-256d nonce scanning on the Android device using native code.
 - Uses up to eight physical CPU worker threads, subject to device safety and Android thermal limits.
 - Partitions the 32-bit nonce space into 100 disjoint logical lanes. Lanes are work partitions, not additional CPU cores.
-- Tracks total, per-lane, and per-physical-worker hash counts. The accounting invariant is that lane totals and worker totals must each equal the candidate's total hashes.
-- Connects to Bitcoin Mainnet P2P peers and maintains a header-chain view. The implementation requires independent peer agreement for its current quorum checks.
-- Builds a local coinbase-only candidate template and checks candidate proof-of-work before attempting relay.
-- Exports diagnostics for local mining and verification.
+- Tracks total, per-lane, and per-physical-worker hash counts. The accounting invariant is that lane totals and worker totals each equal the candidate's total hashes.
+- Connects to Bitcoin Mainnet P2P peers and maintains a contextual header-chain view. Mining requires independent peer agreement and at least one connected block-serving peer.
+- Builds a coinbase-only candidate. It does not download/validate the full mempool or claim transaction fees.
+- The phone is **not a full Bitcoin validating node**: it does not maintain historical block bodies, the UTXO set, full transaction/script validation, or a complete fork/reorganization DAG. Peer relay or a local proof-of-work candidate is not proof of network acceptance or payout.
 
-## Important validation limits
+### Bitcoin Core RPC engine status
 
-This is **not a full Bitcoin validating node**. It does not maintain historical block bodies, the UTXO set, a complete mempool, or a full fork/reorganization DAG. Its locally assembled coinbase-only candidate is not equivalent to a production block template containing transactions from the mempool. A peer request or relay attempt is not proof that a block was accepted, mined into the best chain, or paid.
+The codebase includes a separate Bitcoin Core RPC mining engine with BIP22 long-poll handling, full-template freshness checks, `submitblock`, and active-chain confirmation logic. It is currently hidden from the phone-only app UI and cannot be configured or started through the normal user interface. Its automated acceptance coverage runs against Bitcoin Core regtest; this is not a claim of user-ready Mainnet availability or a real payout.
 
-Automated tests can validate code paths and accounting, but cannot prove live peer availability, independent network acceptance, long-term device stability, or a confirmed block. Those require real-device operation and independent Bitcoin network evidence.
+[Developer implementation and regtest notes](docs/CORE_NODE_MODE_SETUP.md) describe this internal path. Do not expose RPC credentials or port 8332 publicly; any future user-facing Core mode must require private-network HTTPS/TLS.
 
-## Real-data rules
+## Exact best-hash telemetry
 
-- Hashrate and hash totals must come from actual native nonce-scan work.
-- Per-worker counters represent physical executor workers; logical nonce lanes must never be described as physical workers.
-- Missing battery or temperature readings are unavailable, not fabricated.
-- Thermal and battery safeguards can reduce or pause work. They reduce risk but cannot guarantee device safety.
-- A local candidate is not a confirmed block or a payout. Confirm any block independently using authoritative Bitcoin network data.
-- No simulated mining, fabricated hashrate, fabricated block discoveries, or fabricated earnings are included.
+The native SHA256d scan returns the exact lowest hash from each completed batch. The app compares 256-bit hashes in big-endian display order and reports the best observed hash, nonce, candidate height, ExtraNonce and diff1-relative difficulty. This is observational telemetry only: it does not change the Mainnet target or make an individual hash more likely to qualify as a block.
+
+## P2P discovery and relay safety
+
+- DNS seed results are selected across distinct approximate network groups, with bounded fallback addresses.
+- A failed address releases its network group so another address can be tried; a successful peer reserves the group and cannot inflate the independent-peer quorum.
+- Each recovery pass is bounded to 24 TCP/8333 attempts across at most 12 network groups, with bounded connect and handshake timeouts.
+- Peer-advertised start height is advisory only. Header proof-of-work, linkage, difficulty, timestamp, selected-tip proof and cumulative chainwork remain authoritative.
+- Losing the last block-serving peer cancels nonce scanning and triggers peer recovery, even when header peers remain connected.
+- IP-prefix diversity is only a heuristic; it does not prove independent operators or provide Sybil-resistant quorum.
+
+These safeguards cannot bypass a mobile carrier, Wi-Fi router, DNS resolver, or firewall that blocks outbound TCP/8333. If direct P2P is blocked, the app must remain paused until its peer-verification gates pass.
+
+## Native hashing and nonce coverage
+
+The app uses SHA-256d only. On arm64 devices it may use the ARM SHA-2 extension after runtime feature detection and known-answer self-tests; otherwise it uses the scalar implementation. The self-test includes the Bitcoin genesis header and independent hash vectors. One hundred logical nonce lanes partition the complete uint32 domain without overlap or gaps; they still run on at most eight physical CPU threads. No alternative proof-of-work equation, fake hashrate, synthetic winning nonce, or simulated payout is used.
+
+## Real-data and validation rules
+
+- Hashrate and hash totals come from actual native nonce-scan work. A standalone benchmark is separate from mining telemetry.
+- Per-worker counters represent physical executor workers; logical nonce lanes are never described as physical workers.
+- Missing battery or temperature readings are unavailable, not fabricated. Battery temperature is not CPU temperature and is not a wall-power measurement.
+- Thermal and battery safeguards may reduce or pause work; they reduce risk but cannot guarantee device safety.
+- A local candidate, P2P relay attempt, Core `submitblock` response, or regtest acceptance is not automatically a confirmed Mainnet payout. Confirm the exact block independently in the active Mainnet chain.
+- A Mainnet coinbase reward is not spendable until it has 100 confirmations.
+
+Automated tests can validate code paths, accounting and regtest acceptance. They cannot prove live peer availability, device stability over a long soak, Mainnet block discovery, or a confirmed payout. Those require real-device operation and independent Bitcoin network evidence.
 
 ## Android device and safety
 
-The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Worker count is capped at eight and may be reduced by battery, temperature, or Android thermal policy. Battery temperature is not CPU temperature, and Android battery telemetry is not a wall-power meter.
-
-Stop mining if the device becomes hot, unstable, or uncomfortable to hold. Phone CPU mining has an astronomically low chance of finding a Bitcoin block compared with modern ASIC miners. No block or reward is guaranteed.
+The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Worker count is capped at eight and may be reduced by battery, temperature, or Android thermal policy. Stop mining if the device becomes hot, unstable, or uncomfortable to hold. Phone CPU mining has an astronomically low chance of finding a Bitcoin block compared with modern ASIC miners. No block or reward is guaranteed.
 
 ## Build and verification
 
@@ -75,7 +71,7 @@ gradle externalNativeBuildRelease --no-daemon
 gradle assembleRelease --no-daemon
 ```
 
-GitHub Actions runs host native tests, JVM tests, lint, Android native compilation, and APK assembly. If protected signing secrets are not configured, the release APK is unsigned and must not be installed or distributed as a production build. A tagged production release is refused unless the configured keystore signs and verifies the APK.
+GitHub Actions runs host native tests, JVM tests, lint, Android native compilation, regtest acceptance and APK verification. If protected signing secrets are not configured, the release APK is unsigned and must not be installed or distributed as a production build. The debug test APK is signed with the CI debug key and is intended for testing, not production distribution.
 
 Configure these repository Actions secrets to enable signed releases:
 

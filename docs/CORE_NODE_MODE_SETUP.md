@@ -1,14 +1,14 @@
-# Bitcoin Core-backed solo mode — implementation notes
+# Bitcoin Core-backed mining engine — internal implementation notes
 
-> **Availability in v3.0.5 and later:** Bitcoin Core RPC solo mode is an optional setup path in the Android UI, alongside Direct Mainnet P2P mining. It requires a Bitcoin Core Mainnet full node that you operate and keep synchronized. The ordinary Direct P2P mode does not require this node.
+> **Not exposed in the current phone-only UI:** The repository contains a separate Bitcoin Core RPC mining engine and regtest integration tests, but `MainActivity` hides the Core setup controls in the current build. Users cannot configure or select this path through the normal app interface. This document records the implementation and its security requirements; it is not a current end-user setup guide. Direct Mainnet P2P remains the only visible mining path.
 
 ## What this mode does
 
-The optional Core mode uses the user's own Bitcoin Core Mainnet full node as the source of block templates and the authority for consensus validation. The Android phone performs real SHA256d work on the template's exact 80-byte header using the existing native scanner. It does not use a mining pool, gateway, rented hashrate, simulated work, or third-party template provider.
+When invoked by the service integration, this engine uses the user's own Bitcoin Core Mainnet full node as the source of block templates and the authority for consensus validation. The Android phone performs real SHA256d work on the template's exact 80-byte header using the existing native scanner. It does not use a mining pool, gateway, rented hashrate, simulated work, or third-party template provider.
 
-The existing direct-P2P phone mode remains separate and unchanged. Core mode requires an independently operated and fully synchronized Bitcoin Core node; the app cannot turn a phone-only header client into a full validating node.
+The direct-P2P phone mode remains separate and unchanged. The current user-facing build exposes only Direct P2P. The Core engine requires an independently operated and fully synchronized Bitcoin Core node; the app cannot turn a phone-only header client into a full validating node.
 
-## Node requirements
+## Node requirements for a future user-facing release
 
 1. Install Bitcoin Core from its official distribution and allow it to complete Mainnet initial block download.
 2. Keep the node online while the phone mines. The node must retain its blockchain data and validate blocks/transactions locally.
@@ -19,13 +19,11 @@ The existing direct-P2P phone mode remains separate and unchanged. Core mode req
 
 Bitcoin Core's RPC server normally listens on loopback unless configured otherwise. If the node is remote, use a properly authenticated private network and a TLS reverse proxy rather than opening RPC broadly. The phone and node must be able to reach each other over the chosen private network.
 
-## Core-mode setup
+## User-facing availability
 
-1. Update to v3.0.5 or later and open the optional Bitcoin Core solo mode setup from the mining screen.
-2. Enter a valid Bitcoin Mainnet payout address that you control. The app does not need the wallet's private key and never asks for it.
-3. Enter the private HTTPS RPC endpoint, RPC username, and RPC password. Leave the password empty on subsequent edits to retain the encrypted saved password.
-4. Select a conservative CPU-worker count and device safety limits. The phone is limited to at most eight physical CPU workers; one hundred nonce lanes are logical scheduling partitions, not one hundred CPU cores.
-5. Start Core solo mining. The app checks that the node reports chain=main, is not in initial block download, and that the active chain tip exactly matches the template parent before work begins.
+There is no supported user setup flow in the current phone-only build because the Core setup button and status view are hidden in `MainActivity`. Do not follow the node setup details below as instructions to enable the current APK; they are engineering requirements for a future UI exposure and testing.
+
+If this mode is to be made user-selectable later, first expose and test the setup screen, credential save/clear workflow, endpoint validation, service start/stop lifecycle, foreground-notification state, and recovery behavior on an actual Android device. A Core node must be fully synchronized, private-network reachable, and protected with HTTPS/TLS for remote access.
 
 ## Work, submission, and status
 
@@ -43,7 +41,7 @@ Bitcoin Core's RPC server normally listens on loopback unless configured otherwi
 
 This architecture improves block-template correctness and gives Bitcoin Core full consensus validation authority. It cannot change Bitcoin's Mainnet target, create extra hashrate, make 100 logical lanes equal 100 physical cores, or guarantee a block. A phone's measured hashrate remains negligible compared with the global ASIC network. Continue to treat observed hashrate and block probability as measured/statistical values only.
 
-## Troubleshooting
+## Engineering troubleshooting notes
 
 - **RPC authentication failed:** verify the exact endpoint, dedicated RPC username/password and node RPC access rules.
 - **HTTPS required:** configure TLS on the private VPN/reverse proxy. Do not bypass the restriction by opening plaintext RPC to the Internet.
