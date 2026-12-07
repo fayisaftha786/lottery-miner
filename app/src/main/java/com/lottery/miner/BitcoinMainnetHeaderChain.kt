@@ -253,6 +253,21 @@ object BitcoinP2pHeaderSynchronizer {
     fun selectedTipProofLocator(chain: BitcoinMainnetHeaderChain): List<ByteArray> =
         chain.selectedTipProofLocator()
 
+    /** Reject empty replies: they do not prove the peer knows the selected tip. */
+    internal fun requireSelectedTipResponse(
+        selectedTipHeight: Long,
+        receivedHeaders: List<ByteArray>
+    ) {
+        require(selectedTipHeight >= 0L)
+        require(receivedHeaders.isNotEmpty()) {
+            if (selectedTipHeight == 0L) {
+                "peer returned no headers for the Mainnet genesis locator"
+            } else {
+                "peer did not prove the selected chain tip: empty headers response to the parent locator"
+            }
+        }
+    }
+
     /** Bitcoin header sync is complete when a batch contains fewer than 2,000 headers. */
     fun shouldRequestMoreHeaders(receivedHeaderCount: Int): Boolean {
         require(receivedHeaderCount in 0..BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE)
@@ -296,12 +311,7 @@ object BitcoinP2pHeaderSynchronizer {
                 }
             }
 
-            if (receivedHeaders.isEmpty()) {
-                require(chain.tip().height == 0L) {
-                    "peer did not prove the selected chain tip: empty headers response to the parent locator"
-                }
-                throw IllegalStateException("peer returned no headers for the Mainnet genesis locator")
-            }
+            requireSelectedTipResponse(chain.tip().height, receivedHeaders)
 
             // A parent locator makes a peer on the selected ancestry echo the
             // already validated tip header. Trim that echo before appending so the
