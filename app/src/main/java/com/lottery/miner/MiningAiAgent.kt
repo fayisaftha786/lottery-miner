@@ -65,7 +65,12 @@ internal data class MiningAiDecision(
     val estimatedDeviceSharePercent: Double?,
     val expectedBlocksPerDay: Double?,
     val candidateCoveragePercent: Double?,
-    val bestHashDifficulty: Double?,
+    val candidateBestHashDifficulty: Double?,
+    val measuredBestWorkerCount: Int?,
+    val measuredBestHashrateHps: Double?,
+    val measurementSampleCount: Int,
+    val measurementPhase: String,
+    val pendingWorkerCount: Int?,
     val coinbaseRewardSats: Long?,
     val feeOpportunityStatus: String,
     val candidateChainStatus: String,
@@ -465,8 +470,13 @@ internal class MiningAiAgent(
         val peerContext = "P2P ${input.connectedPeers} peers/${input.blockServingPeers} block-serving · " +
             if (input.independentQuorumVerified) "quorum verified" else "quorum not verified"
         val hashContext = input.bestHashDifficulty?.let {
-            "best observed hash diff1-relative %.6g (telemetry only)".format(java.util.Locale.US, it)
-        } ?: "best-hash quality not sampled yet"
+            "current candidate best hash diff1-relative %.6g (telemetry only)".format(java.util.Locale.US, it)
+        } ?: "current-candidate best-hash quality not sampled yet"
+        val candidateContext = if (input.candidateHeight != null) {
+            "candidate ${input.candidateHeight} · ExtraNonce=${input.candidateExtraNonce?.toString(16) ?: "N/A"} · ${input.candidateHashes} scanned hashes"
+        } else {
+            "candidate scan identity not available"
+        }
         val deviceContext = buildString {
             append("workers ").append(input.currentWorkerCount).append('/').append(input.safetyWorkerLimit)
             input.batteryPercent?.let { append(" · battery ").append(it).append('%') }
@@ -477,9 +487,9 @@ internal class MiningAiAgent(
         }
         val opportunitySummary = listOf(
             chainContext,
+            candidateContext,
             peerContext,
             "target difficulty ${targetDifficulty?.let { String.format(java.util.Locale.US, "%.6g", it) } ?: "N/A"}",
-            "candidate coverage ${String.format(java.util.Locale.US, "%.2f%%", coverage)}",
             hashContext,
             deviceContext,
             chainStatus,
@@ -500,7 +510,12 @@ internal class MiningAiAgent(
             estimatedDeviceSharePercent = deviceShare,
             expectedBlocksPerDay = expectedBlocksPerDay,
             candidateCoveragePercent = coverage,
-            bestHashDifficulty = input.bestHashDifficulty,
+            candidateBestHashDifficulty = input.bestHashDifficulty,
+            measuredBestWorkerCount = bestWorkerCount,
+            measuredBestHashrateHps = bestBaselineHashrate.takeIf { it.isFinite() && it > 0.0 },
+            measurementSampleCount = sampleCount,
+            measurementPhase = phase.name,
+            pendingWorkerCount = pendingWorkerCount,
             coinbaseRewardSats = input.coinbaseRewardSats,
             feeOpportunityStatus = feeStatus,
             candidateChainStatus = chainStatus,
