@@ -42,6 +42,7 @@ class BitcoinP2pSoloEngine(
         private const val PEER_HEARTBEAT_TIMEOUT_MS = 45_000L
         // Peer version start_height is advisory only; never use it instead of headers/PoW.
         private const val MAX_ADVERTISED_HEIGHT_LAG = 144L
+        private const val MAX_REORG_ADVERTISED_HEIGHT_LAG = 12L
     }
 
     private data class Safety(
@@ -723,13 +724,13 @@ class BitcoinP2pSoloEngine(
                     P2pPeerHeightGate.couldBeAtOrAheadOfTip(
                         advertisedHeight,
                         resumeChain.tip().height,
-                        MAX_ADVERTISED_HEIGHT_LAG
+                        MAX_REORG_ADVERTISED_HEIGHT_LAG
                     )
                 if (branchMismatch && !worthInvestigating) {
                     P2pSoloState.log(
                         "Peer failed selected-tip proof but advertised height " +
                             (advertisedHeight?.toString() ?: "unknown") +
-                            " is more than $MAX_ADVERTISED_HEIGHT_LAG blocks behind; skipping full-genesis fork scan"
+                            " is more than $MAX_REORG_ADVERTISED_HEIGHT_LAG blocks behind; skipping full-genesis fork scan"
                     )
                 }
                 if (worthInvestigating) {
@@ -777,10 +778,9 @@ class BitcoinP2pSoloEngine(
         // to extend a tip it has not reached yet.
         var agreeingPeers = if (reorgConfirmedPeer != null) 2 else 1
 
-        // A getheaders locator contains selected tip plus genesis fallback. A peer
-        // that knows this tip returns an empty batch; a peer ahead returns only the
-        // continuation. A peer on an unrelated/behind chain falls back to genesis,
-        // which fails the selected-chain linkage check and is not counted.
+        // The selected-tip parent proof locator requires a peer to echo the exact
+        // selected tip before any continuation can count toward quorum. Empty replies
+        // and peers on a different ancestry are rejected, not treated as agreement.
         for (peer in peersNearestToHeight(bestChain.tip().height)) {
             if (peer === trustedSource || peer === reorgConfirmedPeer) continue
             if (!running.get()) error("Mining stopped during independent peer verification")
