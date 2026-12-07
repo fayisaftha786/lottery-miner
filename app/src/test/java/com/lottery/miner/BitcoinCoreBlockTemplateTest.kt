@@ -49,6 +49,48 @@ class BitcoinCoreBlockTemplateTest {
         assertTrue(candidate.headerWithoutNonce.copyOfRange(36, 68).any { it.toInt() != 0 })
     }
 
+    @Test fun longPollIdAloneDoesNotChangeTheSerializedMiningWork() {
+        val first = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
+            templateJson(emptyList()).put("longpollid", "poll-a")
+        )
+        val second = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
+            templateJson(emptyList()).put("longpollid", "poll-b")
+        )
+        assertTrue(first.sameMiningWorkAs(second))
+    }
+
+    @Test fun changedParentTimestampOrVersionInvalidatesMiningWorkIdentity() {
+        val original = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(emptyList()))
+        val changedParent = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
+            templateJson(emptyList()).put("previousblockhash", "11".repeat(32))
+        )
+        val changedTime = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
+            templateJson(emptyList()).put("curtime", 1_800_000_001L)
+        )
+        val changedVersion = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
+            templateJson(emptyList()).put("version", 0x20000001L)
+        )
+        assertFalse(original.sameMiningWorkAs(changedParent))
+        assertFalse(original.sameMiningWorkAs(changedTime))
+        assertFalse(original.sameMiningWorkAs(changedVersion))
+    }
+
+    @Test fun changedMempoolTransactionFeeInvalidatesMiningWorkIdentity() {
+        val tx = simpleNonWitnessTransaction()
+        val txid = hashDisplay(sha256d(tx))
+        val item = JSONObject()
+            .put("data", toHex(tx))
+            .put("txid", txid)
+            .put("hash", txid)
+            .put("fee", 1_000L)
+            .put("weight", tx.size * 4)
+            .put("depends", JSONArray())
+        val changedFee = JSONObject(item.toString()).put("fee", 1_001L)
+        val original = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(listOf(item)))
+        val updated = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(listOf(changedFee)))
+        assertFalse(original.sameMiningWorkAs(updated))
+    }
+
     @Test fun rejectsTransactionIdThatDoesNotMatchSerializedBytes() {
         val tx = simpleNonWitnessTransaction()
         val bad = JSONObject()
@@ -165,6 +207,20 @@ class BitcoinCoreBlockTemplateTest {
 }
 
 class BitcoinCoreRpcClientSecurityTest {
+    @Test fun cancelledLongPollDoesNotOpenAnRpcConnection() {
+        val rpc = BitcoinCoreRpcClient("http://127.0.0.1:18443/", "ci", "ci-regtest-only")
+        val request = rpc.newLongPollRequest("test-longpoll-id")
+        request.cancel()
+        assertThrows(InterruptedException::class.java) { request.execute() }
+        assertThrows(IllegalStateException::class.java) { request.execute() }
+    }
+
+    @Test fun rejectsMalformedLongPollIds() {
+        val rpc = BitcoinCoreRpcClient("http://127.0.0.1:18443/", "ci", "ci-regtest-only")
+        assertThrows(IllegalArgumentException::class.java) { rpc.newLongPollRequest("") }
+        assertThrows(IllegalArgumentException::class.java) { rpc.newLongPollRequest("bad\\nid") }
+    }
+
     @Test fun rejectsPlainHttpToRemoteRpcEndpoint() {
         assertThrows(IllegalArgumentException::class.java) {
             BitcoinCoreRpcClient("http://example.com:8332/", "user", "secret")
