@@ -9,6 +9,7 @@ class MiningAiAgentTest {
     private val target = BitcoinHeader.compactToTarget(0x1d00ffffL)
 
     private fun input(
+        candidate: String = "candidate-a",
         now: Long = 1_000L,
         safety: Int = 8,
         current: Int = 0,
@@ -18,6 +19,7 @@ class MiningAiAgentTest {
         quorum: Boolean = true,
         forecast: MiningAiDifficultyForecast? = null
     ) = MiningAiInput(
+        candidateId = candidate,
         elapsedRealtimeMillis = now,
         safetyWorkerLimit = safety,
         currentWorkerCount = current,
@@ -28,6 +30,26 @@ class MiningAiAgentTest {
         target = target,
         difficultyForecast = forecast
     )
+
+    private fun fastAgent() = MiningAiAgent(
+        baselineWindowMillis = 1_000L,
+        trialWindowMillis = 1_000L,
+        cooldownMillis = 0L,
+        minimumImprovementFraction = 0.03,
+        minimumBaselineSamples = 3,
+        minimumTrialSamples = 3
+    )
+
+    private fun establishOneWorkerBaseline(agent: MiningAiAgent): MiningAiDecision {
+        var decision = agent.evaluate(input(now = 0L, current = 0))
+        assertEquals(1, decision.workerCount)
+        for (time in listOf(400L, 800L, 1_200L)) {
+            decision = agent.evaluate(input(now = time, current = 1, rate = 100.0))
+        }
+        assertEquals("TRIAL_QUEUED", decision.state)
+        assertEquals(2, decision.workerCount)
+        return decision
+    }
 
     @Test fun refusesToMineWithoutIndependentlyVerifiedPeerQuorum() {
         val decision = MiningAiAgent().evaluate(input(quorum = false))
@@ -53,33 +75,67 @@ class MiningAiAgentTest {
         assertEquals("STARTING_BASELINE", decision.state)
     }
 
-    @Test fun workerTuningNeverExceedsTheLiveSafetyLimit() {
-        val agent = MiningAiAgent(
-            AdaptiveWorkerController(
-                rampIntervalMillis = 1_000L,
-                measurementWindowMillis = 5_000L,
-                minimumImprovementFraction = 0.03
-            )
+    @Test fun trialTimerStartsOnlyWhenANewCandidateActuallyUsesTheProposedWorkerCount() {
+        val agent = fastAgent()
+        establishOneWorkerBaseline(agent)
+
+        // The current candidate is still using one worker. Queuing two workers
+        // must not start or collect a two-worker trial from one-worker samples.
+        val stillOldCandidate = agent.evaluate(
+            input(candidate = "candidate-a", now = 2_000L, current = 1, rate = 500.0)
         )
-        var decision = agent.evaluate(input(now = 1_000L))
+        assertEquals("TRIAL_QUEUED", stillOldCandidate.state)
+        assertEquals(2, stillOldCandidate.workerCount)
+
+        // The trial begins only when the next candidate really starts with two workers.
+        var decision = agent.evaluate(
+            input(candidate = "candidate-b", now = 2_100L, current = 2, rate = 0.0)
+        )
+        assertEquals("MEASURING_WORKER_TRIAL", decision.state)
+        for (time in listOf(2_500L, 3_000L, 3_500L)) {
+            decision = agent.evaluate(
+                input(candidate = "candidate-b", now = time, current = 2, rate = 110.0)
+            )
+        }
+        assertEquals("WORKER_TRIAL_ACCEPTED", decision.state)
+        assertEquals(2, decision.workerCount)
+    }
+
+    @Test fun rejectsAWorkerTrialThatDoesNotBeatTheMeasuredBaseline() {
+        val agent = fastAgent()
+        establishOneWorkerBaseline(agent)
+        agent.evaluate(input(candidate = "candidate-b", now = 2_100L, current = 2))
+        var decision = agent.evaluate(
+            input(candidate = "candidate-b", now = 2_500L, current = 2, rate = 101.0)
+        )
+        decision = agent.evaluate(
+            input(candidate = "candidate-b", now = 3_000L, current = 2, rate = 101.0)
+        )
+        decision = agent.evaluate(
+            input(candidate = "candidate-b", now = 3_500L, current = 2, rate = 101.0)
+        )
+        assertEquals("WORKER_TRIAL_REJECTED", decision.state)
         assertEquals(1, decision.workerCount)
 
-        for (time in listOf(2_000L, 3_000L, 4_000L, 5_000L, 6_000L)) {
-            decision = agent.evaluate(input(now = time, current = 1, rate = 100.0))
-        }
-        assertEquals(2, decision.workerCount)
+        val nextCandidate = agent.evaluate(
+            input(candidate = "candidate-c", now = 3_600L, current = 1)
+        )
+        assertEquals("MEASURING_BASELINE", nextCandidate.state)
+        assertEquals(1, nextCandidate.workerCount)
+    }
 
-        for (time in listOf(7_000L, 8_000L, 9_000L, 10_000L, 11_000L)) {
-            decision = agent.evaluate(input(now = time, current = 2, rate = 110.0))
-        }
-        assertEquals(2, decision.workerCount)
-
-        decision = agent.evaluate(input(now = 12_000L, safety = 1, current = 2, rate = 110.0))
+    @Test fun workerTuningNeverExceedsTheLiveSafetyLimit() {
+        val agent = fastAgent()
+        establishOneWorkerBaseline(agent)
+        agent.evaluate(input(candidate = "candidate-b", now = 2_100L, current = 2))
+        val decision = agent.evaluate(
+            input(candidate = "candidate-b", now = 2_200L, safety = 1, current = 2, rate = 110.0)
+        )
         assertEquals(1, decision.workerCount)
         assertTrue(decision.workerCount <= 1)
     }
 
-    @Test fun lowerDifficultyForecastDoesNotInventAnEasierCurrentBlockOrBypassBaseline() {
+    @Test fun lowerDifficultyForecastIsAdvisoryAndDoesNotChangeCurrentTarget() {
         val forecast = MiningAiDifficultyForecast(
             currentDifficulty = 100_000.0,
             blocksIntoPeriod = 1_000,
