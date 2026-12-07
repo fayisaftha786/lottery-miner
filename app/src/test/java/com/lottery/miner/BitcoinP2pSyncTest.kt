@@ -125,12 +125,26 @@ class BitcoinP2pSyncTest {
 }
 
 
-class BitcoinP2pExactTipLocatorTest {
-    @Test fun exactTipProofLocatorContainsOnlyTheSelectedTipHash() {
+class BitcoinP2pSelectedTipProofLocatorTest {
+    @Test fun genesisProofLocatorUsesGenesisAsItsParentCheckpoint() {
         val chain = BitcoinMainnetHeaderChain.fromGenesis()
-        val locator = BitcoinP2pHeaderSynchronizer.exactTipLocator(chain)
+        val locator = BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(chain)
 
         assertEquals(1, locator.size)
         assertArrayEquals(chain.tip().hashInternal, locator.single())
+    }
+
+    @Test fun selectedTipEchoIsTrimmedBeforeAppendingNewHeaders() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val genesis = hex(
+            "01000000" + "00".repeat(32) +
+                "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" +
+                "29ab5f49ffff001d1dac2b7c"
+        )
+
+        val continuation = chain.trimHeadersThroughCurrentTip(listOf(genesis))
+
+        assertTrue(continuation.isEmpty())
+        assertEquals(0L, chain.tip().height)
     }
 }
