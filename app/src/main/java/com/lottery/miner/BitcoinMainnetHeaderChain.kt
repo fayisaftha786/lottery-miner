@@ -137,7 +137,7 @@ class BitcoinMainnetHeaderChain private constructor(
      * the retarget boundary is reached and the new nBits has passed consensus checks.
      */
     @Synchronized
-    fun difficultyWindowForecast(): MiningAiDifficultyForecast {
+    internal fun difficultyWindowForecast(): MiningAiDifficultyForecast {
         val blocksIntoPeriod = (height % BitcoinMainnetHeaderRules.DIFFICULTY_INTERVAL).toInt()
         val blocksUntilAdjustment =
             (BitcoinMainnetHeaderRules.DIFFICULTY_INTERVAL - blocksIntoPeriod).toInt()
