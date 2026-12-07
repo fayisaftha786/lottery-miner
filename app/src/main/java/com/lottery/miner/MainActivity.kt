@@ -858,12 +858,12 @@ class MainActivity : AppCompatActivity() {
             }
             appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
-            appendLine("Last local SHA256d benchmark (1 worker): $singleBenchmarkDescription")
+            appendLine("Standalone single-worker diagnostic benchmark: $singleBenchmarkDescription")
             if (singleBenchmarkAt > 0L) {
                 appendLine("Single-worker benchmark time: ${df.format(java.util.Date(singleBenchmarkAt))}")
             }
             appendLine(
-                "Latest multi-core recommendation: " +
+                "Standalone multi-core diagnostic benchmark (separate from AI tuning): " +
                     if (multiBenchmarkWorkers in 1..8 && multiBenchmarkRate != null) {
                         "${multiBenchmarkWorkers} workers · ${Util.fmtRate(multiBenchmarkRate)} · hardware SHA " +
                             (if (multiBenchmarkHardware) "ON" else "OFF")
