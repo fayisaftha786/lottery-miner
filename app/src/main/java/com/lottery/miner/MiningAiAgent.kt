@@ -152,8 +152,9 @@ internal class MiningAiAgent(
                 (bestWorkerCount == null || startWorkers > bestWorkerCount!!)
             when {
                 startingTrial -> phase = Phase.TRIAL
-                phase == Phase.WAITING_FOR_BASELINE_CANDIDATE || phase == Phase.TRIAL ->
-                    phase = Phase.BASELINE
+                phase == Phase.WAITING_FOR_BASELINE_CANDIDATE ||
+                    phase == Phase.WAITING_FOR_TRIAL_CANDIDATE ||
+                    phase == Phase.TRIAL -> phase = Phase.BASELINE
             }
             pendingWorkerCount = null
             beginCandidateWindow(input.candidateId, startWorkers, input.elapsedRealtimeMillis)
@@ -203,7 +204,16 @@ internal class MiningAiAgent(
                 }
                 Phase.BASELINE, Phase.TRIAL -> Unit
             }
-            beginCandidateWindow(input.candidateId, currentWorkers, input.elapsedRealtimeMillis)
+            val canContinueMeasurement = observedCandidateId != null &&
+                observedWorkerCount == currentWorkers &&
+                (phase == Phase.BASELINE || phase == Phase.TRIAL)
+            if (canContinueMeasurement) {
+                // Keep valid samples across consecutive candidates with the same
+                // worker count. A quorum/safety pause clears observation separately.
+                observedCandidateId = input.candidateId
+            } else {
+                beginCandidateWindow(input.candidateId, currentWorkers, input.elapsedRealtimeMillis)
+            }
             statusMessage = when (phase) {
                 Phase.TRIAL -> "Measuring $currentWorkers workers on a new candidate using real hashes"
                 else -> "Measuring $currentWorkers workers on a new candidate"
