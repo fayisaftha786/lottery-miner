@@ -9,15 +9,35 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 
-/** Advisory peer-height gate. This is never a substitute for validating header proof-of-work. */
+/** Advisory peer-height gate. Validated header ancestry and chainwork remain authoritative. */
 internal object P2pPeerHeightGate {
+    fun heightDistance(advertisedHeight: Long, validatedTipHeight: Long): Long {
+        require(advertisedHeight >= 0L && validatedTipHeight >= 0L)
+        return if (advertisedHeight >= validatedTipHeight) {
+            advertisedHeight - validatedTipHeight
+        } else {
+            validatedTipHeight - advertisedHeight
+        }
+    }
+
+    /** Reject peers far behind or ahead of their actually validated header stream. */
     fun hasAcceptableLag(
         advertisedHeight: Long,
         validatedTipHeight: Long,
         maximumLag: Long
     ): Boolean {
         require(advertisedHeight >= 0L && validatedTipHeight >= 0L && maximumLag >= 0L)
-        return advertisedHeight <= validatedTipHeight + maximumLag
+        return heightDistance(advertisedHeight, validatedTipHeight) <= maximumLag
+    }
+
+    /** Advisory metadata can justify fork investigation, but can never select a chain. */
+    fun couldBeAtOrAheadOfTip(
+        advertisedHeight: Long,
+        validatedTipHeight: Long,
+        maximumLag: Long
+    ): Boolean {
+        require(advertisedHeight >= 0L && validatedTipHeight >= 0L && maximumLag >= 0L)
+        return advertisedHeight >= (validatedTipHeight - maximumLag).coerceAtLeast(0L)
     }
 }
 
