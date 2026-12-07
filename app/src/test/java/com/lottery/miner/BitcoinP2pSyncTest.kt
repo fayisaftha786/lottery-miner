@@ -125,12 +125,52 @@ class BitcoinP2pSyncTest {
 }
 
 
-class BitcoinP2pExactTipLocatorTest {
-    @Test fun exactTipProofLocatorContainsOnlyTheSelectedTipHash() {
+class BitcoinP2pSelectedTipProofLocatorTest {
+    private fun hex(value: String): ByteArray =
+        value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test fun emptyHeadersCannotBeCountedAsSelectedTipProof() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipResponse(979_091L, emptyList())
+        }
+    }
+
+    @Test fun emptyGenesisResponseIsAlsoRejected() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipResponse(0L, emptyList())
+        }
+    }
+
+    @Test fun genesisProofLocatorUsesGenesisAsItsParentCheckpoint() {
         val chain = BitcoinMainnetHeaderChain.fromGenesis()
-        val locator = BitcoinP2pHeaderSynchronizer.exactTipLocator(chain)
+        val locator = BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(chain)
 
         assertEquals(1, locator.size)
         assertArrayEquals(chain.tip().hashInternal, locator.single())
+        BitcoinP2pHeaderSynchronizer.requireSelectedTipProofLocator(chain, locator)
+    }
+
+    @Test fun synchronizerRejectsAnythingOtherThanTheExactProofLocator() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipProofLocator(chain, listOf(ByteArray(32)))
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireSelectedTipProofLocator(chain, emptyList())
+        }
+    }
+
+    @Test fun selectedTipEchoIsTrimmedBeforeAppendingNewHeaders() {
+        val chain = BitcoinMainnetHeaderChain.fromGenesis()
+        val genesis = hex(
+            "01000000" + "00".repeat(32) +
+                "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" +
+                "29ab5f49ffff001d1dac2b7c"
+        )
+
+        val continuation = chain.trimHeadersThroughCurrentTip(listOf(genesis))
+
+        assertTrue(continuation.isEmpty())
+        assertEquals(0L, chain.tip().height)
     }
 }

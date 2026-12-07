@@ -128,6 +128,33 @@ class BitcoinCoreRegtestAcceptanceTest {
             assertTrue(pushed.failedPeers.isEmpty())
             val acceptedHash = awaitAcceptedBlockHash(rpc, height, header.hashDisplay)
             assertEquals("Bitcoin Core must accept the exact app-generated block from the P2P block message", header.hashDisplay, acceptedHash)
+
+            // Prove the selected-tip-parent locator against a real Bitcoin Core P2P peer.
+            // Asking from the candidate's parent must return the candidate header itself;
+            // an empty headers response would not be sufficient proof of tip agreement.
+            peer.requestHeaders(listOf(header.previousHash))
+            var echoedHeaders: List<ByteArray>? = null
+            repeat(8) {
+                if (echoedHeaders != null) return@repeat
+                val message = peer.receiveMessage(20_000)
+                when (message.command) {
+                    "headers" -> echoedHeaders = BitcoinP2pSync.parseHeaders(
+                        message.payload,
+                        verifyProofOfWork = false
+                    )
+                    "ping" -> {
+                        assertEquals(8, message.payload.size)
+                        peer.send("pong", message.payload)
+                    }
+                    else -> { /* ignore unrelated, checksum-validated P2P messages */ }
+                }
+            }
+            val provedHeaders = requireNotNull(echoedHeaders) {
+                "Bitcoin Core did not answer the selected-tip parent locator with headers"
+            }
+            assertTrue("parent locator response must echo the selected candidate header",
+                provedHeaders.firstOrNull()?.contentEquals(header.raw) == true)
+
             val acceptedBlock = rpc.call("getblock", JSONArray().put(acceptedHash).put(1)) as JSONObject
             assertEquals(height, acceptedBlock.getLong("height"))
             assertEquals(1, acceptedBlock.getJSONArray("tx").length())

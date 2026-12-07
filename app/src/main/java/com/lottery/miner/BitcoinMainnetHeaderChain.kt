@@ -71,6 +71,16 @@ class BitcoinMainnetHeaderChain private constructor(
     }
 
     /**
+     * A proof locator starts at the selected tip's parent. A peer on the selected
+     * ancestry must return the selected tip header itself, followed by any newer
+     * headers. An empty response is therefore not accepted as proof of agreement.
+     */
+    @Synchronized
+    fun selectedTipProofLocator(): List<ByteArray> = listOf(
+        if (height == 0L) tip.hashInternal.copyOf() else tip.previousHash.copyOf()
+    )
+
+    /**
      * Locator includes the current tip and genesis fallback. If a peer does not
      * know the selected tip (for example, it is on a competing fork), Bitcoin Core
      * can return headers from genesis; appendHeaders then rejects the non-linking
@@ -237,12 +247,37 @@ object BitcoinP2pHeaderSynchronizer {
     const val HEADER_RESPONSE_TIMEOUT_MS = 120_000
 
     /**
-     * A one-element locator is used only when proving that a peer knows the exact
-     * selected tip. With a multi-ancestor locator, an empty response can merely mean
-     * the peer's own tip is an older common ancestor, not that it knows our tip.
+     * Ask for headers after the selected tip's parent. A peer on the same ancestry
+     * must echo the selected tip; an empty reply cannot establish quorum.
      */
-    fun exactTipLocator(chain: BitcoinMainnetHeaderChain): List<ByteArray> =
-        listOf(chain.tip().hashInternal.copyOf())
+    fun selectedTipProofLocator(chain: BitcoinMainnetHeaderChain): List<ByteArray> =
+        chain.selectedTipProofLocator()
+
+    /** Every sync locator must be the exact selected-tip parent proof checkpoint. */
+    internal fun requireSelectedTipProofLocator(
+        chain: BitcoinMainnetHeaderChain,
+        locator: List<ByteArray>
+    ) {
+        val expected = chain.selectedTipProofLocator().single()
+        require(locator.size == 1 && locator.single().contentEquals(expected)) {
+            "header locator must contain exactly the selected tip's parent proof hash"
+        }
+    }
+
+    /** Reject empty replies: they do not prove the peer knows the selected tip. */
+    internal fun requireSelectedTipResponse(
+        selectedTipHeight: Long,
+        receivedHeaders: List<ByteArray>
+    ) {
+        require(selectedTipHeight >= 0L)
+        require(receivedHeaders.isNotEmpty()) {
+            if (selectedTipHeight == 0L) {
+                "peer returned no headers for the Mainnet genesis locator"
+            } else {
+                "peer did not prove the selected chain tip: empty headers response to the parent locator"
+            }
+        }
+    }
 
     /** Bitcoin header sync is complete when a batch contains fewer than 2,000 headers. */
     fun shouldRequestMoreHeaders(receivedHeaderCount: Int): Boolean {
@@ -260,12 +295,7 @@ object BitcoinP2pHeaderSynchronizer {
         var totalHeaders = 0L
         while (totalHeaders <= MAX_SYNC_HEADERS) {
             val locator = locatorHashes(chain)
-            require(locator.isNotEmpty() && locator.first().contentEquals(chain.tip().hashInternal)) {
-                "header locator must begin with the exact selected chain tip"
-            }
-            require(locator.size <= 101 && locator.all { it.size == 32 }) {
-                "header locator must contain 1..101 32-byte hashes"
-            }
+            requireSelectedTipProofLocator(chain, locator)
             peer.requestHeaders(locator)
             var receivedHeaders: List<ByteArray>? = null
             while (receivedHeaders == null) {
@@ -287,17 +317,19 @@ object BitcoinP2pHeaderSynchronizer {
                 }
             }
 
-            if (receivedHeaders.isEmpty()) {
-                require(chain.tip().height > 0L) {
-                    "peer returned no headers for the Mainnet genesis locator"
-                }
-                return chain
-            }
+            requireSelectedTipResponse(chain.tip().height, receivedHeaders)
 
-            totalHeaders += receivedHeaders.size
+            // A parent locator makes a peer on the selected ancestry echo the
+            // already validated tip header. Trim that echo before appending so the
+            // chain and durable journal advance only for genuinely new headers.
+            val continuationHeaders = chain.trimHeadersThroughCurrentTip(receivedHeaders)
+            if (continuationHeaders.isEmpty() && chain.tip().height == 0L) {
+                throw IllegalStateException("peer did not advance beyond the Mainnet genesis checkpoint")
+            }
+            totalHeaders += continuationHeaders.size
             require(totalHeaders <= MAX_SYNC_HEADERS) { "header sync exceeded safety limit" }
             val tip = chain.appendHeaders(
-                receivedHeaders,
+                continuationHeaders,
                 System.currentTimeMillis() / 1000L,
                 onValidatedHeaders
             )

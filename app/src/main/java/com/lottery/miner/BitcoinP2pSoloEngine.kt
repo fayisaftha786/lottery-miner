@@ -42,6 +42,7 @@ class BitcoinP2pSoloEngine(
         private const val PEER_HEARTBEAT_TIMEOUT_MS = 45_000L
         // Peer version start_height is advisory only; never use it instead of headers/PoW.
         private const val MAX_ADVERTISED_HEIGHT_LAG = 144L
+        private const val MAX_REORG_ADVERTISED_HEIGHT_LAG = 12L
     }
 
     private data class Safety(
@@ -539,6 +540,14 @@ class BitcoinP2pSoloEngine(
         blockServingPeerCount = blockRelayPeers.size
     )
 
+    /** Prefer peers whose advisory height is closest to the validated cached tip. */
+    private fun peersNearestToHeight(selectedTipHeight: Long): List<BitcoinP2pPeer> =
+        peers.sortedBy { peer ->
+            peerStartHeightByConnection[peer]?.let {
+                P2pPeerHeightGate.heightDistance(it, selectedTipHeight)
+            } ?: Long.MAX_VALUE
+        }
+
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
         P2pSoloState.log("Resolving Bitcoin Mainnet DNS seeds directly from the phone")
@@ -678,7 +687,7 @@ class BitcoinP2pSoloEngine(
             )
             replayed
         }
-        for ((index, peer) in peers.sortedByDescending { peerStartHeightByConnection[it] ?: 0L }.withIndex()) {
+        for ((index, peer) in peersNearestToHeight(resumeChain.tip().height).withIndex()) {
             if (!running.get()) error("Mining stopped during header synchronization")
             try {
                 P2pSoloState.status = "Syncing Mainnet headers from peer " + (index + 1) +
@@ -686,7 +695,7 @@ class BitcoinP2pSoloEngine(
                 val synced = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = resumeChain,
-                    locatorHashes = { _ -> headerStore.locatorHashes() },
+                    locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(syncingChain) },
                     onProgress = { tip, count ->
                         P2pSoloState.headerHeight = tip.height
                         P2pSoloState.headerHash = tip.hashDisplay
@@ -705,12 +714,28 @@ class BitcoinP2pSoloEngine(
                     synced.tip().height + "; checking independent peers against this tip")
                 break
             } catch (e: Exception) {
-                val isNonLinkingCheckpoint = resumeChain.tip().height > 0L &&
-                    e.message?.contains("header does not link to the selected previous block", ignoreCase = true) == true
-                if (isNonLinkingCheckpoint) {
+                val branchMismatch = resumeChain.tip().height > 0L && (
+                    e is CompetingHeaderBranchException ||
+                        e.message?.contains("header does not link to the selected previous block", ignoreCase = true) == true ||
+                        e.message?.contains("did not prove the selected chain tip", ignoreCase = true) == true
+                    )
+                val advertisedHeight = peerStartHeightByConnection[peer]
+                val worthInvestigating = branchMismatch && advertisedHeight != null &&
+                    P2pPeerHeightGate.couldBeAtOrAheadOfTip(
+                        advertisedHeight,
+                        resumeChain.tip().height,
+                        MAX_REORG_ADVERTISED_HEIGHT_LAG
+                    )
+                if (branchMismatch && !worthInvestigating) {
                     P2pSoloState.log(
-                        "Saved checkpoint does not match this peer's active ancestry; " +
-                            "checking an independently verified higher-work chain from genesis"
+                        "Peer failed selected-tip proof but advertised height " +
+                            (advertisedHeight?.toString() ?: "unknown") +
+                            " is more than $MAX_REORG_ADVERTISED_HEIGHT_LAG blocks behind; skipping full-genesis fork scan"
+                    )
+                }
+                if (worthInvestigating) {
+                    P2pSoloState.log(
+                        "Peer failed selected-tip proof; independently checking possible competing higher-work ancestry"
                     )
                     val recovery = try {
                         attemptHigherWorkReorgRecovery(peer, resumeChain)
@@ -753,18 +778,17 @@ class BitcoinP2pSoloEngine(
         // to extend a tip it has not reached yet.
         var agreeingPeers = if (reorgConfirmedPeer != null) 2 else 1
 
-        // A getheaders locator contains selected tip plus genesis fallback. A peer
-        // that knows this tip returns an empty batch; a peer ahead returns only the
-        // continuation. A peer on an unrelated/behind chain falls back to genesis,
-        // which fails the selected-chain linkage check and is not counted.
-        for (peer in peers.sortedByDescending { peerStartHeightByConnection[it] ?: 0L }) {
+        // The selected-tip parent proof locator requires a peer to echo the exact
+        // selected tip before any continuation can count toward quorum. Empty replies
+        // and peers on a different ancestry are rejected, not treated as agreement.
+        for (peer in peersNearestToHeight(bestChain.tip().height)) {
             if (peer === trustedSource || peer === reorgConfirmedPeer) continue
             if (!running.get()) error("Mining stopped during independent peer verification")
             try {
                 val continued = BitcoinP2pHeaderSynchronizer.synchronize(
                     peer = peer,
                     chain = bestChain.forkCopy(),
-                    locatorHashes = { _ -> headerStore.locatorHashes() },
+                    locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(syncingChain) },
                     onProgress = { tip, count ->
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
                             " (" + count + " continuation headers)"
@@ -804,13 +828,13 @@ class BitcoinP2pSoloEngine(
         while (confirmationRound < 3) {
             finalAgreement = 0
             var chainAdvanced = false
-            for (peer in peers.sortedByDescending { peerStartHeightByConnection[it] ?: 0L }) {
+            for (peer in peersNearestToHeight(bestChain.tip().height)) {
                 if (!running.get()) error("Mining stopped during final peer-quorum confirmation")
                 try {
                     val confirmedChain = BitcoinP2pHeaderSynchronizer.synchronize(
                         peer = peer,
                         chain = bestChain.forkCopy(),
-                        locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.exactTipLocator(syncingChain) },
+                        locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(syncingChain) },
                         onProgress = { tip, count ->
                             P2pSoloState.status = "Final quorum check: height " + tip.height +
                                 " (" + count + " continuation headers)"
@@ -986,7 +1010,7 @@ class BitcoinP2pSoloEngine(
         val synced = BitcoinP2pHeaderSynchronizer.synchronize(
             peer = peer,
             chain = genesisChain,
-            locatorHashes = { _ -> destinationStore.locatorHashes() },
+            locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(syncingChain) },
             onProgress = { tip, count ->
                 P2pSoloState.headerHeight = tip.height
                 P2pSoloState.headerHash = tip.hashDisplay
