@@ -18,7 +18,17 @@ class MiningAiAgentTest {
         peers: Int = 2,
         relays: Int = 1,
         quorum: Boolean = true,
-        forecast: MiningAiDifficultyForecast? = null
+        forecast: MiningAiDifficultyForecast? = null,
+        tipHeight: Long? = null,
+        candidateHeight: Long? = null,
+        parentMatches: Boolean? = null,
+        txCount: Int? = null,
+        feesSats: Long = 0L,
+        bestHashDifficulty: Double? = null,
+        coveragePercent: Double? = null,
+        batteryPercent: Int? = null,
+        batteryTemperatureC: Double? = null,
+        thermalStatus: String = "LIGHT · headroom 0.83"
     ) = MiningAiInput(
         candidateId = candidate,
         elapsedRealtimeMillis = now,
@@ -31,7 +41,17 @@ class MiningAiAgentTest {
         blockServingPeers = relays,
         independentQuorumVerified = quorum,
         target = target,
-        difficultyForecast = forecast
+        difficultyForecast = forecast,
+        selectedTipHeight = tipHeight,
+        candidateHeight = candidateHeight,
+        candidateParentMatchesSelectedTip = parentMatches,
+        templateTransactionCount = txCount,
+        templateFeesSats = feesSats,
+        bestHashDifficulty = bestHashDifficulty,
+        candidateCoveragePercent = coveragePercent,
+        batteryPercent = batteryPercent,
+        batteryTemperatureC = batteryTemperatureC,
+        thermalStatus = thermalStatus
     )
 
     private fun fastAgent() = MiningAiAgent(
@@ -206,6 +226,52 @@ class MiningAiAgentTest {
         assertNotNull(decision.chance24hPercent)
         assertTrue(decision.expectedBlockSeconds!! > 0.0)
         assertTrue(decision.chance24hPercent!! > 0.0)
+    }
+
+    @Test fun derivesNetworkContextFromTheConsensusTargetAndMeasuredRate() {
+        val decision = MiningAiAgent().evaluate(
+            input(
+                rate = 56_630_000.0,
+                candidateElapsedSeconds = 1.0,
+                tipHeight = 979_132L,
+                candidateHeight = 979_133L,
+                parentMatches = true,
+                txCount = 1,
+                feesSats = 0L,
+                bestHashDifficulty = 15.9528,
+                coveragePercent = 68.0534,
+                batteryPercent = 100,
+                batteryTemperatureC = 34.3
+            )
+        )
+
+        assertNotNull(decision.targetDifficulty)
+        assertTrue(decision.targetDifficulty!! > 0.0)
+        assertNotNull(decision.estimatedNetworkHashrateHps)
+        assertTrue(decision.estimatedNetworkHashrateHps!! > 56_630_000.0)
+        assertNotNull(decision.estimatedDeviceSharePercent)
+        assertTrue(decision.estimatedDeviceSharePercent!! > 0.0)
+        assertNotNull(decision.expectedBlocksPerDay)
+        assertTrue(decision.expectedBlocksPerDay!! > 0.0)
+        assertEquals(68.0534, decision.candidateCoveragePercent!!, 0.0001)
+        assertEquals(15.9528, decision.bestHashDifficulty!!, 0.0001)
+        assertTrue(decision.feeOpportunityStatus.contains("MEMPOOL FEES NOT INCLUDED"))
+        assertTrue(decision.opportunitySummary.contains("validated tip 979132"))
+        assertTrue(decision.opportunitySummary.contains("battery temp 34.3°C"))
+    }
+
+    @Test fun refusesCandidateWhoseParentNoLongerMatchesTheSelectedTip() {
+        val decision = MiningAiAgent().evaluate(
+            input(current = 8, parentMatches = false, tipHeight = 100L, candidateHeight = 102L)
+        )
+        assertEquals(0, decision.workerCount)
+        assertEquals("STALE_CANDIDATE", decision.state)
+        assertTrue(decision.action.contains("Discard stale candidate"))
+    }
+
+    @Test fun reportsFeeDataAsUnavailableWhenTheWorkSourceDoesNotSupplyIt() {
+        val decision = MiningAiAgent().evaluate(input())
+        assertEquals("TEMPLATE FEE DATA NOT AVAILABLE", decision.feeOpportunityStatus)
     }
 
     @Test fun rejectsInvalidHashrateTelemetry() {
