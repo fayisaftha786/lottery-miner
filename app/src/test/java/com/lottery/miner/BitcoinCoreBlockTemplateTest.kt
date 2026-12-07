@@ -218,7 +218,8 @@ class BitcoinCoreRpcClientSecurityTest {
     @Test fun rejectsMalformedLongPollIds() {
         val rpc = BitcoinCoreRpcClient("http://127.0.0.1:18443/", "ci", "ci-regtest-only")
         assertThrows(IllegalArgumentException::class.java) { rpc.newLongPollRequest("") }
-        assertThrows(IllegalArgumentException::class.java) { rpc.newLongPollRequest("bad\\nid") }
+        val withControlCharacter = "bad" + 10.toChar() + "id"
+        assertThrows(IllegalArgumentException::class.java) { rpc.newLongPollRequest(withControlCharacter) }
     }
 
     @Test fun rejectsPlainHttpToRemoteRpcEndpoint() {
