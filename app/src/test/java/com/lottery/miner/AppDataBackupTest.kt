@@ -16,6 +16,37 @@ class AppDataBackupTest {
         assertFalse(AppDataBackup.isAllowedBackupEntry("dp.json"))
     }
 
+    @Test fun allowsProductionBackupToBeImportedIntoTheDedicatedQaPackage() {
+        assertTrue(AppDataBackup.isCompatiblePackage(
+            sourcePackage = "com.lottery.miner",
+            targetPackage = "com.lottery.miner.v306test"
+        ))
+    }
+
+    @Test fun rejectsQaBackupImportIntoProductionPackage() {
+        assertFalse(AppDataBackup.isCompatiblePackage(
+            sourcePackage = "com.lottery.miner.v306test",
+            targetPackage = "com.lottery.miner"
+        ))
+    }
+
+    @Test fun permitsSamePackageBackupRestore() {
+        assertTrue(AppDataBackup.isCompatiblePackage(
+            sourcePackage = "com.lottery.miner",
+            targetPackage = "com.lottery.miner"
+        ))
+        assertTrue(AppDataBackup.isCompatiblePackage(
+            sourcePackage = "com.lottery.miner.v306test",
+            targetPackage = "com.lottery.miner.v306test"
+        ))
+    }
+
+    @Test fun rejectsUnrelatedAndEmptyPackageNames() {
+        assertFalse(AppDataBackup.isCompatiblePackage("com.other.app", "com.lottery.miner.v306test"))
+        assertFalse(AppDataBackup.isCompatiblePackage("", "com.lottery.miner.v306test"))
+        assertFalse(AppDataBackup.isCompatiblePackage("com.lottery.miner", ""))
+    }
+
     @Test fun rejectsArchivePathTraversalAndUnexpectedEntries() {
         assertFalse(AppDataBackup.isAllowedBackupEntry("../settings.json"))
         assertFalse(AppDataBackup.isAllowedBackupEntry("folder/header-journal.bin"))
