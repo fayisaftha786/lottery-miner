@@ -35,6 +35,7 @@ class BitcoinP2pSoloEngine(
         // Bound one recovery pass: a blocked TCP/8333 route must not cause
         // dozens of serial 10s+12s handshakes and drain the phone battery.
         private const val MAX_PEER_CONNECTION_ATTEMPTS = 24
+        private const val MAX_CACHED_PEER_CONNECTION_ATTEMPTS = 4
         private const val MAX_PEER_NETWORK_GROUPS = 12
         private const val NONCE_BATCH = 32_768
         private const val MAX_CACHED_BLOCKS = 8
@@ -654,70 +655,112 @@ class BitcoinP2pSoloEngine(
 
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
-        P2pSoloState.log("Resolving Bitcoin Mainnet DNS seeds directly from the phone")
-        val dnsCandidates = BitcoinP2pPeer.discoverCandidates(
-            max = MAX_PEER_CONNECTION_ATTEMPTS,
-            maxNetworkGroups = MAX_PEER_NETWORK_GROUPS,
-            maxPerNetworkGroup = 2
-        )
-        // Reuse a small, bounded cache of numeric IPs from previously successful
-        // handshakes. DNS remains the discovery fallback; cached addresses are
-        // advisory only and must pass the same live handshake/quorum checks.
-        val cachedCandidates = peerAddressCache.load()
-        val candidates = (cachedCandidates + dnsCandidates)
-            .distinctBy { it.hostAddress }
-            .take(MAX_PEER_CONNECTION_ATTEMPTS)
-        check(candidates.isNotEmpty()) {
-            "Bitcoin DNS seeds returned no usable peer candidates; check DNS and the phone's network connection"
-        }
-        val candidateGroups = candidates.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size
-        P2pSoloState.log(
-            "DNS discovery returned ${candidates.size} candidate addresses across $candidateGroups network groups; " +
-                "trying direct TCP/${BitcoinP2pPeer.MAINNET_PORT} (max $MAX_PEER_CONNECTION_ATTEMPTS attempts)"
-        )
         val usedNetworkGroups = HashSet<String>()
+        val attemptedAddresses = HashSet<String>()
         var attempted = 0
-        for (address in candidates) {
-            if (!running.get() || peers.size >= MAX_PEERS || attempted >= MAX_PEER_CONNECTION_ATTEMPTS) break
-            val networkGroup = BitcoinP2pPeer.networkGroupKey(address)
-            // A failed first address releases the group so the immediately-following
-            // fallback address can be tried. A successful peer reserves the group.
-            if (!usedNetworkGroups.add(networkGroup)) continue
-            val peer = BitcoinP2pPeer(connectTimeoutMs = 5_000, handshakeTimeoutMs = 8_000)
-            attempted++
-            try {
-                val handshake = peer.connectAndHandshake(address)
-                peers.add(peer)
-                peerAddressByConnection[peer] = handshake.peerAddress
-                peerStartHeightByConnection[peer] = handshake.peerStartHeight
-                if (!peerAddressCache.remember(handshake.peerAddress)) {
-                    P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")
+
+        fun hasRequiredConnectionSet(): Boolean =
+            P2pMiningPeerGate.hasRequiredPeers(
+                peers.size,
+                MIN_INDEPENDENT_PEERS,
+                blockRelayPeers.size
+            )
+
+        fun attemptCandidates(addresses: List<java.net.InetAddress>, source: String) {
+            for (address in addresses) {
+                if (
+                    !running.get() ||
+                    peers.size >= MAX_PEERS ||
+                    attempted >= MAX_PEER_CONNECTION_ATTEMPTS ||
+                    hasRequiredConnectionSet()
+                ) break
+
+                val addressKey = address.hostAddress ?: continue
+                if (!attemptedAddresses.add(addressKey)) continue
+                val networkGroup = BitcoinP2pPeer.networkGroupKey(address)
+                // A failed first address releases the group so its next fallback
+                // can be tried. A successful peer reserves the group and cannot
+                // inflate independent-peer quorum.
+                if (!usedNetworkGroups.add(networkGroup)) continue
+
+                val peer = BitcoinP2pPeer(connectTimeoutMs = 5_000, handshakeTimeoutMs = 8_000)
+                attempted++
+                try {
+                    val handshake = peer.connectAndHandshake(address)
+                    peers.add(peer)
+                    peerAddressByConnection[peer] = handshake.peerAddress
+                    peerStartHeightByConnection[peer] = handshake.peerStartHeight
+                    if (!peerAddressCache.remember(handshake.peerAddress)) {
+                        P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")
+                    }
+                    if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
+                    P2pSoloState.peerCount = peers.size
+                    P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
+                    P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
+                    P2pSoloState.status = "Connected to " + peers.size + " direct Mainnet peer(s)"
+                    P2pSoloState.log(
+                        source + " P2P handshake " + handshake.peerAddress +
+                            ":\u0024{BitcoinP2pPeer.MAINNET_PORT} protocol " + handshake.peerVersion +
+                            ", services=0x" + java.lang.Long.toHexString(handshake.peerServices) +
+                            ", advertised-start-height=" + handshake.peerStartHeight +
+                            ", block-serving=" + handshake.supportsBlockServing
+                    )
+                } catch (e: Exception) {
+                    usedNetworkGroups.remove(networkGroup)
+                    peer.close()
+                    P2pSoloState.log(
+                        source + " peer " + addressKey + " (" + networkGroup + ") failed: " +
+                            (e.message ?: e.javaClass.simpleName)
+                    )
                 }
-                if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
-                P2pSoloState.peerCount = peers.size
-                P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
-                P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
-                P2pSoloState.status = "Connected to " + peers.size + " direct Mainnet peer(s)"
-                P2pSoloState.log(
-                    "P2P handshake ${handshake.peerAddress}:${BitcoinP2pPeer.MAINNET_PORT} " +
-                        "protocol ${handshake.peerVersion}, services=0x${java.lang.Long.toHexString(handshake.peerServices)}, " +
-                        "advertised-start-height=${handshake.peerStartHeight}, " +
-                        "block-serving=${handshake.supportsBlockServing}"
-                )
-            } catch (e: Exception) {
-                usedNetworkGroups.remove(networkGroup)
-                peer.close()
-                P2pSoloState.log("Peer " + address.hostAddress + " (" + networkGroup + ") failed: " +
-                    (e.message ?: e.javaClass.simpleName))
             }
         }
+
+        // Try the small persistent numeric-IP cache before performing any DNS
+        // lookups. This keeps recovery useful when a carrier or resolver is having
+        // trouble. Cached addresses remain hints and pass all normal live gates.
+        val cachedCandidates = peerAddressCache.load()
+            .take(MAX_CACHED_PEER_CONNECTION_ATTEMPTS)
+        if (cachedCandidates.isNotEmpty()) {
+            P2pSoloState.status = "Trying previously verified Bitcoin peers"
+            P2pSoloState.log(
+                "Trying " + cachedCandidates.size +
+                    " previously handshaken numeric peer IP(s) before DNS discovery"
+            )
+            attemptCandidates(cachedCandidates, "Cached")
+        }
+
+        // Resolve DNS seeds only when the cache did not produce at least two
+        // network-group-distinct peers including one block-serving peer.
+        if (running.get() && !hasRequiredConnectionSet() &&
+            attempted < MAX_PEER_CONNECTION_ATTEMPTS
+        ) {
+            P2pSoloState.status = "Resolving Bitcoin Mainnet DNS seed fallbacks"
+            P2pSoloState.log(
+                "Cached peers were insufficient; resolving DNS seeds for the remaining " +
+                    (MAX_PEER_CONNECTION_ATTEMPTS - attempted) + " connection attempt(s)"
+            )
+            val remainingAttempts = MAX_PEER_CONNECTION_ATTEMPTS - attempted
+            val dnsCandidates = BitcoinP2pPeer.discoverCandidates(
+                max = remainingAttempts,
+                maxNetworkGroups = minOf(MAX_PEER_NETWORK_GROUPS, remainingAttempts),
+                maxPerNetworkGroup = 2
+            )
+            val dnsGroups = dnsCandidates.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size
+            P2pSoloState.log(
+                "DNS seed discovery produced " + dnsCandidates.size +
+                    " candidate address(es) across " + dnsGroups + " network group(s)"
+            )
+            attemptCandidates(dnsCandidates, "DNS")
+        }
+
         check(peers.size >= MIN_INDEPENDENT_PEERS) {
             "Could not connect to two independent Bitcoin Mainnet peers; connected " + peers.size +
-                " after $attempted TCP/${BitcoinP2pPeer.MAINNET_PORT} attempt(s). " +
+                " after $attempted TCP/\u0024{BitcoinP2pPeer.MAINNET_PORT} attempt(s). " +
                 "A mobile carrier, Wi-Fi router, firewall, or DNS resolver may block/restrict direct Bitcoin P2P. " +
                 "Try another network; mining remains paused without two independent peers."
         }
-        check(P2pMiningPeerGate.hasRequiredPeers(peers.size, MIN_INDEPENDENT_PEERS, blockRelayPeers.size)) {
+        check(hasRequiredConnectionSet()) {
             "Connected peers do not provide both the independent header quorum and at least one " +
                 "NODE_NETWORK/NODE_NETWORK_LIMITED block-serving peer. Mining remains paused until both are available."
         }
