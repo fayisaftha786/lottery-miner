@@ -679,7 +679,7 @@ class BitcoinP2pSoloEngine(
             .distinct().take(8)
         try {
             val temp = File(peerCacheFile.parentFile, peerCacheFile.name + ".tmp")
-            temp.writeText(merged.joinToString("\\n", postfix = "\\n"))
+            temp.writeText(merged.joinToString("\n", postfix = "\n"))
             if (!temp.renameTo(peerCacheFile)) {
                 temp.delete()
                 P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")
