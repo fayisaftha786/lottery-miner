@@ -30,8 +30,11 @@ internal object AppDataBackup {
     private const val PAYOUT_PREFS = "mined_payout_watch_v1"
     private const val PAYOUT_KEY = "records"
     private const val PRODUCTION_PACKAGE_NAME = "com.lottery.miner"
-    private const val PREVIOUS_QA_PACKAGE_NAME = "com.lottery.miner.v306test"
-    private const val QA_PACKAGE_NAME = "com.lottery.miner.v307test"
+    private const val PREVIOUS_QA_PACKAGE_NAMES = setOf(
+        "com.lottery.miner.v306test",
+        "com.lottery.miner.v307test"
+    )
+    private const val QA_PACKAGE_NAME = "com.lottery.miner.v308test"
     private const val MAX_HEADER_BYTES = BitcoinHeaderStore.MAX_STORED_HEADERS * BitcoinHeaderStore.HEADER_BYTES
     private const val MAX_JSON_BYTES = 2L * 1024L * 1024L
     private const val MAX_MANIFEST_BYTES = 64L * 1024L
@@ -279,7 +282,7 @@ internal object AppDataBackup {
     internal fun isCompatiblePackage(sourcePackage: String, targetPackage: String): Boolean {
         if (sourcePackage == targetPackage) return true
         return targetPackage == QA_PACKAGE_NAME &&
-            sourcePackage in setOf(PRODUCTION_PACKAGE_NAME, PREVIOUS_QA_PACKAGE_NAME)
+            (sourcePackage == PRODUCTION_PACKAGE_NAME || sourcePackage in PREVIOUS_QA_PACKAGE_NAMES)
     }
 
     internal fun isValidHash(value: String): Boolean =
