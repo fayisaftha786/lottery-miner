@@ -276,7 +276,8 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.updateCandidateProgress(
                     0L,
                     List(NonceLanes.DEFAULT_LANES) { 0L },
-                    List(candidateWorkers) { 0L }
+                    List(candidateWorkers) { 0L },
+                    scanStatus = "SCANNING"
                 )
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = candidateWorkers,
@@ -293,10 +294,15 @@ class BitcoinP2pSoloEngine(
                     scanner.scan(candidate) { progress ->
                         lastProgressHashes.set(progress.totalHashes)
                         nonceSpaceCompleted.set(progress.nonceSpaceCompleted)
-                        P2pSoloState.currentCandidateScanStatus =
-                            if (progress.nonceSpaceCompleted) "FULL_NONCE_SPACE_EXHAUSTED" else "SCANNING"
                         P2pSoloState.updateCandidateProgress(
-                            progress.totalHashes, progress.laneHashes, progress.workerHashes
+                            progress.totalHashes,
+                            progress.laneHashes,
+                            progress.workerHashes,
+                            scanStatus = if (progress.nonceSpaceCompleted) {
+                                "FULL_NONCE_SPACE_EXHAUSTED"
+                            } else {
+                                "SCANNING"
+                            }
                         )
                         val bestNonce = progress.bestHashNonce
                         val bestHash = progress.bestHashDisplay
