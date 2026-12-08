@@ -259,11 +259,6 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.currentBlockTarget = candidate.target
                 P2pSoloState.currentNetworkDifficulty =
                     Util.DIFF1.toDouble() / candidate.target.toDouble()
-                P2pSoloState.currentCandidateHeight = candidate.height
-                P2pSoloState.currentCandidateParentHash = candidateParentHash
-                P2pSoloState.currentCandidateExtraNonce = extraNonce
-                P2pSoloState.currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
-                P2pSoloState.currentCandidateScanStatus = "SCANNING"
                 P2pSoloState.status = "Mining candidate at Mainnet height " + candidate.height
                 P2pSoloState.log("New coinbase candidate at height " + candidate.height +
                     " with " + NonceLanes.DEFAULT_LANES + " logical nonce lanes on " +
@@ -271,13 +266,12 @@ class BitcoinP2pSoloEngine(
                     candidateWorkers + "/" + safety.workers + " allowed worker(s)")
 
                 P2pSoloState.allowedWorkers = safety.workers
-                P2pSoloState.candidateWorkerCount = candidateWorkers
                 P2pSoloState.activeWorkers = 0
-                P2pSoloState.updateCandidateProgress(
-                    0L,
-                    List(NonceLanes.DEFAULT_LANES) { 0L },
-                    List(candidateWorkers) { 0L },
-                    scanStatus = "SCANNING"
+                P2pSoloState.beginCandidateProgress(
+                    candidateHeight = candidate.height,
+                    candidateParentHash = candidateParentHash,
+                    extraNonce = extraNonce,
+                    workerCount = candidateWorkers
                 )
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = candidateWorkers,
@@ -416,7 +410,6 @@ class BitcoinP2pSoloEngine(
                 aiSelectedWorkers = pendingAiWorkers.get().toInt().coerceIn(0, configuredWorkers)
                 val candidateHashes = lastProgressHashes.get()
                 totalHashes.addAndGet(candidateHashes)
-                P2pSoloState.currentCandidateHashes = candidateHashes
                 MinerState.totalHashes = totalHashes.get()
                 P2pSoloState.totalHashes = totalHashes.get()
 
@@ -432,7 +425,7 @@ class BitcoinP2pSoloEngine(
                     scanFailure != null -> "SCAN_FAILED"
                     else -> "INTERRUPTED"
                 }
-                P2pSoloState.currentCandidateScanStatus = terminalScanStatus
+                P2pSoloState.updateCandidateScanStatus(terminalScanStatus)
                 val coveragePercent = candidateHashes.toDouble() * 100.0 /
                     P2pSoloState.currentCandidateExpectedHashes.toDouble()
                 val candidateIdentity = "height=" + candidate.height +
