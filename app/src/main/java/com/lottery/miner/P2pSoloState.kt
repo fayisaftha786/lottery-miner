@@ -4,6 +4,9 @@ package com.lottery.miner
 internal data class CandidateProgressSnapshot(
     val hashes: Long,
     val expectedHashes: Long,
+    val candidateHeight: Long,
+    val candidateParentHash: String,
+    val extraNonce: Long,
     val laneHashes: List<Long>,
     val workerHashes: List<Long>,
     val candidateWorkerCount: Int,
@@ -271,6 +274,37 @@ object P2pSoloState {
         logVersion++
     }
 
+    /** Atomically starts a new coinbase candidate and resets its scan counters. */
+    @Synchronized
+    internal fun beginCandidateProgress(
+        candidateHeight: Long,
+        candidateParentHash: String,
+        extraNonce: Long,
+        workerCount: Int
+    ) {
+        require(candidateHeight > 0L)
+        require(candidateParentHash.length == 64 && candidateParentHash.all { it in "0123456789abcdef" })
+        require(extraNonce >= 0L)
+        require(workerCount in 1..8)
+        currentCandidateHeight = candidateHeight
+        currentCandidateParentHash = candidateParentHash
+        currentCandidateExtraNonce = extraNonce
+        currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
+        currentCandidateScanStatus = "SCANNING"
+        currentCandidateHashes = 0L
+        candidateWorkerCount = workerCount
+        laneHashes = List(configuredLanes) { 0L }
+        workerHashes = List(workerCount) { 0L }
+        progressedLanes = 0
+    }
+
+    /** Publish terminal scan status under the same lock used by diagnostic snapshots. */
+    @Synchronized
+    internal fun updateCandidateScanStatus(status: String) {
+        require(status.isNotBlank() && status.length <= 64)
+        currentCandidateScanStatus = status
+    }
+
     /**
      * Publishes one coherent candidate snapshot. Lane counts must sum to the candidate total;
      * callers synchronize the scanner's batch counters before constructing this snapshot.
@@ -310,6 +344,9 @@ object P2pSoloState {
     internal fun candidateProgressSnapshot(): CandidateProgressSnapshot = CandidateProgressSnapshot(
         hashes = currentCandidateHashes,
         expectedHashes = currentCandidateExpectedHashes,
+        candidateHeight = currentCandidateHeight,
+        candidateParentHash = currentCandidateParentHash,
+        extraNonce = currentCandidateExtraNonce,
         laneHashes = laneHashes.toList(),
         workerHashes = workerHashes.toList(),
         candidateWorkerCount = candidateWorkerCount,
