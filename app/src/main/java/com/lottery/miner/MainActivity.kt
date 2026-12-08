@@ -828,7 +828,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Best observed hash nonce/candidate: ${P2pSoloState.bestHashNonce}/${P2pSoloState.bestHashCandidateHeight} · ExtraNonce=${P2pSoloState.bestHashExtraNonce.toString(16)}")
                 appendLine("Best observed hash is telemetry only; it is not a block unless it meets the active network target.")
             }
-            appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
+            appendLine("Candidate identity: height=${candidateProgress.candidateHeight} · parent=${candidateProgress.candidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${candidateProgress.extraNonce.toString(16)}")
             appendLine("Candidate scan status: ${candidateProgress.scanStatus}")
             appendLine("Candidate scan coverage: ${candidateProgress.hashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
             appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
