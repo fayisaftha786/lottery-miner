@@ -51,6 +51,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Side-loadable QA package: do not collide with an existing production/debug
+            // install or require uninstalling it (which would erase app-private state).
+            applicationIdSuffix = ".v306test"
+            versionNameSuffix = "-test"
+        }
         release {
             isMinifyEnabled = false
             // Never silently ship a debug-signed artifact as a production release.
