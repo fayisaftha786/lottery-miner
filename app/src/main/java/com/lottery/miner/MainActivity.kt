@@ -899,7 +899,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; " +
-                "candidate allocation: ${candidateProgress.workerHashes.size}; allowed: ${P2pSoloState.allowedWorkers}")
+                "candidate allocation: ${candidateProgress.candidateWorkerCount}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine(
                 "Worker policy: configured=${P2pSoloState.configuredWorkers} requested=${P2pSoloState.requestedWorkers} " +
                     "maximumAllowed=${P2pSoloState.maximumAllowedWorkers} effectiveAllowed=${P2pSoloState.allowedWorkers}; " +
@@ -925,9 +925,9 @@ class MainActivity : AppCompatActivity() {
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
             appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${candidateProgress.laneHashes.joinToString()}")
-            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(candidateProgress.workerHashes.size - 1).coerceAtLeast(0)}; sum=${candidateProgress.workerHashes.fold(0L, Math::addExact)}): ${candidateProgress.workerHashes.joinToString()}")
+            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(candidateProgress.workerHashes.size - 1).coerceAtLeast(0)}; sum=${candidateProgress.workerHashes.fold(0L) { sum, value -> Math.addExact(sum, value) }}): ${candidateProgress.workerHashes.joinToString()}")
             appendLine("Lane accounting: ${if (candidateProgress.laneHashes.size == NonceLanes.DEFAULT_LANES && candidateLaneTotal == candidateProgress.hashes) "PASS" else "MISMATCH"}")
-            appendLine("Worker accounting: ${if (candidateProgress.workerHashes.size == candidateProgress.workerHashes.size && candidateProgress.workerHashes.sum() == candidateProgress.hashes) "PASS" else "MISMATCH"}")
+            appendLine("Worker accounting: ${if (candidateProgress.workerHashes.size == candidateProgress.candidateWorkerCount && candidateProgress.workerHashes.sum() == candidateProgress.hashes) "PASS" else "MISMATCH"}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
