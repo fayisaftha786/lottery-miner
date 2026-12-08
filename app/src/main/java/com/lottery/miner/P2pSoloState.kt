@@ -6,6 +6,7 @@ internal data class CandidateProgressSnapshot(
     val expectedHashes: Long,
     val laneHashes: List<Long>,
     val workerHashes: List<Long>,
+    val candidateWorkerCount: Int,
     val scanStatus: String,
     val progressedLanes: Int
 )
@@ -299,6 +300,7 @@ object P2pSoloState {
         currentCandidateHashes = candidateTotal
         laneHashes = perLane.toList()
         workerHashes = perWorker.toList()
+        candidateWorkerCount = perWorker.size
         progressedLanes = perLane.count { it > 0L }
         if (scanStatus != null) currentCandidateScanStatus = scanStatus
     }
@@ -310,6 +312,7 @@ object P2pSoloState {
         expectedHashes = currentCandidateExpectedHashes,
         laneHashes = laneHashes.toList(),
         workerHashes = workerHashes.toList(),
+        candidateWorkerCount = candidateWorkerCount,
         scanStatus = currentCandidateScanStatus,
         progressedLanes = progressedLanes
     )
