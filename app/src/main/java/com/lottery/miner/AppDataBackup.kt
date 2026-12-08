@@ -30,7 +30,7 @@ internal object AppDataBackup {
     private const val PAYOUT_PREFS = "mined_payout_watch_v1"
     private const val PAYOUT_KEY = "records"
     private const val PRODUCTION_PACKAGE_NAME = "com.lottery.miner"
-    private const val PREVIOUS_QA_PACKAGE_NAMES = setOf(
+    private val PREVIOUS_QA_PACKAGE_NAMES = setOf(
         "com.lottery.miner.v306test",
         "com.lottery.miner.v307test"
     )
