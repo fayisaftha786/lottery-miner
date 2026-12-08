@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import java.io.File
 import java.net.SocketTimeoutException
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,6 +64,7 @@ class BitcoinP2pSoloEngine(
     )
 
     private val headerStore = BitcoinHeaderStore(File(context.filesDir, "bitcoin-mainnet-headers.dat"))
+    private val peerCacheFile = File(context.filesDir, "bitcoin-mainnet-peer-cache.txt")
     private val thermalHeadroomSampler = ThermalHeadroomSampler()
     private val thermalWorkerGovernor = ThermalWorkerGovernor()
     private val miningAiAgent = MiningAiAgent()
@@ -651,14 +653,58 @@ class BitcoinP2pSoloEngine(
             } ?: Long.MAX_VALUE
         }
 
+    /** Load only numeric, usable IPs; never persist or resolve arbitrary hostnames. */
+    private fun loadCachedPeerAddresses(): List<InetAddress> {
+        if (!peerCacheFile.isFile) return emptyList()
+        return try {
+            peerCacheFile.readLines().take(32).mapNotNull { raw ->
+                val value = raw.trim()
+                if (value.isEmpty() || !value.matches(Regex("[0-9A-Fa-f:.]+"))) return@mapNotNull null
+                try { InetAddress.getByName(value) } catch (_: Exception) { null }
+            }.filter {
+                !it.isAnyLocalAddress && !it.isLoopbackAddress &&
+                    !it.isLinkLocalAddress && !it.isMulticastAddress
+            }.distinctBy { it.hostAddress }.take(8)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Keep a bounded cache of IPs that completed a real Bitcoin P2P handshake. */
+    @Synchronized
+    private fun persistPeerAddressCache(address: String) {
+        val numeric = address.substringBefore("%")
+        if (!numeric.matches(Regex("[0-9A-Fa-f:.]+"))) return
+        val merged = (listOf(numeric) + loadCachedPeerAddresses().map { it.hostAddress })
+            .distinct().take(8)
+        try {
+            val temp = File(peerCacheFile.parentFile, peerCacheFile.name + ".tmp")
+            temp.writeText(merged.joinToString("\\n", postfix = "\\n"))
+            if (!temp.renameTo(peerCacheFile)) {
+                temp.delete()
+                P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")
+            }
+        } catch (failure: Exception) {
+            P2pSoloState.log("Peer cache write unavailable: " +
+                (failure.message ?: failure.javaClass.simpleName))
+        }
+    }
+
     private fun connectToPeers() {
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
         P2pSoloState.log("Resolving Bitcoin Mainnet DNS seeds directly from the phone")
-        val candidates = BitcoinP2pPeer.discoverCandidates(
+        val dnsCandidates = BitcoinP2pPeer.discoverCandidates(
             max = MAX_PEER_CONNECTION_ATTEMPTS,
             maxNetworkGroups = MAX_PEER_NETWORK_GROUPS,
             maxPerNetworkGroup = 2
         )
+        // Reuse a small, bounded cache of numeric IPs from previously successful
+        // handshakes. DNS remains the discovery fallback; cached addresses are
+        // advisory only and must pass the same live handshake/quorum checks.
+        val cachedCandidates = loadCachedPeerAddresses()
+        val candidates = (cachedCandidates + dnsCandidates)
+            .distinctBy { it.hostAddress }
+            .take(MAX_PEER_CONNECTION_ATTEMPTS)
         check(candidates.isNotEmpty()) {
             "Bitcoin DNS seeds returned no usable peer candidates; check DNS and the phone's network connection"
         }
@@ -682,6 +728,7 @@ class BitcoinP2pSoloEngine(
                 peers.add(peer)
                 peerAddressByConnection[peer] = handshake.peerAddress
                 peerStartHeightByConnection[peer] = handshake.peerStartHeight
+                persistPeerAddressCache(handshake.peerAddress)
                 if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
                 P2pSoloState.peerCount = peers.size
                 P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
