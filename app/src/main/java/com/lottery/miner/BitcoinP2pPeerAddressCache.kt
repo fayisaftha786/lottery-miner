@@ -17,7 +17,7 @@ internal class BitcoinP2pPeerAddressCache(
 ) {
     init {
         require(maxEntries in 1..32)
-        require(maxReadLines >= maxEntries)
+        require(maxReadLines in 1..128)
     }
 
     fun load(): List<InetAddress> {
