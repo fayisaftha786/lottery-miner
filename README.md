@@ -31,7 +31,7 @@ The native SHA256d scan returns the exact lowest hash from each completed batch.
 ## Version 3.0.6 update
 
 - Persists up to eight numeric peer IPs that completed a real P2P handshake, then tries them as bounded reconnect hints before DNS candidates.
-- Rejects hostnames, non-canonical IPv4 forms, malformed addresses, and non-routable special-use endpoints in the peer cache; cached peers still must pass a fresh handshake and the same independent header-quorum and block-serving gates.
+- Rejects hostnames, non-canonical IPv4 forms, malformed addresses, unspecified, loopback, link-local, and multicast addresses in the peer cache; cached peers still must pass a fresh handshake and the same independent header-quorum and block-serving gates.
 - Adds dedicated peer-cache tests for IP parsing, invalid input, deduplication, bounded retention, truncated input windows, and failed replacement.
 - No consensus rule, proof-of-work target, or block probability is changed by this reconnect improvement.
 
