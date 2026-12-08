@@ -65,6 +65,10 @@ Automated tests can validate code paths, accounting and regtest acceptance. They
 
 The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Worker count is capped at eight and may be reduced by battery, temperature, or Android thermal policy. Stop mining if the device becomes hot, unstable, or uncomfortable to hold. Phone CPU mining has an astronomically low chance of finding a Bitcoin block compared with modern ASIC miners. No block or reward is guaranteed.
 
+## Debug APK installation
+
+The CI debug/QA APK uses application ID `com.lottery.miner.v306test` and a `-test` version suffix so it can be installed alongside an existing Lottery Miner app without replacing its private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK.
+
 ## Build and verification
 
 Requires JDK 17, Android SDK 36, NDK 27.0.12077973, CMake 3.22.1, Android Gradle Plugin 8.10.1, and Gradle 8.11.1.
