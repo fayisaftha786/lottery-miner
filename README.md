@@ -37,6 +37,7 @@ The native SHA256d scan returns the exact lowest hash from each completed batch.
 
 ## Version 3.0.7 update
 
+- Uses a new side-by-side QA application ID (`com.lottery.miner.v307test`) so the v3.0.7 APK can be installed even when the v3.0.6 test APK was signed by a different CI debug key. The old QA app remains installed until its backup is exported and restored into the new QA package.
 - Makes candidate identity, candidate hash total, 100 logical lane counters, physical worker counters, and scan status available as one synchronized diagnostic snapshot.
 - Starts each candidate by atomically publishing its height, parent, ExtraNonce, worker allocation, and zeroed counters.
 - Removes a post-scan scalar counter write that could race with the final progress callback.
@@ -75,7 +76,7 @@ The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Wo
 
 ## Debug APK installation
 
-The CI debug/QA APK uses application ID `com.lottery.miner.v306test` and a `-test` version suffix so it can be installed alongside an existing Lottery Miner app without replacing its private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To test the side-by-side QA build without losing the production app's saved header journal, stop mining in the production app, export its in-app backup, install the QA APK, and restore that backup in the QA app. The restore path allows this one-way production-to-QA migration only; QA backups cannot be restored over production. Imported headers are replay-validated from genesis before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported.
+The v3.0.7 CI debug/QA APK uses application ID `com.lottery.miner.v307test` and a `-test` version suffix so it can be installed alongside the production app and the existing v3.0.6 QA app without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move from v3.0.6-test to v3.0.7-test, stop mining in the old QA app, export its in-app backup, install the new QA APK, and restore that backup. The new package also accepts a production-app backup. Migration is one-way from production or v3.0.6 QA into v3.0.7 QA; neither QA package can restore into production or backwards into v3.0.6. Imported headers are replay-validated from genesis before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported.
 
 ## Build and verification
 
