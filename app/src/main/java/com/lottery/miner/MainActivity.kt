@@ -801,6 +801,8 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.headerReplayStatus == "NOT_REQUIRED" -> 100.0
             else -> null
         }
+        val miningAiUpdated = P2pSoloState.miningAiUpdatedAtMillis.takeIf { it > 0L }
+            ?.let { df.format(java.util.Date(it)) } ?: "not yet updated"
         val report = buildString {
             appendLine("LOTTERY MINER — REAL DEVICE VERIFICATION")
             appendLine("Generated: ${df.format(java.util.Date())}")
@@ -831,7 +833,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Candidate identity: height=${candidateProgress.candidateHeight} · parent=${candidateProgress.candidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${candidateProgress.extraNonce.toString(16)}")
             appendLine("Candidate scan status: ${candidateProgress.scanStatus}")
             appendLine("Candidate scan coverage: ${candidateProgress.hashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
-            appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
+            appendLine("Mining AI opportunity context (latest sample updated: $miningAiUpdated): ${P2pSoloState.miningAiOpportunitySummary}")
             P2pSoloState.miningAiCoinbaseRewardSats?.let {
                 appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
             }
