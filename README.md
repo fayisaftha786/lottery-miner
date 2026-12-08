@@ -1,6 +1,6 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.0.5** (versionCode **21**).
+Current Android app version: **3.0.6** (versionCode **22**).
 
 Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
@@ -27,6 +27,13 @@ The codebase includes a separate Bitcoin Core RPC mining engine with BIP22 long-
 ## Exact best-hash telemetry
 
 The native SHA256d scan returns the exact lowest hash from each completed batch. The app compares 256-bit hashes in big-endian display order and reports the best observed hash, nonce, candidate height, ExtraNonce and diff1-relative difficulty. This is observational telemetry only: it does not change the Mainnet target or make an individual hash more likely to qualify as a block.
+
+## Version 3.0.6 update
+
+- Persists up to eight numeric peer IPs that completed a real P2P handshake, then tries them as bounded reconnect hints before DNS candidates.
+- Rejects hostnames, non-canonical IPv4 forms, malformed addresses, and non-routable special-use endpoints in the peer cache; cached peers still must pass a fresh handshake and the same independent header-quorum and block-serving gates.
+- Adds dedicated peer-cache tests for IP parsing, invalid input, deduplication, bounded retention, truncated input windows, and failed replacement.
+- No consensus rule, proof-of-work target, or block probability is changed by this reconnect improvement.
 
 ## P2P discovery and relay safety
 
