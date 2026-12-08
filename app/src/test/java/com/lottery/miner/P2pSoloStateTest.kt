@@ -42,6 +42,13 @@ class P2pSoloStateTest {
 
     @Test fun candidateProgressSnapshotReturnsOneConsistentCopy() {
         P2pSoloState.reset(8)
+        val parentHash = "ab".repeat(32)
+        P2pSoloState.beginCandidateProgress(
+            candidateHeight = 979_296L,
+            candidateParentHash = parentHash,
+            extraNonce = 9L,
+            workerCount = 8
+        )
         val lanes = List(NonceLanes.DEFAULT_LANES) { if (it == 0) 123L else 0L }
         val workers = listOf(20L, 18L, 17L, 16L, 15L, 14L, 13L, 10L)
 
@@ -55,6 +62,9 @@ class P2pSoloStateTest {
         val snapshot = P2pSoloState.candidateProgressSnapshot()
         assertEquals(123L, snapshot.hashes)
         assertEquals(NonceLanes.NONCE_SPACE, snapshot.expectedHashes)
+        assertEquals(979_296L, snapshot.candidateHeight)
+        assertEquals(parentHash, snapshot.candidateParentHash)
+        assertEquals(9L, snapshot.extraNonce)
         assertEquals(123L, snapshot.laneHashes.sum())
         assertEquals(123L, snapshot.workerHashes.sum())
         assertEquals(8, snapshot.candidateWorkerCount)
