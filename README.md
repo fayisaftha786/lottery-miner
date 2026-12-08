@@ -67,7 +67,7 @@ The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Wo
 
 ## Debug APK installation
 
-The CI debug/QA APK uses application ID `com.lottery.miner.v306test` and a `-test` version suffix so it can be installed alongside an existing Lottery Miner app without replacing its private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK.
+The CI debug/QA APK uses application ID `com.lottery.miner.v306test` and a `-test` version suffix so it can be installed alongside an existing Lottery Miner app without replacing its private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To test the side-by-side QA build without losing the production app's saved header journal, stop mining in the production app, export its in-app backup, install the QA APK, and restore that backup in the QA app. The restore path allows this one-way production-to-QA migration only; QA backups cannot be restored over production. Imported headers are replay-validated from genesis before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported.
 
 ## Build and verification
 
