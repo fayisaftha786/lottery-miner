@@ -776,10 +776,15 @@ class MainActivity : AppCompatActivity() {
         val multiBenchmarkRows = benchmarkPreferences.getString("lastMultiCoreBenchmarkMeasurements", "").orEmpty()
         val multiBenchmarkHardware = benchmarkPreferences.getBoolean("lastMultiCoreBenchmarkHardwareSha", false)
         val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
-        val candidateLaneTotal = P2pSoloState.laneHashes.fold(0L) { sum, value -> sum + value }
-        val candidateExpectedHashes = P2pSoloState.currentCandidateExpectedHashes
+        // Capture lane, worker, and aggregate counters under the same state lock.
+        // Reading each @Volatile property independently can mix different scan updates.
+        val candidateProgress = P2pSoloState.candidateProgressSnapshot()
+        val candidateLaneTotal = candidateProgress.laneHashes.fold(0L) { sum, value ->
+            Math.addExact(sum, value)
+        }
+        val candidateExpectedHashes = candidateProgress.expectedHashes
         val candidateCoveragePercent = if (candidateExpectedHashes > 0L) {
-            P2pSoloState.currentCandidateHashes.toDouble() * 100.0 / candidateExpectedHashes.toDouble()
+            candidateProgress.hashes.toDouble() * 100.0 / candidateExpectedHashes.toDouble()
         } else 0.0
         val candidateTarget = P2pSoloState.currentBlockTarget
         val measuredRate = P2pSoloState.hashrate
@@ -824,8 +829,8 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Best observed hash is telemetry only; it is not a block unless it meets the active network target.")
             }
             appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
-            appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
-            appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
+            appendLine("Candidate scan status: ${candidateProgress.scanStatus}")
+            appendLine("Candidate scan coverage: ${candidateProgress.hashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
             appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
             P2pSoloState.miningAiCoinbaseRewardSats?.let {
                 appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
@@ -856,7 +861,7 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.miningAiPendingWorkerCount?.let {
                 appendLine("AI next worker trial: $it worker(s) on a new candidate")
             }
-            appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
+            appendLine("Last/current candidate hashes: ${candidateProgress.hashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
             appendLine("Standalone single-worker diagnostic benchmark: $singleBenchmarkDescription")
             if (singleBenchmarkAt > 0L) {
@@ -894,13 +899,13 @@ class MainActivity : AppCompatActivity() {
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; " +
-                "candidate allocation: ${P2pSoloState.candidateWorkerCount}; allowed: ${P2pSoloState.allowedWorkers}")
+                "candidate allocation: ${candidateProgress.workerHashes.size}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine(
                 "Worker policy: configured=${P2pSoloState.configuredWorkers} requested=${P2pSoloState.requestedWorkers} " +
                     "maximumAllowed=${P2pSoloState.maximumAllowedWorkers} effectiveAllowed=${P2pSoloState.allowedWorkers}; " +
                     "reason=${P2pSoloState.workerPolicyReason}"
             )
-            appendLine("Lanes with hashes on last/current candidate: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
+            appendLine("Lanes with hashes on last/current candidate: ${candidateProgress.progressedLanes}/${candidateProgress.laneHashes.size}")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
             if (P2pSoloState.payoutTxid.isNotBlank()) {
@@ -919,10 +924,10 @@ class MainActivity : AppCompatActivity() {
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
-            appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${P2pSoloState.laneHashes.joinToString()}")
-            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(P2pSoloState.workerHashes.size - 1).coerceAtLeast(0)}; sum=${P2pSoloState.workerHashes.sum()}): ${P2pSoloState.workerHashes.joinToString()}")
-            appendLine("Lane accounting: ${if (P2pSoloState.laneHashes.size == P2pSoloState.configuredLanes && candidateLaneTotal == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
-            appendLine("Worker accounting: ${if (P2pSoloState.workerHashes.size == P2pSoloState.candidateWorkerCount && P2pSoloState.workerHashes.sum() == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
+            appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${candidateProgress.laneHashes.joinToString()}")
+            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(candidateProgress.workerHashes.size - 1).coerceAtLeast(0)}; sum=${candidateProgress.workerHashes.fold(0L, Math::addExact)}): ${candidateProgress.workerHashes.joinToString()}")
+            appendLine("Lane accounting: ${if (candidateProgress.laneHashes.size == NonceLanes.DEFAULT_LANES && candidateLaneTotal == candidateProgress.hashes) "PASS" else "MISMATCH"}")
+            appendLine("Worker accounting: ${if (candidateProgress.workerHashes.size == candidateProgress.workerHashes.size && candidateProgress.workerHashes.sum() == candidateProgress.hashes) "PASS" else "MISMATCH"}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
