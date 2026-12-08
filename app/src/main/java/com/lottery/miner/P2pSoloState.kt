@@ -1,5 +1,15 @@
 package com.lottery.miner
 
+/** One lock-consistent diagnostic view of the active/last candidate's scan accounting. */
+internal data class CandidateProgressSnapshot(
+    val hashes: Long,
+    val expectedHashes: Long,
+    val laneHashes: List<Long>,
+    val workerHashes: List<Long>,
+    val scanStatus: String,
+    val progressedLanes: Int
+)
+
 /** Truthful live status for direct-P2P mode; values come from real peer and scan events. */
 object P2pSoloState {
     @Volatile var modeSelected = true
@@ -267,7 +277,8 @@ object P2pSoloState {
     @Synchronized internal fun updateCandidateProgress(
         candidateTotal: Long,
         perLane: List<Long>,
-        perWorker: List<Long>
+        perWorker: List<Long>,
+        scanStatus: String? = null
     ) {
         require(candidateTotal in 0L..NonceLanes.NONCE_SPACE) {
             "candidate hash count is outside the uint32 nonce domain"
@@ -289,7 +300,19 @@ object P2pSoloState {
         laneHashes = perLane.toList()
         workerHashes = perWorker.toList()
         progressedLanes = perLane.count { it > 0L }
+        if (scanStatus != null) currentCandidateScanStatus = scanStatus
     }
+
+    /** Capture total/lane/worker counters while holding the same lock as updates. */
+    @Synchronized
+    internal fun candidateProgressSnapshot(): CandidateProgressSnapshot = CandidateProgressSnapshot(
+        hashes = currentCandidateHashes,
+        expectedHashes = currentCandidateExpectedHashes,
+        laneHashes = laneHashes.toList(),
+        workerHashes = workerHashes.toList(),
+        scanStatus = currentCandidateScanStatus,
+        progressedLanes = progressedLanes
+    )
 
     /**
      * Retain the smallest exact 256-bit hash seen across all candidates in this session.
