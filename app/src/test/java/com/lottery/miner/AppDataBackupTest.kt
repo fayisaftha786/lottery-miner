@@ -19,13 +19,24 @@ class AppDataBackupTest {
     @Test fun allowsProductionBackupToBeImportedIntoTheDedicatedQaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner",
-            targetPackage = "com.lottery.miner.v306test"
+            targetPackage = "com.lottery.miner.v307test"
         ))
     }
 
-    @Test fun rejectsQaBackupImportIntoProductionPackage() {
-        assertFalse(AppDataBackup.isCompatiblePackage(
+    @Test fun allowsPreviousQaBackupToBeImportedIntoTheNewQaPackage() {
+        assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v306test",
+            targetPackage = "com.lottery.miner.v307test"
+        ))
+    }
+
+    @Test fun rejectsNewQaBackupImportIntoPreviousQaOrProductionPackage() {
+        assertFalse(AppDataBackup.isCompatiblePackage(
+            sourcePackage = "com.lottery.miner.v307test",
+            targetPackage = "com.lottery.miner.v306test"
+        ))
+        assertFalse(AppDataBackup.isCompatiblePackage(
+            sourcePackage = "com.lottery.miner.v307test",
             targetPackage = "com.lottery.miner"
         ))
     }
@@ -36,14 +47,14 @@ class AppDataBackupTest {
             targetPackage = "com.lottery.miner"
         ))
         assertTrue(AppDataBackup.isCompatiblePackage(
-            sourcePackage = "com.lottery.miner.v306test",
-            targetPackage = "com.lottery.miner.v306test"
+            sourcePackage = "com.lottery.miner.v307test",
+            targetPackage = "com.lottery.miner.v307test"
         ))
     }
 
     @Test fun rejectsUnrelatedAndEmptyPackageNames() {
-        assertFalse(AppDataBackup.isCompatiblePackage("com.other.app", "com.lottery.miner.v306test"))
-        assertFalse(AppDataBackup.isCompatiblePackage("", "com.lottery.miner.v306test"))
+        assertFalse(AppDataBackup.isCompatiblePackage("com.other.app", "com.lottery.miner.v307test"))
+        assertFalse(AppDataBackup.isCompatiblePackage("", "com.lottery.miner.v307test"))
         assertFalse(AppDataBackup.isCompatiblePackage("com.lottery.miner", ""))
     }
 
