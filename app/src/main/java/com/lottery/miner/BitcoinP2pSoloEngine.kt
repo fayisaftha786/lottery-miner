@@ -9,7 +9,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import java.io.File
 import java.net.SocketTimeoutException
-import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
