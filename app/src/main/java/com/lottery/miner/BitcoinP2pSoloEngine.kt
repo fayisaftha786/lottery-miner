@@ -743,7 +743,10 @@ class BitcoinP2pSoloEngine(
             val remainingAttempts = MAX_PEER_CONNECTION_ATTEMPTS - attempted
             val dnsCandidates = BitcoinP2pPeer.discoverCandidates(
                 max = remainingAttempts,
-                maxNetworkGroups = minOf(MAX_PEER_NETWORK_GROUPS, remainingAttempts),
+                maxNetworkGroups = minOf(
+                    (MAX_PEER_NETWORK_GROUPS - usedNetworkGroups.size).coerceAtLeast(1),
+                    remainingAttempts
+                ),
                 maxPerNetworkGroup = 2
             )
             val dnsGroups = dnsCandidates.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size
