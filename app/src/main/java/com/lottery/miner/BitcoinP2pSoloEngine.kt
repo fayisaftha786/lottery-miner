@@ -700,7 +700,7 @@ class BitcoinP2pSoloEngine(
                     P2pSoloState.status = "Connected to " + peers.size + " direct Mainnet peer(s)"
                     P2pSoloState.log(
                         source + " P2P handshake " + handshake.peerAddress +
-                            ":\u0024{BitcoinP2pPeer.MAINNET_PORT} protocol " + handshake.peerVersion +
+                            ":" + BitcoinP2pPeer.MAINNET_PORT + " protocol " + handshake.peerVersion +
                             ", services=0x" + java.lang.Long.toHexString(handshake.peerServices) +
                             ", advertised-start-height=" + handshake.peerStartHeight +
                             ", block-serving=" + handshake.supportsBlockServing
@@ -756,7 +756,7 @@ class BitcoinP2pSoloEngine(
 
         check(peers.size >= MIN_INDEPENDENT_PEERS) {
             "Could not connect to two independent Bitcoin Mainnet peers; connected " + peers.size +
-                " after $attempted TCP/\u0024{BitcoinP2pPeer.MAINNET_PORT} attempt(s). " +
+                " after " + attempted + " TCP/" + BitcoinP2pPeer.MAINNET_PORT + " attempt(s). " +
                 "A mobile carrier, Wi-Fi router, firewall, or DNS resolver may block/restrict direct Bitcoin P2P. " +
                 "Try another network; mining remains paused without two independent peers."
         }
