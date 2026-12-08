@@ -690,7 +690,9 @@ class BitcoinP2pSoloEngine(
                 peers.add(peer)
                 peerAddressByConnection[peer] = handshake.peerAddress
                 peerStartHeightByConnection[peer] = handshake.peerStartHeight
-                if (!peerAddressCache.remember(handshake.peerAddress)) {\n                    P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")\n                }
+                if (!peerAddressCache.remember(handshake.peerAddress)) {
+                    P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")
+                }
                 if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
                 P2pSoloState.peerCount = peers.size
                 P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
