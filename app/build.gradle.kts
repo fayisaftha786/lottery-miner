@@ -25,8 +25,8 @@ android {
         applicationId = "com.lottery.miner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 22
-        versionName = "3.0.6"
+        versionCode = 23
+        versionName = "3.0.7"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
