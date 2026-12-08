@@ -1,6 +1,6 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.0.6** (versionCode **22**).
+Current Android app version: **3.0.7** (versionCode **23**).
 
 Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
@@ -34,6 +34,14 @@ The native SHA256d scan returns the exact lowest hash from each completed batch.
 - Rejects hostnames, non-canonical IPv4 forms, malformed addresses, unspecified, loopback, link-local, and multicast addresses in the peer cache; cached peers still must pass a fresh handshake and the same independent header-quorum and block-serving gates.
 - Adds dedicated peer-cache tests for IP parsing, invalid input, deduplication, bounded retention, truncated input windows, and failed replacement.
 - No consensus rule, proof-of-work target, or block probability is changed by this reconnect improvement.
+
+## Version 3.0.7 update
+
+- Makes candidate identity, candidate hash total, 100 logical lane counters, physical worker counters, and scan status available as one synchronized diagnostic snapshot.
+- Starts each candidate by atomically publishing its height, parent, ExtraNonce, worker allocation, and zeroed counters.
+- Removes a post-scan scalar counter write that could race with the final progress callback.
+- Adds concurrent snapshot regression tests; an exported report must no longer compare lane counts from one moment with the aggregate/worker counts from a later moment.
+- Labels the last Mining AI sample time and identifies the saved-journal cache count as the startup checkpoint, so independently refreshed telemetry is not mistaken for one simultaneous snapshot.
 
 ## P2P discovery and relay safety
 
