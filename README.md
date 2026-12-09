@@ -1,6 +1,6 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.0.7** (versionCode **23**).
+Current Android app version: **3.1.0** (versionCode **25**).
 
 Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
@@ -44,6 +44,15 @@ The native SHA256d scan returns the exact lowest hash from each completed batch.
 - Adds concurrent snapshot regression tests; an exported report must no longer compare lane counts from one moment with the aggregate/worker counts from a later moment.
 - Labels the last Mining AI sample time and identifies the saved-journal cache count as the startup checkpoint, so independently refreshed telemetry is not mistaken for one simultaneous snapshot.
 
+## Version 3.1.0 Ultra+ reliability update
+
+- Adds an explicit P2P session lifecycle: NOT_STARTED, STARTING, native initialization, peer connection, header sync, READY, MINING, safety pause, peer recovery, stopping, stopped, and terminal error.
+- Distinguishes a never-started candidate from an actual scan-accounting failure. Lane/worker accounting is NOT_APPLICABLE before a candidate exists, PASS only when real scan counters reconcile, and MISMATCH only when a started candidate has invalid or missing counters.
+- Makes the device report state whether mining was started in the current app process, whether a candidate exists, and when a session started/stopped or failed.
+- Keeps the consensus SHA-256d rule, Mainnet target, nonce domain, and payout requirements unchanged. The AI remains a worker/safety advisor; difficulty forecasts never lower the Bitcoin network target.
+- Adds regression tests for idle/default state, a just-started zero-progress candidate, missing lane/worker counters, session lifecycle transitions, and one-way QA backup migration.
+- Uses QA package com.lottery.miner.v310test; it accepts backups from production and previous QA packages through v3.0.8-test. Migration remains one-way into the new QA package.
+
 ## P2P discovery and relay safety
 
 - DNS seed results are selected across distinct approximate network groups, with bounded fallback addresses.
@@ -76,7 +85,7 @@ The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Wo
 
 ## Debug APK installation
 
-The v3.0.7 CI debug/QA APK uses application ID `com.lottery.miner.v307test` and a `-test` version suffix so it can be installed alongside the production app and the existing v3.0.6 QA app without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move from v3.0.6-test to v3.0.7-test, stop mining in the old QA app, export its in-app backup, install the new QA APK, and restore that backup. The new package also accepts a production-app backup. Migration is one-way from production or v3.0.6 QA into v3.0.7 QA; neither QA package can restore into production or backwards into v3.0.6. Imported headers are replay-validated from genesis before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported.
+The v3.1.0 CI debug/QA APK uses application ID `com.lottery.miner.v310test` and a `-test` version suffix so it can be installed alongside the production app and older QA installs without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move to v3.1.0-test, stop mining in the old app, export its in-app backup, install the new QA APK, and restore that backup. The v3.1.0 QA package accepts production, v3.0.6-test, v3.0.7-test, and v3.0.8-test backups. Migration is one-way into v3.1.0-test; it cannot restore backwards into older QA packages or production. Imported headers are replay-validated before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported.
 
 ## Build and verification
 

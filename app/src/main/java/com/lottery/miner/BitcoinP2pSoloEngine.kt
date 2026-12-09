@@ -120,6 +120,7 @@ class BitcoinP2pSoloEngine(
 
     fun stop() {
         val wasRunning = running.getAndSet(false)
+        if (wasRunning) P2pSoloState.updateSessionLifecycle("STOPPING")
         scannerRef.getAndSet(null)?.cancel()
         synchronized(payoutWatchSignal) { payoutWatchSignal.notifyAll() }
         payoutMonitorThread?.interrupt()
@@ -154,6 +155,7 @@ class BitcoinP2pSoloEngine(
 
     private fun runMiningLoop() {
         try {
+            P2pSoloState.updateSessionLifecycle("INITIALIZING_NATIVE")
             val hardware = Native.initCore()
             check(hardware >= 0) { "native SHA256d self-test failed" }
             MinerState.hwSha = hardware == 1
@@ -182,6 +184,7 @@ class BitcoinP2pSoloEngine(
                 val safety = readSafety()
                 applySafety(safety)
                 if (safety.workers == 0) {
+                    P2pSoloState.updateSessionLifecycle("SAFETY_PAUSED", safety.reason)
                     val pauseDecision = miningAiAgent.evaluate(
                         MiningAiInput(
                             candidateId = "safety-pause",
@@ -255,6 +258,7 @@ class BitcoinP2pSoloEngine(
                     continue
                 }
                 val candidateWorkers = aiSelectedWorkers
+                P2pSoloState.updateSessionLifecycle("MINING")
                 val pendingAiWorkers = AtomicLong(candidateWorkers.toLong())
                 P2pSoloState.currentBlockTarget = candidate.target
                 P2pSoloState.currentNetworkDifficulty =
@@ -577,6 +581,7 @@ class BitcoinP2pSoloEngine(
         } catch (t: Throwable) {
             if (running.get()) {
                 P2pSoloState.status = "P2P miner stopped: " + (t.message ?: t.javaClass.simpleName)
+                P2pSoloState.updateSessionLifecycle("ERROR", P2pSoloState.status)
                 P2pSoloState.log(P2pSoloState.status)
                 MinerState.status = P2pSoloState.status
                 MinerState.pauseReason = P2pSoloState.status
@@ -653,6 +658,7 @@ class BitcoinP2pSoloEngine(
         }
 
     private fun connectToPeers() {
+        P2pSoloState.updateSessionLifecycle("CONNECTING_PEERS")
         P2pSoloState.status = "Discovering Bitcoin Mainnet peers"
         val usedNetworkGroups = HashSet<String>()
         val attemptedAddresses = HashSet<String>()
@@ -1395,6 +1401,7 @@ class BitcoinP2pSoloEngine(
      */
     private fun recoverPeerQuorum() {
         if (!running.get()) return
+        P2pSoloState.updateSessionLifecycle("RECOVERING_PEERS")
         scannerRef.get()?.cancel()
         quorumLost.set(true)
         val quorumWaitDecision = miningAiAgent.evaluate(
@@ -1442,6 +1449,7 @@ class BitcoinP2pSoloEngine(
             try {
                 P2pSoloState.status = "Recovering Bitcoin Mainnet peer connections"
                 connectToPeers()
+                P2pSoloState.updateSessionLifecycle("SYNCING_HEADERS")
                 val recoveredChain = synchronizeIndependentPeers()
                 check(hasMiningPeerRequirements()) {
                     "Independent header quorum passed, but no block-serving peer survived ancestry verification; retrying peer discovery"
@@ -1450,6 +1458,7 @@ class BitcoinP2pSoloEngine(
                 updateTipState(recoveredChain)
                 peers.forEach { it.requestHeadersAnnouncements() }
                 quorumLost.set(false)
+                P2pSoloState.updateSessionLifecycle("READY")
                 startPeerReaders()
                 P2pSoloState.log("Peer quorum restored after independent ancestry revalidation; mining may resume")
                 P2pSoloState.status = "Peer quorum restored; resuming SHA256d search"
