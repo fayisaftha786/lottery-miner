@@ -96,8 +96,8 @@ class AppDataBackupTest {
     }
 
     @Test fun rejectsUnrelatedAndEmptyPackageNames() {
-        assertFalse(AppDataBackup.isCompatiblePackage("com.other.app", "com.lottery.miner.v310test"))
-        assertFalse(AppDataBackup.isCompatiblePackage("", "com.lottery.miner.v310test"))
+        assertFalse(AppDataBackup.isCompatiblePackage("com.other.app", "com.lottery.miner.v311test"))
+        assertFalse(AppDataBackup.isCompatiblePackage("", "com.lottery.miner.v311test"))
         assertFalse(AppDataBackup.isCompatiblePackage("com.lottery.miner", ""))
     }
 
