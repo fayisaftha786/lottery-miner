@@ -60,6 +60,7 @@ The native SHA256d scan returns the exact lowest hash from each completed batch.
 - DNS seed results are filtered against active cooldowns, preventing the same stale IPs from immediately re-entering every recovery pass.
 - Header-only peers may assist header verification but are not remembered as mining relay candidates; the app still requires at least one NODE_NETWORK/NODE_NETWORK_LIMITED peer.
 - Header confirmation diagnostics now say when a peer echoed the selected tip without newer headers. That normal response is distinguished from an empty/unproven response or a transport failure.
+- Rejects a full 2,000-header response that fails to advance the selected chain, preventing a malicious or broken peer from keeping the sync loop on the same locator forever. Short selected-tip echo responses remain valid.
 - Independent two-peer selected-tip quorum, network-group diversity, proof-of-work/header validation, cumulative chainwork, and block-serving gates are unchanged. Mining remains paused until every gate passes.
 - Adds regression tests for persistent cooldowns, process restart, expiry, exponential backoff, successful-handshake recovery, malformed cooldown state, and v3.1.0 QA backup migration.
 
