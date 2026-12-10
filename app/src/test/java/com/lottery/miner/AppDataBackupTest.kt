@@ -30,7 +30,7 @@ class AppDataBackupTest {
         ))
     }
 
-    @Test fun allowsV308QaBackupToBeImportedIntoV310QaPackage() {
+    @Test fun allowsV308QaBackupToBeImportedIntoV311QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v308test",
             targetPackage = "com.lottery.miner.v311test"
@@ -66,7 +66,7 @@ class AppDataBackupTest {
         ))
     }
 
-    @Test fun allowsV307QaBackupToBeImportedIntoV310QaPackage() {
+    @Test fun allowsV307QaBackupToBeImportedIntoV311QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v307test",
             targetPackage = "com.lottery.miner.v311test"
