@@ -138,6 +138,8 @@ object P2pSoloState {
     @Volatile var miningAiCandidateChainStatus = "N/A"
     @Volatile var miningAiOpportunitySummary = "Waiting for live mining telemetry"
     @Volatile var miningAiUpdatedAtMillis = 0L
+    /** Immutable decision snapshot; keeps candidate identity and its counters from one AI sample. */
+    @Volatile internal var miningAiSnapshot: MiningAiDecision? = null
 
     // Persisted payout watch: candidate metadata is public; no wallet keys are stored.
     @Volatile var payoutStatus = "No locally found block candidate"
@@ -312,6 +314,7 @@ object P2pSoloState {
         miningAiCandidateChainStatus = "N/A"
         miningAiOpportunitySummary = "Waiting for live mining telemetry"
         miningAiUpdatedAtMillis = 0L
+        miningAiSnapshot = null
         payoutStatus = "No locally found block candidate"
         payoutTxid = ""
         payoutBlockHash = ""
