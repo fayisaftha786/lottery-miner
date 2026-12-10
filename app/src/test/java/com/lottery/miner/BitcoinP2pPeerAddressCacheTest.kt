@@ -124,9 +124,11 @@ class BitcoinP2pPeerAddressCacheTest {
         val cache = BitcoinP2pPeerAddressCache(file, nowMillis = { now })
 
         assertEquals(120_000L, cache.markFailed("8.8.8.8"))
-        now += 1_000L
+        now += 120_001L
+        assertFalse(cache.isQuarantined("8.8.8.8"))
         assertEquals(240_000L, cache.markFailed("8.8.8.8"))
-        now += 1_000L
+        now += 240_001L
+        assertFalse(cache.isQuarantined("8.8.8.8"))
         assertEquals(480_000L, cache.markFailed("8.8.8.8"))
         assertTrue(cache.isQuarantined("8.8.8.8"))
 
@@ -146,11 +148,11 @@ class BitcoinP2pPeerAddressCacheTest {
         )
 
         assertEquals(120_000L, cache.markFailed("8.8.8.8"))
-        now += 1L
+        now += 120_001L
         assertEquals(240_000L, cache.markFailed("8.8.8.8"))
-        now += 1L
+        now += 240_001L
         assertEquals(300_000L, cache.markFailed("8.8.8.8"))
-        now += 1L
+        now += 300_001L
         assertEquals(300_000L, cache.markFailed("8.8.8.8"))
     }
 
