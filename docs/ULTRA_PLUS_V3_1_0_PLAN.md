@@ -84,7 +84,7 @@ A zero continuation-header count is not itself a peer failure: a peer can echo t
 
 - Add a bounded, app-private quarantine sidecar for failed endpoints. It persists through process restarts and is separate from the trusted header journal.
 - Evict failed endpoints from the successful-handshake cache and filter them from DNS results while the cooldown is active.
-- Start cooldown at two minutes, double it for repeated failures within the active window, and cap it at 30 minutes. Expiry permits rediscovery; this is not a permanent ban.
+- Start cooldown at two minutes, double it for repeat failures within a retained 24-hour failure-history window, and cap it at 30 minutes. Expiry permits rediscovery; this is not a permanent ban. Successful relay handshakes clear the failure history.
 - Apply the same temporary exclusion to peers that do not advertise NODE_NETWORK or NODE_NETWORK_LIMITED. They may still assist header ancestry checks in the current session but are not remembered as usable block-relay candidates.
 - Clear the cooldown after a successful block-serving handshake.
 - Keep the independent selected-tip quorum, network-prefix grouping, full header proof-of-work/contextual checks, final exact-tip reconfirmation, and block-serving requirement unchanged.
