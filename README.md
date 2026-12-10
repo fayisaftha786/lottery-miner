@@ -56,7 +56,7 @@ The native SHA256d scan returns the exact lowest hash from each completed batch.
 ## Version 3.1.1 P2P recovery reliability patch
 
 - Failed handshakes, transport disconnects, timeouts, and peers that fail selected-tip ancestry verification are removed from the remembered-peer cache and temporarily quarantined.
-- Quarantine survives process restarts, starts at two minutes, doubles after repeated failures, and is capped at 30 minutes. Expired peers can be rediscovered; a successful block-serving handshake clears the cooldown.
+- Quarantine survives process restarts, starts at two minutes, doubles across repeat failures recorded within a 24-hour history window, and is capped at 30 minutes. Expired peers can be rediscovered; a successful block-serving handshake clears the cooldown.
 - DNS seed results are filtered against active cooldowns, preventing the same stale IPs from immediately re-entering every recovery pass.
 - Header-only peers may assist header verification but are not remembered as mining relay candidates; the app still requires at least one NODE_NETWORK/NODE_NETWORK_LIMITED peer.
 - Header confirmation diagnostics now say when a peer echoed the selected tip without newer headers. That normal response is distinguished from an empty/unproven response or a transport failure.
