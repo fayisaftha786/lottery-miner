@@ -83,8 +83,8 @@ internal class BitcoinP2pPeerAddressCache(
 
     /**
      * Evict a peer that failed transport or selected-chain verification and temporarily
-     * skip it during both cached and DNS-based discovery. Cooldown doubles for repeated
-     * failures within the active window and is capped; it is never a permanent ban.
+     * skip it during both cached and DNS-based discovery. Cooldown doubles for repeat
+     * failures within a 24-hour history window and is capped; it is never a permanent ban.
      *
      * Returns the persisted cooldown in milliseconds, or null if the address/state
      * could not be safely persisted. Callers should still apply an in-memory cooldown.
