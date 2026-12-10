@@ -93,4 +93,62 @@ class BitcoinP2pPeerAddressCacheTest {
         assertTrue(target.isDirectory)
         assertFalse(File(parent, "peers.txt.tmp").exists())
     }
+
+    @Test
+    fun failedPeerIsEvictedAndQuarantinedAcrossCacheInstancesUntilCooldownExpires() {
+        val file = File(temporaryFolder.newFolder(), "peers.txt")
+        var now = 1_000L
+        val cache = BitcoinP2pPeerAddressCache(file, nowMillis = { now })
+
+        assertTrue(cache.remember("8.8.8.8"))
+        assertTrue(cache.remember("1.1.1.1"))
+        assertEquals(120_000L, cache.markFailed("8.8.8.8"))
+
+        assertTrue(cache.isQuarantined("8.8.8.8"))
+        assertEquals(listOf("1.1.1.1"), cache.load().map { it.hostAddress })
+
+        // A new object models an app/process restart; quarantine is persisted on disk.
+        val afterRestart = BitcoinP2pPeerAddressCache(file, nowMillis = { now })
+        assertTrue(afterRestart.isQuarantined("8.8.8.8"))
+        assertEquals(listOf("1.1.1.1"), afterRestart.load().map { it.hostAddress })
+
+        now += 120_001L
+        assertFalse(afterRestart.isQuarantined("8.8.8.8"))
+        // Expiry permits DNS discovery again; it does not permanently ban the IP.
+    }
+
+    @Test
+    fun repeatedFailuresIncreaseCooldownAndSuccessfulHandshakeClearsIt() {
+        val file = File(temporaryFolder.newFolder(), "peers.txt")
+        var now = 10_000L
+        val cache = BitcoinP2pPeerAddressCache(file, nowMillis = { now })
+
+        assertEquals(120_000L, cache.markFailed("8.8.8.8"))
+        now += 1_000L
+        assertEquals(240_000L, cache.markFailed("8.8.8.8"))
+        now += 1_000L
+        assertEquals(480_000L, cache.markFailed("8.8.8.8"))
+        assertTrue(cache.isQuarantined("8.8.8.8"))
+
+        assertTrue(cache.remember("8.8.8.8"))
+        assertFalse(cache.isQuarantined("8.8.8.8"))
+        assertEquals(listOf("8.8.8.8"), cache.load().map { it.hostAddress })
+    }
+
+    @Test
+    fun malformedQuarantineEntriesAreIgnoredWithoutBlockingValidCacheEntries() {
+        val parent = temporaryFolder.newFolder()
+        val peers = File(parent, "peers.txt")
+        peers.writeText("8.8.8.8\n1.1.1.1\n")
+        File(parent, "peers.txt.cooldown").writeText(
+            "not-an-ip|1|9999999999999\n" +
+                "8.8.8.8|invalid|9999999999999\n" +
+                "1.1.1.1|2|1\n"
+        )
+        val cache = BitcoinP2pPeerAddressCache(peers, nowMillis = { 100L })
+
+        assertEquals(listOf("8.8.8.8", "1.1.1.1"), cache.load().map { it.hostAddress })
+        assertFalse(cache.isQuarantined("8.8.8.8"))
+        assertFalse(cache.isQuarantined("1.1.1.1"))
+    }
 }
