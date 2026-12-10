@@ -805,6 +805,22 @@ class MainActivity : AppCompatActivity() {
         }
         val miningAiUpdated = P2pSoloState.miningAiUpdatedAtMillis.takeIf { it > 0L }
             ?.let { df.format(java.util.Date(it)) } ?: "not yet updated"
+        val miningAiSnapshot = P2pSoloState.miningAiSnapshot
+        val reportNowMillis = System.currentTimeMillis()
+        val sessionStartMillis = P2pSoloState.sessionStartedAtMillis
+        val sessionEndMillis = P2pSoloState.sessionStoppedAtMillis.takeIf { it > 0L } ?: reportNowMillis
+        val sessionElapsedMillis = if (sessionStartMillis > 0L) {
+            (sessionEndMillis - sessionStartMillis).coerceAtLeast(0L)
+        } else 0L
+        val sessionAverageHps = if (sessionElapsedMillis > 0L) {
+            P2pSoloState.totalHashes.toDouble() * 1_000.0 / sessionElapsedMillis.toDouble()
+        } else 0.0
+        val currentCandidateId = if (candidateStarted) {
+            "${candidateProgress.candidateHeight}:${candidateProgress.candidateParentHash}:${candidateProgress.extraNonce}"
+        } else ""
+        val miningAiSnapshotAgeMillis = miningAiSnapshot?.let {
+            (android.os.SystemClock.elapsedRealtime() - it.sampledAtElapsedRealtimeMillis).coerceAtLeast(0L)
+        }
         val report = buildString {
             appendLine("LOTTERY MINER — REAL DEVICE VERIFICATION")
             appendLine("Generated: ${df.format(java.util.Date())}")
@@ -837,7 +853,11 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Header replay error: ${P2pSoloState.headerReplayError}")
             }
             appendLine("Persistent header journal: $headerJournalReport")
-            appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Current candidate scan cumulative-average hashrate: ${Util.fmtRate(P2pSoloState.hashrate)}")
+            appendLine("Session total SHA256d hashes: ${P2pSoloState.totalHashes}")
+            appendLine("Session wall-clock average hashrate: ${Util.fmtRate(sessionAverageHps)} over " +
+                "${String.format(Locale.US, "%.1f", sessionElapsedMillis / 1_000.0)} s " +
+                "(includes connection, sync, and safety-pause time)")
             appendLine("Best SHA256d hash this session: ${P2pSoloState.bestHashDisplay.ifBlank { "not measured" }}")
             if (P2pSoloState.bestHashDisplay.isNotBlank()) {
                 appendLine("Best observed hash difficulty (diff1-relative): ${String.format(Locale.US, "%.6g", P2pSoloState.bestHashDiff)}")
@@ -851,7 +871,29 @@ class MainActivity : AppCompatActivity() {
             appendLine("Candidate scan coverage: " + if (candidateStarted) {
                 "${candidateProgress.hashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}"
             } else "N/A · no candidate scan started")
-            appendLine("Mining AI opportunity context (latest sample updated: $miningAiUpdated): ${P2pSoloState.miningAiOpportunitySummary}")
+            if (miningAiSnapshot != null) {
+                appendLine(
+                    "Mining AI sample: candidateId=${miningAiSnapshot.sampledCandidateId} · " +
+                        "hashes=${miningAiSnapshot.sampledCandidateHashes} · " +
+                        "candidateElapsed=${String.format(Locale.US, "%.3f", miningAiSnapshot.sampledCandidateElapsedSeconds)} s · " +
+                        "sampleRate=${Util.fmtRate(miningAiSnapshot.sampledHashrateHps)} · " +
+                        "age=${miningAiSnapshotAgeMillis ?: 0L} ms"
+                )
+                when {
+                    !candidateStarted -> appendLine("AI/live candidate comparison: no active candidate snapshot available")
+                    miningAiSnapshot.sampledCandidateId != currentCandidateId ->
+                        appendLine("AI/live candidate comparison: DIFFERENT CANDIDATES · counters are not comparable")
+                    candidateProgress.hashes >= miningAiSnapshot.sampledCandidateHashes ->
+                        appendLine(
+                            "AI/live candidate comparison: SAME CANDIDATE · live=${candidateProgress.hashes} · " +
+                                "delta since AI sample=${candidateProgress.hashes - miningAiSnapshot.sampledCandidateHashes} hashes"
+                        )
+                    else -> appendLine("AI/live candidate comparison: COUNTER REGRESSION · investigate telemetry ordering")
+                }
+            } else {
+                appendLine("Mining AI sample: not yet available")
+            }
+            appendLine("Mining AI advisory context (snapshot updated: $miningAiUpdated): ${P2pSoloState.miningAiOpportunitySummary}")
             P2pSoloState.miningAiCoinbaseRewardSats?.let {
                 appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
             }
