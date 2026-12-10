@@ -7,7 +7,9 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import java.io.EOFException
 import java.io.File
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -36,6 +38,7 @@ class BitcoinP2pSoloEngine(
         // dozens of serial 10s+12s handshakes and drain the phone battery.
         private const val MAX_PEER_CONNECTION_ATTEMPTS = 24
         private const val MAX_CACHED_PEER_CONNECTION_ATTEMPTS = 4
+        private const val PEER_FAILURE_FALLBACK_COOLDOWN_MS = 120_000L
         private const val MAX_PEER_NETWORK_GROUPS = 12
         private const val NONCE_BATCH = 32_768
         private const val MAX_CACHED_BLOCKS = 8
@@ -72,6 +75,7 @@ class BitcoinP2pSoloEngine(
     private val peers = CopyOnWriteArrayList<BitcoinP2pPeer>()
     private val blockRelayPeers = ConcurrentHashMap.newKeySet<BitcoinP2pPeer>()
     private val peerAddressByConnection = ConcurrentHashMap<BitcoinP2pPeer, String>()
+    private val peerRetryAfterElapsedMs = ConcurrentHashMap<String, Long>()
     private val peerStartHeightByConnection = ConcurrentHashMap<BitcoinP2pPeer, Long>()
     private val readerThreads = CopyOnWriteArrayList<Thread>()
     private val heartbeatThreads = CopyOnWriteArrayList<Thread>()
@@ -682,6 +686,10 @@ class BitcoinP2pSoloEngine(
 
                 val addressKey = address.hostAddress ?: continue
                 if (!attemptedAddresses.add(addressKey)) continue
+                if (isPeerCoolingDown(addressKey)) {
+                    P2pSoloState.log(source + " peer " + addressKey + " skipped; failure cooldown is active")
+                    continue
+                }
                 val networkGroup = BitcoinP2pPeer.networkGroupKey(address)
                 // A failed first address releases the group so its next fallback
                 // can be tried. A successful peer reserves the group and cannot
@@ -695,8 +703,10 @@ class BitcoinP2pSoloEngine(
                     peers.add(peer)
                     peerAddressByConnection[peer] = handshake.peerAddress
                     peerStartHeightByConnection[peer] = handshake.peerStartHeight
+                    peerRetryAfterElapsedMs.remove(addressKey)
+                    peerRetryAfterElapsedMs.remove(handshake.peerAddress)
                     if (!peerAddressCache.remember(handshake.peerAddress)) {
-                        P2pSoloState.log("Peer cache update skipped; live DNS discovery remains available")
+                        P2pSoloState.log("Peer cache update skipped or cooldown cleanup failed; live DNS discovery remains available")
                     }
                     if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
                     P2pSoloState.peerCount = peers.size
@@ -712,10 +722,11 @@ class BitcoinP2pSoloEngine(
                     )
                 } catch (e: Exception) {
                     usedNetworkGroups.remove(networkGroup)
+                    val cooldownMs = markPeerFailed(addressKey, e)
                     peer.close()
                     P2pSoloState.log(
-                        source + " peer " + addressKey + " (" + networkGroup + ") failed: " +
-                            (e.message ?: e.javaClass.simpleName)
+                        source + " peer " + addressKey + " (" + networkGroup + ") failed; retry in " +
+                            (cooldownMs / 1_000L) + "s: " + (e.message ?: e.javaClass.simpleName)
                     )
                 }
             }
@@ -746,7 +757,7 @@ class BitcoinP2pSoloEngine(
                     (MAX_PEER_CONNECTION_ATTEMPTS - attempted) + " connection attempt(s)"
             )
             val remainingAttempts = MAX_PEER_CONNECTION_ATTEMPTS - attempted
-            val dnsCandidates = BitcoinP2pPeer.discoverCandidates(
+            val discoveredCandidates = BitcoinP2pPeer.discoverCandidates(
                 max = remainingAttempts,
                 maxNetworkGroups = minOf(
                     (MAX_PEER_NETWORK_GROUPS - usedNetworkGroups.size).coerceAtLeast(1),
@@ -754,10 +765,14 @@ class BitcoinP2pSoloEngine(
                 ),
                 maxPerNetworkGroup = 2
             )
+            val dnsCandidates = discoveredCandidates.filterNot { isPeerCoolingDown(it.hostAddress) }
+            val skippedCoolingDown = discoveredCandidates.size - dnsCandidates.size
             val dnsGroups = dnsCandidates.map { BitcoinP2pPeer.networkGroupKey(it) }.distinct().size
             P2pSoloState.log(
-                "DNS seed discovery produced " + dnsCandidates.size +
-                    " candidate address(es) across " + dnsGroups + " network group(s)"
+                "DNS seed discovery produced " + discoveredCandidates.size +
+                    " candidate address(es); skipped " + skippedCoolingDown +
+                    " quarantined endpoint(s); " + dnsCandidates.size +
+                    " remain across " + dnsGroups + " network group(s)"
             )
             attemptCandidates(dnsCandidates, "DNS")
         }
@@ -955,8 +970,13 @@ class BitcoinP2pSoloEngine(
                     chain = bestChain.forkCopy(),
                     locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(syncingChain) },
                     onProgress = { tip, count ->
+                        val progress = if (count == 0L) {
+                            "selected tip echoed; no newer headers"
+                        } else {
+                            count.toString() + " continuation header(s)"
+                        }
                         P2pSoloState.status = "Verifying peer ancestry: height " + tip.height +
-                            " (" + count + " continuation headers)"
+                            " (" + progress + ")"
                     },
                     onValidatedHeaders = { batch ->
                         waitForSyncSafety("Independent peer verification")
@@ -1001,8 +1021,13 @@ class BitcoinP2pSoloEngine(
                         chain = bestChain.forkCopy(),
                         locatorHashes = { syncingChain -> BitcoinP2pHeaderSynchronizer.selectedTipProofLocator(syncingChain) },
                         onProgress = { tip, count ->
+                            val progress = if (count == 0L) {
+                                "selected tip echoed; no newer headers"
+                            } else {
+                                count.toString() + " continuation header(s)"
+                            }
                             P2pSoloState.status = "Final quorum check: height " + tip.height +
-                                " (" + count + " continuation headers)"
+                                " (" + progress + ")"
                         },
                         onValidatedHeaders = { batch ->
                             waitForSyncSafety("Final peer-quorum confirmation")
@@ -1282,8 +1307,38 @@ class BitcoinP2pSoloEngine(
         }
     }
 
+    /** Record a bounded retry cooldown after a peer fails transport or chain verification. */
+    private fun markPeerFailed(address: String, failure: Throwable? = null): Long {
+        val persistedCooldown = peerAddressCache.markFailed(address)
+        val cooldownMs = persistedCooldown ?: PEER_FAILURE_FALLBACK_COOLDOWN_MS
+        peerRetryAfterElapsedMs[address] = SystemClock.elapsedRealtime() + cooldownMs
+        val category = when (failure) {
+            is SocketTimeoutException -> "timeout"
+            is SocketException, is EOFException -> "transport"
+            is CompetingHeaderBranchException -> "chain-ancestry"
+            null -> "peer-disconnected"
+            else -> "protocol-or-validation"
+        }
+        P2pSoloState.log(
+            "Peer endpoint " + address + " quarantined for " + (cooldownMs / 1_000L) +
+                "s (" + category + "); cached entry evicted and DNS retries will skip it during cooldown"
+        )
+        return cooldownMs
+    }
+
+    private fun isPeerCoolingDown(address: String): Boolean {
+        val retryAfter = peerRetryAfterElapsedMs[address]
+        if (retryAfter != null) {
+            if (SystemClock.elapsedRealtime() < retryAfter) return true
+            peerRetryAfterElapsedMs.remove(address, retryAfter)
+        }
+        return peerAddressCache.isQuarantined(address)
+    }
+
     /** Remove one socket and refresh connection-derived diagnostics atomically enough for UI snapshots. */
     private fun removePeer(peer: BitcoinP2pPeer) {
+        val failedAddress = peerAddressByConnection[peer]
+        if (failedAddress != null) markPeerFailed(failedAddress)
         try { peer.close() } catch (_: Exception) { }
         readerPeers.remove(peer)
         expectedPongs.remove(peer)
