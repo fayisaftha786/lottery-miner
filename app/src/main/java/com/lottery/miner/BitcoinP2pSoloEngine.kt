@@ -951,7 +951,7 @@ class BitcoinP2pSoloEngine(
                         break
                     }
                 }
-                removePeer(peer)
+                removePeer(peer, e)
                 P2pSoloState.headerHeight = resumeChain.tip().height
                 P2pSoloState.headerHash = resumeChain.tip().hashDisplay
                 P2pSoloState.log("Peer sync interrupted; retained " + resumeChain.tip().height +
@@ -1009,8 +1009,8 @@ class BitcoinP2pSoloEngine(
                 P2pSoloState.log("Independent peer verified selected chain ancestry at height " +
                     checkedTip.height)
             } catch (e: Exception) {
-                removePeer(peer)
-                P2pSoloState.log("Independent peer verification failed; peer removed: " +
+                removePeer(peer, e)
+                P2pSoloState.log("Independent peer verification failed; peer removed: "
                     (e.message ?: e.javaClass.simpleName))
             }
         }
@@ -1067,9 +1067,9 @@ class BitcoinP2pSoloEngine(
                     }
                     finalAgreement++
                 } catch (e: Exception) {
-                    removePeer(peer)
+                    removePeer(peer, e)
                     P2pSoloState.log(
-                        "Peer did not confirm the final selected tip: " +
+                        "Peer did not confirm the final selected tip: "
                             (e.message ?: e.javaClass.simpleName)
                     )
                 }
@@ -1186,7 +1186,7 @@ class BitcoinP2pSoloEngine(
                     )
                     return ReorgRecoveryResult(chosenChain, verifier, 2)
                 } catch (verificationFailure: Exception) {
-                    removePeer(verifier)
+                    removePeer(verifier, verificationFailure)
                     P2pSoloState.log(
                         "Reorg verifier did not confirm the same higher-work ancestry: " +
                             (verificationFailure.message ?: verificationFailure.javaClass.simpleName)
@@ -1321,9 +1321,18 @@ class BitcoinP2pSoloEngine(
     /** Record a bounded retry cooldown after a peer fails transport or chain verification. */
     private fun markPeerFailed(address: String, failure: Throwable? = null): Long {
         val nowElapsed = SystemClock.elapsedRealtime()
+        // Bound the session-only fallback map even when many DNS endpoints fail.
+        peerRetryAfterElapsedMs.entries.forEach { entry ->
+            if (entry.value <= nowElapsed) peerRetryAfterElapsedMs.remove(entry.key, entry.value)
+        }
         val existingRetryAfter = peerRetryAfterElapsedMs[address]
         if (existingRetryAfter != null && existingRetryAfter > nowElapsed) {
             return existingRetryAfter - nowElapsed
+        }
+        if (peerRetryAfterElapsedMs.size >= 128) {
+            peerRetryAfterElapsedMs.entries.minByOrNull { it.value }?.let { oldest ->
+                peerRetryAfterElapsedMs.remove(oldest.key, oldest.value)
+            }
         }
         val persistedCooldown = peerAddressCache.markFailed(address)
         val cooldownMs = persistedCooldown ?: PEER_FAILURE_FALLBACK_COOLDOWN_MS
@@ -1353,9 +1362,9 @@ class BitcoinP2pSoloEngine(
     }
 
     /** Remove one socket and refresh connection-derived diagnostics atomically enough for UI snapshots. */
-    private fun removePeer(peer: BitcoinP2pPeer) {
+    private fun removePeer(peer: BitcoinP2pPeer, failure: Throwable? = null) {
         val failedAddress = peerAddressByConnection[peer]
-        if (failedAddress != null) markPeerFailed(failedAddress)
+        if (failedAddress != null) markPeerFailed(failedAddress, failure)
         try { peer.close() } catch (_: Exception) { }
         readerPeers.remove(peer)
         expectedPongs.remove(peer)
@@ -1638,7 +1647,7 @@ class BitcoinP2pSoloEngine(
                 // Quiet peers are not automatically disconnected.
             } catch (e: Exception) {
                 if (running.get()) P2pSoloState.log("Peer " + index + " disconnected/invalid: " + e.message)
-                removePeer(peer)
+                removePeer(peer, e)
                 if (e is CompetingHeaderBranchException) {
                     quorumLost.set(true)
                     tipChanged.set(true)
