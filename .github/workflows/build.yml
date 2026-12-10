@@ -182,15 +182,24 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
+          QA_KEYSTORE="$RUNNER_TEMP/lottery-miner-qa-debug.keystore"
           test -f "$APK"
-          test -f "$DEBUG_KEYSTORE"
+          # Hosted runners are ephemeral and may not have Gradle's default debug key yet.
+          keytool -genkeypair -noprompt -keystore "$QA_KEYSTORE" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
           TMP_DIR=$(mktemp -d)
-          trap 'rm -rf "$TMP_DIR"' EXIT
+          trap 'rm -rf "$TMP_DIR" "$QA_KEYSTORE"' EXIT
+          echo "Aligning uncompressed native libraries to 16 KB boundaries"
           "$ZIPALIGN" -P 16 -f 4 "$APK" "$TMP_DIR/app-debug-aligned.apk"
-          "$APKSIGNER" sign --ks "$DEBUG_KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$TMP_DIR/app-debug-aligned-signed.apk" "$TMP_DIR/app-debug-aligned.apk"
+          "$ZIPALIGN" -c -P 16 -v 4 "$TMP_DIR/app-debug-aligned.apk"
+          echo "Signing the aligned QA APK with an ephemeral QA-only key"
+          "$APKSIGNER" sign --ks "$QA_KEYSTORE" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --out "$TMP_DIR/app-debug-aligned-signed.apk" "$TMP_DIR/app-debug-aligned.apk"
+          test -s "$TMP_DIR/app-debug-aligned-signed.apk"
           mv "$TMP_DIR/app-debug-aligned-signed.apk" "$APK"
-
       - name: Verify debug APK signature, 16 KB alignment, and native ABI libraries
         run: |
           set -euo pipefail
