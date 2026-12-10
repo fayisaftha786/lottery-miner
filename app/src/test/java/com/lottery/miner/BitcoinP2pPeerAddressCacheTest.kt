@@ -136,6 +136,25 @@ class BitcoinP2pPeerAddressCacheTest {
     }
 
     @Test
+    fun repeatedFailureCooldownIsCapped() {
+        val file = File(temporaryFolder.newFolder(), "peers.txt")
+        var now = 50_000L
+        val cache = BitcoinP2pPeerAddressCache(
+            file = file,
+            failureCooldownMaxMs = 300_000L,
+            nowMillis = { now }
+        )
+
+        assertEquals(120_000L, cache.markFailed("8.8.8.8"))
+        now += 1L
+        assertEquals(240_000L, cache.markFailed("8.8.8.8"))
+        now += 1L
+        assertEquals(300_000L, cache.markFailed("8.8.8.8"))
+        now += 1L
+        assertEquals(300_000L, cache.markFailed("8.8.8.8"))
+    }
+
+    @Test
     fun malformedQuarantineEntriesAreIgnoredWithoutBlockingValidCacheEntries() {
         val parent = temporaryFolder.newFolder()
         val peers = File(parent, "peers.txt")
