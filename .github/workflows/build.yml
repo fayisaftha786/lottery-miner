@@ -188,13 +188,7 @@ jobs:
           TMP_DIR=$(mktemp -d)
           trap 'rm -rf "$TMP_DIR"' EXIT
           "$ZIPALIGN" -P 16 -f 4 "$APK" "$TMP_DIR/app-debug-aligned.apk"
-          "$APKSIGNER" sign \\
-            --ks "$DEBUG_KEYSTORE" \\
-            --ks-key-alias androiddebugkey \\
-            --ks-pass pass:android \\
-            --key-pass pass:android \\
-            --out "$TMP_DIR/app-debug-aligned-signed.apk" \\
-            "$TMP_DIR/app-debug-aligned.apk"
+          "$APKSIGNER" sign --ks "$DEBUG_KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$TMP_DIR/app-debug-aligned-signed.apk" "$TMP_DIR/app-debug-aligned.apk"
           mv "$TMP_DIR/app-debug-aligned-signed.apk" "$APK"
 
       - name: Verify debug APK signature, 16 KB alignment, and native ABI libraries
