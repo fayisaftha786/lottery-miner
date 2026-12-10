@@ -176,13 +176,53 @@ jobs:
       - name: Assemble installable debug test APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Verify debug APK signature and native ABI libraries
+      - name: Align and re-sign QA APK for 16 KB page-size devices
         run: |
+          set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
           test -f "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libminercore.so'
-          unzip -l "$APK" | grep -q 'lib/x86_64/libminercore.so'
+          test -f "$DEBUG_KEYSTORE"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          "$ZIPALIGN" -P 16 -f 4 "$APK" "$TMP_DIR/app-debug-aligned.apk"
+          "$APKSIGNER" sign \\
+            --ks "$DEBUG_KEYSTORE" \\
+            --ks-key-alias androiddebugkey \\
+            --ks-pass pass:android \\
+            --key-pass pass:android \\
+            --out "$TMP_DIR/app-debug-aligned-signed.apk" \\
+            "$TMP_DIR/app-debug-aligned.apk"
+          mv "$TMP_DIR/app-debug-aligned-signed.apk" "$APK"
+
+      - name: Verify debug APK signature, 16 KB alignment, and native ABI libraries
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          READELF="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -f "$APK"
+          "$APKSIGNER" verify --verbose "$APK"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          for ABI in arm64-v8a x86_64; do
+            unzip -l "$APK" | grep -q "lib/$ABI/libminercore.so"
+            LIB="$TMP_DIR/libminercore-$ABI.so"
+            unzip -p "$APK" "lib/$ABI/libminercore.so" > "$LIB"
+            test -s "$LIB"
+            ALIGNMENTS=$("$READELF" -lW "$LIB" | awk '$1 == "LOAD" { print $NF }')
+            test -n "$ALIGNMENTS"
+            while IFS= read -r ALIGN; do
+              if (( ALIGN < 0x4000 )); then
+                echo "16 KB ELF alignment failure in debug APK: $ABI LOAD segment is $ALIGN"
+                exit 1
+              fi
+            done <<< "$ALIGNMENTS"
+          done
+          "$ZIPALIGN" -c -P 16 -v 4 "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
