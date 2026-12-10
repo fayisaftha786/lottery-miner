@@ -9,23 +9,49 @@ import java.net.InetAddress
  *
  * Entries are hints only. Every cached address must still complete a fresh handshake,
  * pass network-group diversity checks, and prove the selected header chain before mining.
+ *
+ * Failed endpoints are temporarily quarantined in a separate, bounded sidecar file.
+ * This prevents a dead/stale address from being selected at the front of every recovery
+ * pass, while allowing it back into service after its cooldown expires.
  */
 internal class BitcoinP2pPeerAddressCache(
     private val file: File,
     private val maxEntries: Int = 8,
-    private val maxReadLines: Int = 32
+    private val maxReadLines: Int = 32,
+    private val failureCooldownBaseMs: Long = DEFAULT_FAILURE_COOLDOWN_MS,
+    private val failureCooldownMaxMs: Long = DEFAULT_MAX_FAILURE_COOLDOWN_MS,
+    private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
+    companion object {
+        const val DEFAULT_FAILURE_COOLDOWN_MS = 120_000L
+        const val DEFAULT_MAX_FAILURE_COOLDOWN_MS = 1_800_000L
+        private const val MAX_FAILURE_COUNT = 8
+    }
+
+    private data class FailureWindow(
+        val failureCount: Int,
+        val retryAfterEpochMs: Long
+    )
+
+    private val quarantineFile: File
+        get() = File(file.parentFile, file.name + ".cooldown")
+
     init {
         require(maxEntries in 1..32)
         require(maxReadLines in 1..128)
+        require(failureCooldownBaseMs in 1L..failureCooldownMaxMs)
+        require(failureCooldownMaxMs <= 24L * 60L * 60L * 1_000L)
     }
 
+    @Synchronized
     fun load(): List<InetAddress> {
         if (!file.isFile) return emptyList()
+        val quarantined = readActiveQuarantines().keys
         return try {
             file.useLines { lines ->
                 lines.take(maxReadLines)
                     .mapNotNull(::parseLiteralAddress)
+                    .filterNot { it.hostAddress in quarantined }
                     .distinctBy { it.hostAddress }
                     .take(maxEntries)
                     .toList()
@@ -36,8 +62,8 @@ internal class BitcoinP2pPeerAddressCache(
     }
 
     /**
-     * Remember a successful handshake endpoint. Returns false for invalid addresses
-     * or an unavailable cache file; failure never blocks DNS-based peer discovery.
+     * Remember a successful handshake endpoint. A successful handshake clears any
+     * prior cooldown. Failure never blocks DNS-based peer discovery.
      */
     @Synchronized
     fun remember(address: String): Boolean {
@@ -46,17 +72,112 @@ internal class BitcoinP2pPeerAddressCache(
             .distinct()
             .take(maxEntries)
 
-        val parent = file.parentFile ?: return false
+        if (!writeLinesAtomically(file, updated)) return false
+
+        val failures = readActiveQuarantines()
+        failures.remove(parsed.hostAddress)
+        return writeQuarantines(failures)
+    }
+
+    /**
+     * Evict a peer that failed transport or selected-chain verification and temporarily
+     * skip it during both cached and DNS-based discovery. Cooldown doubles for repeated
+     * failures within the active window and is capped; it is never a permanent ban.
+     *
+     * Returns the persisted cooldown in milliseconds, or null if the address/state
+     * could not be safely persisted. Callers should still apply an in-memory cooldown.
+     */
+    @Synchronized
+    fun markFailed(address: String): Long? {
+        val parsed = parseLiteralAddress(address) ?: return null
+        val key = parsed.hostAddress
+        val now = nowMillis()
+        val failures = readActiveQuarantines()
+        val previous = failures.remove(key)
+        val count = ((previous?.failureCount ?: 0) + 1).coerceAtMost(MAX_FAILURE_COUNT)
+        val multiplier = 1L shl (count - 1)
+        val cooldown = (failureCooldownBaseMs * multiplier).coerceAtMost(failureCooldownMaxMs)
+        failures[key] = FailureWindow(count, now + cooldown)
+
+        if (!writeQuarantines(failures)) return null
+
+        // The sidecar is authoritative for exclusion; cache eviction also makes the
+        // main peer list self-cleaning for older app versions that do not read it.
+        val retained = readCachedAddressStrings().filterNot { it == key }
+        writeLinesAtomically(file, retained)
+        return cooldown
+    }
+
+    @Synchronized
+    fun isQuarantined(address: String): Boolean {
+        val parsed = parseLiteralAddress(address) ?: return false
+        return readActiveQuarantines().containsKey(parsed.hostAddress)
+    }
+
+    private fun readCachedAddressStrings(): List<String> {
+        if (!file.isFile) return emptyList()
+        return try {
+            file.useLines { lines ->
+                lines.take(maxReadLines)
+                    .mapNotNull(::parseLiteralAddress)
+                    .map { it.hostAddress }
+                    .distinct()
+                    .take(maxEntries)
+                    .toList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun readActiveQuarantines(): LinkedHashMap<String, FailureWindow> {
+        val result = LinkedHashMap<String, FailureWindow>()
+        val source = quarantineFile
+        if (!source.isFile) return result
+        val now = nowMillis()
+        try {
+            source.useLines { lines ->
+                lines.take(maxReadLines).forEach { line ->
+                    val fields = line.trim().split('|')
+                    if (fields.size != 3) return@forEach
+                    val address = parseLiteralAddress(fields[0]) ?: return@forEach
+                    val count = fields[1].toIntOrNull()
+                        ?.takeIf { it in 1..MAX_FAILURE_COUNT } ?: return@forEach
+                    val retryAfter = fields[2].toLongOrNull()
+                        ?.takeIf { it > now } ?: return@forEach
+                    result[address.hostAddress] = FailureWindow(count, retryAfter)
+                }
+            }
+        } catch (_: Exception) {
+            return LinkedHashMap()
+        }
+        return result
+    }
+
+    private fun writeQuarantines(entries: LinkedHashMap<String, FailureWindow>): Boolean {
+        val lines = entries.entries
+            .toList()
+            .takeLast(maxReadLines)
+            .map { (address, window) ->
+                "$address|${window.failureCount}|${window.retryAfterEpochMs}"
+            }
+        return writeLinesAtomically(quarantineFile, lines)
+    }
+
+    private fun writeLinesAtomically(target: File, lines: List<String>): Boolean {
+        if (lines.isEmpty()) {
+            return !target.exists() || target.delete()
+        }
+        val parent = target.parentFile ?: return false
         if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) return false
-        val temporary = File(parent, file.name + ".tmp")
+        val temporary = File(parent, target.name + ".tmp")
         return try {
             FileOutputStream(temporary).use { output ->
-                output.write(updated.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
+                output.write(lines.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            // On Android's app-private filesystem rename is an atomic same-filesystem
-            // replacement. If it fails, retain the old cache and fall back to DNS.
-            if (temporary.renameTo(file)) {
+            // Atomic same-filesystem replacement on Android's app-private filesystem.
+            if (temporary.renameTo(target)) {
                 true
             } else {
                 temporary.delete()
