@@ -54,7 +54,7 @@ android {
         debug {
             // Side-loadable QA package: do not collide with an existing production/debug
             // install or require uninstalling it (which would erase app-private state).
-            applicationIdSuffix = ".v310test"
+            applicationIdSuffix = ".v311test"
             versionNameSuffix = "-test"
         }
         release {
