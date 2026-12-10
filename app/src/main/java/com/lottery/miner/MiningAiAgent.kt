@@ -74,7 +74,13 @@ internal data class MiningAiDecision(
     val coinbaseRewardSats: Long?,
     val feeOpportunityStatus: String,
     val candidateChainStatus: String,
-    val opportunitySummary: String
+    val opportunitySummary: String,
+    /** Exact candidate-local values captured when this decision was evaluated. */
+    val sampledCandidateId: String,
+    val sampledCandidateHashes: Long,
+    val sampledCandidateElapsedSeconds: Double,
+    val sampledAtElapsedRealtimeMillis: Long,
+    val sampledHashrateHps: Double
 )
 
 /**
@@ -135,7 +141,9 @@ internal class MiningAiAgent(
         require(input.safetyWorkerLimit in 0..8)
         require(input.currentWorkerCount in 0..8)
         require(input.hashrateHps.isFinite() && input.hashrateHps >= 0.0)
-        require(input.candidateHashes >= 0L)
+        require(input.candidateHashes in 0L..NonceLanes.NONCE_SPACE) {
+            "candidate hash counter is outside the uint32 nonce domain"
+        }
         require(input.candidateElapsedSeconds.isFinite() && input.candidateElapsedSeconds >= 0.0)
         require(input.connectedPeers >= 0 && input.blockServingPeers >= 0)
         require(input.templateFeesSats >= 0L)
@@ -519,7 +527,12 @@ internal class MiningAiAgent(
             coinbaseRewardSats = input.coinbaseRewardSats,
             feeOpportunityStatus = feeStatus,
             candidateChainStatus = chainStatus,
-            opportunitySummary = opportunitySummary
+            opportunitySummary = opportunitySummary,
+            sampledCandidateId = input.candidateId,
+            sampledCandidateHashes = input.candidateHashes,
+            sampledCandidateElapsedSeconds = input.candidateElapsedSeconds,
+            sampledAtElapsedRealtimeMillis = input.elapsedRealtimeMillis,
+            sampledHashrateHps = input.hashrateHps
         )
     }
 
