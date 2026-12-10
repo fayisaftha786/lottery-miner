@@ -703,12 +703,23 @@ class BitcoinP2pSoloEngine(
                     peers.add(peer)
                     peerAddressByConnection[peer] = handshake.peerAddress
                     peerStartHeightByConnection[peer] = handshake.peerStartHeight
-                    peerRetryAfterElapsedMs.remove(addressKey)
-                    peerRetryAfterElapsedMs.remove(handshake.peerAddress)
-                    if (!peerAddressCache.remember(handshake.peerAddress)) {
-                        P2pSoloState.log("Peer cache update skipped or cooldown cleanup failed; live DNS discovery remains available")
+                    if (handshake.supportsBlockServing) {
+                        peerRetryAfterElapsedMs.remove(addressKey)
+                        peerRetryAfterElapsedMs.remove(handshake.peerAddress)
+                        if (!peerAddressCache.remember(handshake.peerAddress)) {
+                            P2pSoloState.log("Peer cache update skipped or cooldown cleanup failed; live DNS discovery remains available")
+                        }
+                        blockRelayPeers.add(peer)
+                    } else {
+                        // Header-only peers may help ancestry checks, but must not be
+                        // selected repeatedly as the only remembered peers on recovery.
+                        markPeerFailed(
+                            handshake.peerAddress,
+                            IllegalStateException("peer lacks block-serving service capability")
+                        )
+                        P2pSoloState.log("Peer " + handshake.peerAddress +
+                            " can serve headers but is not a NODE_NETWORK/NODE_NETWORK_LIMITED block relay")
                     }
-                    if (handshake.supportsBlockServing) blockRelayPeers.add(peer)
                     P2pSoloState.peerCount = peers.size
                     P2pSoloState.blockRelayPeerCount = blockRelayPeers.size
                     P2pSoloState.peerAddresses = peerAddressByConnection.values.sorted().joinToString()
@@ -1309,14 +1320,20 @@ class BitcoinP2pSoloEngine(
 
     /** Record a bounded retry cooldown after a peer fails transport or chain verification. */
     private fun markPeerFailed(address: String, failure: Throwable? = null): Long {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val existingRetryAfter = peerRetryAfterElapsedMs[address]
+        if (existingRetryAfter != null && existingRetryAfter > nowElapsed) {
+            return existingRetryAfter - nowElapsed
+        }
         val persistedCooldown = peerAddressCache.markFailed(address)
         val cooldownMs = persistedCooldown ?: PEER_FAILURE_FALLBACK_COOLDOWN_MS
-        peerRetryAfterElapsedMs[address] = SystemClock.elapsedRealtime() + cooldownMs
-        val category = when (failure) {
-            is SocketTimeoutException -> "timeout"
-            is SocketException, is EOFException -> "transport"
-            is CompetingHeaderBranchException -> "chain-ancestry"
-            null -> "peer-disconnected"
+        peerRetryAfterElapsedMs[address] = nowElapsed + cooldownMs
+        val category = when {
+            failure?.message?.contains("block-serving", ignoreCase = true) == true -> "service-capability"
+            failure is SocketTimeoutException -> "timeout"
+            failure is SocketException || failure is EOFException -> "transport"
+            failure is CompetingHeaderBranchException -> "chain-ancestry"
+            failure == null -> "peer-disconnected"
             else -> "protocol-or-validation"
         }
         P2pSoloState.log(
