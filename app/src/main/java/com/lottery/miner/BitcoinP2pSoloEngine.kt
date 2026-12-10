@@ -1774,6 +1774,8 @@ class BitcoinP2pSoloEngine(
         P2pSoloState.miningAiCandidateChainStatus = decision.candidateChainStatus
         P2pSoloState.miningAiOpportunitySummary = decision.opportunitySummary
         P2pSoloState.miningAiUpdatedAtMillis = System.currentTimeMillis()
+        // Publish the immutable sample only after its individual UI fields have been updated.
+        P2pSoloState.miningAiSnapshot = decision
         val signature = listOf(
             decision.state,
             decision.action,
