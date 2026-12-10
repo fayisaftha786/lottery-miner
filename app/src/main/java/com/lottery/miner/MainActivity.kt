@@ -828,6 +828,11 @@ class MainActivity : AppCompatActivity() {
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
             appendLine("CPU cores: ${Runtime.getRuntime().availableProcessors()}")
+            appendLine("Active SHA256d backend: " + when (P2pSoloState.nativeSha2HardwareEnabled) {
+                true -> "ARM SHA2 hardware acceleration ON (runtime self-test passed)"
+                false -> "portable scalar SHA256 fallback (runtime self-test passed)"
+                null -> "not initialized in this session"
+            })
             appendLine("Wallet (masked): $maskedAddress")
             appendLine("Mode: Direct Bitcoin Mainnet P2P; no pool/Gateway")
             appendLine("P2P session lifecycle: ${P2pSoloState.sessionLifecycle}")
