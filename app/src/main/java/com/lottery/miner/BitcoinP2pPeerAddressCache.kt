@@ -103,13 +103,9 @@ internal class BitcoinP2pPeerAddressCache(
         // degraded case the engine applies a session-only cooldown, and DNS can still
         // rediscover the endpoint later; do not keep a failed address at the cache head.
         val retained = readCachedAddressStrings().filterNot { it == key }
-        val cacheEvicted = writeLinesAtomically(file, retained)
-        val quarantinePersisted = writeQuarantines(failures)
-        return cooldown.takeIf { quarantinePersisted } ?: run {
-            // A failed cache write is also visible to the caller as a persistence
-            // failure; its in-memory cooldown remains active for this process.
-            if (cacheEvicted) null else null
-        }
+        writeLinesAtomically(file, retained)
+        // A null result tells the engine to use its session-only fallback cooldown.
+        return cooldown.takeIf { writeQuarantines(failures) }
     }
 
     @Synchronized
