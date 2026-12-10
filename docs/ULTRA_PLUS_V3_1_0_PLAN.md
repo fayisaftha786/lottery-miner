@@ -89,6 +89,7 @@ A zero continuation-header count is not itself a peer failure: a peer can echo t
 - Clear the cooldown after a successful block-serving handshake.
 - Keep the independent selected-tip quorum, network-prefix grouping, full header proof-of-work/contextual checks, final exact-tip reconfirmation, and block-serving requirement unchanged.
 - Give the v3.1.1 QA app a new package ID to avoid debug-key upgrade conflicts; allow a one-way v3.1.0 QA backup import and test it.
+- Reject a full 2,000-header response that provides no new validated headers, while permitting short selected-tip echo responses. This prevents a broken peer from causing an unbounded sync loop on the same locator.
 
 ## v3.1.1 acceptance tests
 
@@ -98,7 +99,7 @@ A zero continuation-header count is not itself a peer failure: a peer can echo t
 4. Repeated failures apply bounded exponential cooldown; a successful handshake clears the quarantine.
 5. Malformed quarantine records do not suppress valid addresses.
 6. Failed and header-only peers do not become remembered block-relay candidates.
-7. A successful peer tip echo with no newer headers remains valid evidence only when it contains the required selected-tip proof; an empty response still cannot pass quorum.
+7. A successful short peer tip echo with no newer headers remains valid evidence only when it contains the required selected-tip proof; an empty response still cannot pass quorum. A full 2,000-header batch with zero continuation headers is rejected as no progress.
 8. No work resumes with fewer than two independently confirmed peers or without a block-serving peer.
 9. v3.1.0-test backup is accepted by v3.1.1-test; reverse migration to v3.1.0-test or production stays rejected.
 
