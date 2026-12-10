@@ -33,9 +33,10 @@ internal object AppDataBackup {
     private val PREVIOUS_QA_PACKAGE_NAMES = setOf(
         "com.lottery.miner.v306test",
         "com.lottery.miner.v307test",
-        "com.lottery.miner.v308test"
+        "com.lottery.miner.v308test",
+        "com.lottery.miner.v310test"
     )
-    private const val QA_PACKAGE_NAME = "com.lottery.miner.v310test"
+    private const val QA_PACKAGE_NAME = "com.lottery.miner.v311test"
     private const val MAX_HEADER_BYTES = BitcoinHeaderStore.MAX_STORED_HEADERS * BitcoinHeaderStore.HEADER_BYTES
     private const val MAX_JSON_BYTES = 2L * 1024L * 1024L
     private const val MAX_MANIFEST_BYTES = 64L * 1024L
