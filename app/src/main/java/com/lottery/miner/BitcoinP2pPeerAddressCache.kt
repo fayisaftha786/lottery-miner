@@ -99,13 +99,17 @@ internal class BitcoinP2pPeerAddressCache(
         val cooldown = (failureCooldownBaseMs * multiplier).coerceAtMost(failureCooldownMaxMs)
         failures[key] = FailureWindow(count, now + cooldown)
 
-        if (!writeQuarantines(failures)) return null
-
-        // The sidecar is authoritative for exclusion; cache eviction also makes the
-        // main peer list self-cleaning for older app versions that do not read it.
+        // Evict the old cache hint even if the sidecar cannot be written. In that
+        // degraded case the engine applies a session-only cooldown, and DNS can still
+        // rediscover the endpoint later; do not keep a failed address at the cache head.
         val retained = readCachedAddressStrings().filterNot { it == key }
-        writeLinesAtomically(file, retained)
-        return cooldown
+        val cacheEvicted = writeLinesAtomically(file, retained)
+        val quarantinePersisted = writeQuarantines(failures)
+        return cooldown.takeIf { quarantinePersisted } ?: run {
+            // A failed cache write is also visible to the caller as a persistence
+            // failure; its in-memory cooldown remains active for this process.
+            if (cacheEvicted) null else null
+        }
     }
 
     @Synchronized
