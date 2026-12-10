@@ -893,35 +893,44 @@ class MainActivity : AppCompatActivity() {
             } else {
                 appendLine("Mining AI sample: not yet available")
             }
-            appendLine("Mining AI advisory context (snapshot updated: $miningAiUpdated): ${P2pSoloState.miningAiOpportunitySummary}")
-            P2pSoloState.miningAiCoinbaseRewardSats?.let {
+            appendLine(
+                "Mining AI advisory context (snapshot updated: $miningAiUpdated): " +
+                    (miningAiSnapshot?.opportunitySummary ?: "Waiting for live mining telemetry")
+            )
+            miningAiSnapshot?.coinbaseRewardSats?.let {
                 appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
             }
-            appendLine("Mining AI candidate-chain status: ${P2pSoloState.miningAiCandidateChainStatus}")
-            appendLine("Mining AI fee opportunity: ${P2pSoloState.miningAiFeeOpportunityStatus}")
-            P2pSoloState.miningAiEstimatedNetworkHashrateHps?.let {
+            miningAiSnapshot?.candidateChainStatus?.let {
+                appendLine("Mining AI candidate-chain status: $it")
+            }
+            miningAiSnapshot?.feeOpportunityStatus?.let {
+                appendLine("Mining AI fee opportunity: $it")
+            }
+            miningAiSnapshot?.estimatedNetworkHashrateHps?.let {
                 appendLine("Difficulty-derived target-equivalent network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
             }
-            P2pSoloState.miningAiEstimatedDeviceSharePercent?.let {
+            miningAiSnapshot?.estimatedDeviceSharePercent?.let {
                 appendLine("Estimated device share of network hashrate: ${String.format(Locale.US, "%.4e%%", it)}")
             }
-            P2pSoloState.miningAiExpectedBlocksPerDay?.let {
+            miningAiSnapshot?.expectedBlocksPerDay?.let {
                 appendLine("Expected blocks/day at current target and rate: ${String.format(Locale.US, "%.4e", it)} (statistical)")
             }
-            P2pSoloState.miningAiTargetDifficulty?.let {
+            miningAiSnapshot?.targetDifficulty?.let {
                 appendLine("AI target difficulty: ${String.format(Locale.US, "%.6g", it)}")
             }
-            P2pSoloState.miningAiCandidateBestHashDifficulty?.let {
+            miningAiSnapshot?.candidateBestHashDifficulty?.let {
                 appendLine("AI best hash in current candidate (diff1-relative): ${String.format(Locale.US, "%.6g", it)} (telemetry only)")
             }
-            appendLine("AI adaptive worker measurement: phase=${P2pSoloState.miningAiMeasurementPhase} · samples=${P2pSoloState.miningAiMeasurementSampleCount}")
-            P2pSoloState.miningAiMeasuredBestWorkerCount?.let { workers ->
-                val rate = P2pSoloState.miningAiMeasuredBestHashrateHps
-                appendLine("AI best measured worker configuration: $workers worker(s)" +
-                    (rate?.let { " · ${Util.fmtRate(it)}" } ?: ""))
-            }
-            P2pSoloState.miningAiPendingWorkerCount?.let {
-                appendLine("AI next worker trial: $it worker(s) on a new candidate")
+            miningAiSnapshot?.let { snapshot ->
+                appendLine("AI adaptive worker measurement: phase=${snapshot.measurementPhase} · samples=${snapshot.measurementSampleCount}")
+                snapshot.measuredBestWorkerCount?.let { workers ->
+                    val rate = snapshot.measuredBestHashrateHps
+                    appendLine("AI best measured worker configuration: $workers worker(s)" +
+                        (rate?.let { " · ${Util.fmtRate(it)}" } ?: ""))
+                }
+                snapshot.pendingWorkerCount?.let {
+                    appendLine("AI next worker trial: $it worker(s) on a new candidate")
+                }
             }
             appendLine("Last/current candidate hashes: ${candidateProgress.hashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
