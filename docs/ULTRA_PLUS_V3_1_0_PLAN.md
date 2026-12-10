@@ -68,3 +68,38 @@ Deliver one coherent reliability update after the v3.0.8 real-device reports. Th
 - Do not bypass carrier/router/firewall restrictions on outbound TCP/8333.
 - Do not claim full-node validation: the direct-P2P engine remains a header-chain verifier and coinbase-only candidate builder, not a full UTXO/script-validating node.
 - Do not change Bitcoin consensus, Mainnet difficulty, subsidy, or payout rules.
+
+
+---
+
+# v3.1.1 follow-up — persistent peer-failure rotation
+
+## Device finding
+
+The v3.1.0 device report showed the same previously handshaken numeric endpoints being attempted before DNS discovery on repeated recovery passes. During independent selected-tip verification, a peer then failed with a transport error such as Broken pipe. The engine closed and removed the live socket, but the endpoint remained in the persistent handshake cache. The next recovery pass could therefore select the same endpoint again.
+
+A zero continuation-header count is not itself a peer failure: a peer can echo the selected tip and return no newer headers. Diagnostics now state this as “selected tip echoed; no newer headers”.
+
+## v3.1.1 changes
+
+- Add a bounded, app-private quarantine sidecar for failed endpoints. It persists through process restarts and is separate from the trusted header journal.
+- Evict failed endpoints from the successful-handshake cache and filter them from DNS results while the cooldown is active.
+- Start cooldown at two minutes, double it for repeated failures within the active window, and cap it at 30 minutes. Expiry permits rediscovery; this is not a permanent ban.
+- Apply the same temporary exclusion to peers that do not advertise NODE_NETWORK or NODE_NETWORK_LIMITED. They may still assist header ancestry checks in the current session but are not remembered as usable block-relay candidates.
+- Clear the cooldown after a successful block-serving handshake.
+- Keep the independent selected-tip quorum, network-prefix grouping, full header proof-of-work/contextual checks, final exact-tip reconfirmation, and block-serving requirement unchanged.
+- Give the v3.1.1 QA app a new package ID to avoid debug-key upgrade conflicts; allow a one-way v3.1.0 QA backup import and test it.
+
+## v3.1.1 acceptance tests
+
+1. A failed cached endpoint is removed from the cache and is absent from load() during cooldown.
+2. A newly constructed cache object still observes the quarantine, proving process-restart persistence.
+3. Expired quarantine permits a later DNS result to be attempted again.
+4. Repeated failures apply bounded exponential cooldown; a successful handshake clears the quarantine.
+5. Malformed quarantine records do not suppress valid addresses.
+6. Failed and header-only peers do not become remembered block-relay candidates.
+7. A successful peer tip echo with no newer headers remains valid evidence only when it contains the required selected-tip proof; an empty response still cannot pass quorum.
+8. No work resumes with fewer than two independently confirmed peers or without a block-serving peer.
+9. v3.1.0-test backup is accepted by v3.1.1-test; reverse migration to v3.1.0-test or production stays rejected.
+
+The CI build and unit tests do not replace a real-device TCP/8333 retest. Mobile-carrier restrictions, current peer uptime, device thermal behavior, and actual mining progress must still be confirmed on the phone after installing the v3.1.1 QA APK.
