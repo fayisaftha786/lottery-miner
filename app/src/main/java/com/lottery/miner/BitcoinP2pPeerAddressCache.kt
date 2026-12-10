@@ -26,6 +26,7 @@ internal class BitcoinP2pPeerAddressCache(
         const val DEFAULT_FAILURE_COOLDOWN_MS = 120_000L
         const val DEFAULT_MAX_FAILURE_COOLDOWN_MS = 1_800_000L
         private const val MAX_FAILURE_COUNT = 8
+        private const val FAILURE_HISTORY_RETENTION_MS = 24L * 60L * 60L * 1_000L
     }
 
     private data class FailureWindow(
@@ -46,7 +47,8 @@ internal class BitcoinP2pPeerAddressCache(
     @Synchronized
     fun load(): List<InetAddress> {
         if (!file.isFile) return emptyList()
-        val quarantined = readActiveQuarantines().keys
+        val now = nowMillis()
+        val quarantined = readQuarantineRecords().filterValues { it.retryAfterEpochMs > now }.keys
         return try {
             file.useLines { lines ->
                 lines.take(maxReadLines)
@@ -74,7 +76,7 @@ internal class BitcoinP2pPeerAddressCache(
 
         if (!writeLinesAtomically(file, updated)) return false
 
-        val failures = readActiveQuarantines()
+        val failures = readQuarantineRecords()
         failures.remove(parsed.hostAddress)
         return writeQuarantines(failures)
     }
@@ -92,7 +94,7 @@ internal class BitcoinP2pPeerAddressCache(
         val parsed = parseLiteralAddress(address) ?: return null
         val key = parsed.hostAddress
         val now = nowMillis()
-        val failures = readActiveQuarantines()
+        val failures = readQuarantineRecords()
         val previous = failures.remove(key)
         val count = ((previous?.failureCount ?: 0) + 1).coerceAtMost(MAX_FAILURE_COUNT)
         val multiplier = 1L shl (count - 1)
@@ -111,7 +113,8 @@ internal class BitcoinP2pPeerAddressCache(
     @Synchronized
     fun isQuarantined(address: String): Boolean {
         val parsed = parseLiteralAddress(address) ?: return false
-        return readActiveQuarantines().containsKey(parsed.hostAddress)
+        val retryAfter = readQuarantineRecords()[parsed.hostAddress]?.retryAfterEpochMs
+        return retryAfter != null && retryAfter > nowMillis()
     }
 
     private fun readCachedAddressStrings(): List<String> {
@@ -130,11 +133,12 @@ internal class BitcoinP2pPeerAddressCache(
         }
     }
 
-    private fun readActiveQuarantines(): LinkedHashMap<String, FailureWindow> {
+    /** Keep expired failures briefly for backoff history; only active entries block retries. */
+    private fun readQuarantineRecords(): LinkedHashMap<String, FailureWindow> {
         val result = LinkedHashMap<String, FailureWindow>()
         val source = quarantineFile
         if (!source.isFile) return result
-        val now = nowMillis()
+        val retainAfter = nowMillis() - FAILURE_HISTORY_RETENTION_MS
         try {
             source.useLines { lines ->
                 lines.take(maxReadLines).forEach { line ->
@@ -144,7 +148,7 @@ internal class BitcoinP2pPeerAddressCache(
                     val count = fields[1].toIntOrNull()
                         ?.takeIf { it in 1..MAX_FAILURE_COUNT } ?: return@forEach
                     val retryAfter = fields[2].toLongOrNull()
-                        ?.takeIf { it > now } ?: return@forEach
+                        ?.takeIf { it > retainAfter } ?: return@forEach
                     result[address.hostAddress] = FailureWindow(count, retryAfter)
                 }
             }
