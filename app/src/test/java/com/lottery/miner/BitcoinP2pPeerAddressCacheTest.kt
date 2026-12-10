@@ -163,7 +163,8 @@ class BitcoinP2pPeerAddressCacheTest {
         val parent = temporaryFolder.newFolder()
         val peers = File(parent, "peers.txt")
         peers.writeText("8.8.8.8\\n1.1.1.1\\n")
-        assertTrue(File(parent, "peers.txt.cooldown").mkdir())
+        val quarantineDirectory = File(parent, "peers.txt.cooldown")
+        assertTrue(quarantineDirectory.mkdirs() || quarantineDirectory.isDirectory)
 
         val cache = BitcoinP2pPeerAddressCache(peers)
         assertEquals(null, cache.markFailed("8.8.8.8"))
