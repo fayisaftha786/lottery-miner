@@ -1010,7 +1010,7 @@ class BitcoinP2pSoloEngine(
                     checkedTip.height)
             } catch (e: Exception) {
                 removePeer(peer, e)
-                P2pSoloState.log("Independent peer verification failed; peer removed: "
+                P2pSoloState.log("Independent peer verification failed; peer removed: " +
                     (e.message ?: e.javaClass.simpleName))
             }
         }
@@ -1069,7 +1069,7 @@ class BitcoinP2pSoloEngine(
                 } catch (e: Exception) {
                     removePeer(peer, e)
                     P2pSoloState.log(
-                        "Peer did not confirm the final selected tip: "
+                        "Peer did not confirm the final selected tip: " +
                             (e.message ?: e.javaClass.simpleName)
                     )
                 }
