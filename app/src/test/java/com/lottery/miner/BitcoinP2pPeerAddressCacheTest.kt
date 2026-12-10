@@ -155,6 +155,18 @@ class BitcoinP2pPeerAddressCacheTest {
     }
 
     @Test
+    fun failedQuarantinePersistenceStillEvictsEndpointFromHandshakeCache() {
+        val parent = temporaryFolder.newFolder()
+        val peers = File(parent, "peers.txt")
+        peers.writeText("8.8.8.8\\n1.1.1.1\\n")
+        assertTrue(File(parent, "peers.txt.cooldown").mkdir())
+
+        val cache = BitcoinP2pPeerAddressCache(peers)
+        assertEquals(null, cache.markFailed("8.8.8.8"))
+        assertEquals(listOf("1.1.1.1"), cache.load().map { it.hostAddress })
+    }
+
+    @Test
     fun malformedQuarantineEntriesAreIgnoredWithoutBlockingValidCacheEntries() {
         val parent = temporaryFolder.newFolder()
         val peers = File(parent, "peers.txt")
