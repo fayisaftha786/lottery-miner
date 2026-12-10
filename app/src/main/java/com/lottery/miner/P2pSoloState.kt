@@ -110,6 +110,8 @@ object P2pSoloState {
     @Volatile var batteryPercent: Int? = null
     @Volatile var batteryTemperatureC: Double? = null
     @Volatile var thermalStatus = "N/A"
+    /** True only when the runtime SHA256d core selected and self-tested the ARM SHA2 path. */
+    @Volatile var nativeSha2HardwareEnabled: Boolean? = null
     @Volatile var pauseReason = ""
 
     // On-device Mining AI Agent telemetry. Decisions are advisory and never
@@ -289,6 +291,7 @@ object P2pSoloState {
         batteryPercent = null
         batteryTemperatureC = null
         thermalStatus = "N/A"
+        nativeSha2HardwareEnabled = null
         pauseReason = ""
         miningAiStatus = "NOT_STARTED"
         miningAiAction = "Waiting for direct P2P mining"
