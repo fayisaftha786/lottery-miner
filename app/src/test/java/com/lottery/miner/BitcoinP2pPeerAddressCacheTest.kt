@@ -125,11 +125,13 @@ class BitcoinP2pPeerAddressCacheTest {
 
         assertEquals(120_000L, cache.markFailed("8.8.8.8"))
         now += 120_001L
-        assertFalse(cache.isQuarantined("8.8.8.8"))
-        assertEquals(240_000L, cache.markFailed("8.8.8.8"))
+        val afterFirstExpiryRestart = BitcoinP2pPeerAddressCache(file, nowMillis = { now })
+        assertFalse(afterFirstExpiryRestart.isQuarantined("8.8.8.8"))
+        assertEquals(240_000L, afterFirstExpiryRestart.markFailed("8.8.8.8"))
         now += 240_001L
-        assertFalse(cache.isQuarantined("8.8.8.8"))
-        assertEquals(480_000L, cache.markFailed("8.8.8.8"))
+        val afterSecondExpiryRestart = BitcoinP2pPeerAddressCache(file, nowMillis = { now })
+        assertFalse(afterSecondExpiryRestart.isQuarantined("8.8.8.8"))
+        assertEquals(480_000L, afterSecondExpiryRestart.markFailed("8.8.8.8"))
         assertTrue(cache.isQuarantined("8.8.8.8"))
 
         assertTrue(cache.remember("8.8.8.8"))
