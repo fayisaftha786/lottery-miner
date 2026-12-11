@@ -97,7 +97,7 @@ class AppDataBackupTest {
             targetPackage = "com.lottery.miner"
         ))
         assertTrue(AppDataBackup.isCompatiblePackage(
-            sourcePackage = "com.lottery.miner.v311test",
+            sourcePackage = "com.lottery.miner.v312test",
             targetPackage = "com.lottery.miner.v312test"
         ))
     }
