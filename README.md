@@ -1,6 +1,6 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.1.1** (versionCode **26**).
+Current Android app version: **3.1.2** (versionCode **27**).
 
 Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
@@ -96,7 +96,7 @@ The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Wo
 
 ## Debug APK installation
 
-The v3.1.1 CI debug/QA APK uses application ID `com.lottery.miner.v311test` and a `-test` version suffix so it can be installed alongside production and older QA installs without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move from v3.1.0-test, stop mining, export its in-app backup, install v3.1.1-test, and restore the backup. The v3.1.1 QA package accepts production, v3.0.6-test, v3.0.7-test, v3.0.8-test, and v3.1.0-test backups. Migration is one-way into v3.1.1-test; it cannot restore backwards into older QA packages or production. Imported headers are replay-validated before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported so fresh peer discovery can repopulate them.
+The v3.1.2 CI debug/QA APK uses application ID `com.lottery.miner.v312test` and a `-test` version suffix so it can be installed alongside production and older QA installs without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move from v3.1.1-test, stop mining, export its in-app backup, install v3.1.2-test, and restore the backup. The v3.1.2 QA package accepts production and v3.0.6-test, v3.0.7-test, v3.0.8-test, v3.1.0-test, and v3.1.1-test backups. Migration is one-way into v3.1.2-test; it cannot restore backwards into older QA packages or production. Imported headers are replay-validated before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported so fresh peer discovery can repopulate them.
 
 ## Build and verification
 
