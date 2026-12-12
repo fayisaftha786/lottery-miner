@@ -481,7 +481,7 @@ internal class MiningAiAgent(
             "current candidate best hash diff1-relative %.6g (telemetry only)".format(java.util.Locale.US, it)
         } ?: "current-candidate best-hash quality not sampled yet"
         val candidateContext = if (input.candidateHeight != null) {
-            "candidate ${input.candidateHeight} · ExtraNonce=${input.candidateExtraNonce?.toString(16) ?: "N/A"} · ${input.candidateHashes} scanned hashes"
+            "candidate ${input.candidateHeight} · ExtraNonce=${input.candidateExtraNonce?.let { "0x" + it.toString(16) } ?: "N/A"} · ${input.candidateHashes} scanned hashes"
         } else {
             "candidate scan identity not available"
         }
