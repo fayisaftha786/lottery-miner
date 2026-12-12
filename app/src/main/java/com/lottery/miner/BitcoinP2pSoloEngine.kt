@@ -222,7 +222,7 @@ class BitcoinP2pSoloEngine(
                     .copyOfRange(4, 36)
                     .reversedArray()
                     .joinToString("") { String.format(java.util.Locale.US, "%02x", it.toInt() and 0xff) }
-                val aiCandidateId = candidate.height.toString() + ":" + candidateParentHash + ":" + extraNonce
+                val aiCandidateId = candidate.height.toString() + ":" + candidateParentHash + ":0x" + extraNonce.toString(16)
                 val startDecision = miningAiAgent.evaluate(
                     MiningAiInput(
                         candidateId = aiCandidateId,
@@ -438,7 +438,7 @@ class BitcoinP2pSoloEngine(
                     P2pSoloState.currentCandidateExpectedHashes.toDouble()
                 val candidateIdentity = "height=" + candidate.height +
                     " parent=" + candidateParentHash +
-                    " extraNonce=" + extraNonce.toString(16)
+                    " extraNonce=0x" + extraNonce.toString(16)
                 val cancellationDetail = candidateCancelReason.get()?.let { " · reason=" + it }.orEmpty()
                 P2pSoloState.log(
                     "Candidate scan result (" + candidateIdentity + "): " + terminalScanStatus + " · " +
