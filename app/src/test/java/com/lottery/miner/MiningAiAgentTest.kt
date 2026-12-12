@@ -305,7 +305,7 @@ class MiningAiAgentTest {
         assertEquals(68.0534, decision.candidateCoveragePercent!!, 0.0001)
         assertEquals(15.9528, decision.candidateBestHashDifficulty!!, 0.0001)
         assertTrue(decision.opportunitySummary.contains("current candidate best hash"))
-        assertTrue(decision.opportunitySummary.contains("ExtraNonce=0"))
+        assertTrue(decision.opportunitySummary.contains("ExtraNonce=0x0"))
         assertTrue(!decision.opportunitySummary.contains("candidate coverage"))
         assertEquals(312_500_000L, decision.coinbaseRewardSats)
         assertTrue(decision.candidateChainStatus.contains("matches selected validated Mainnet tip"))
