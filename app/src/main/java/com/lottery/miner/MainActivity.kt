@@ -866,11 +866,11 @@ class MainActivity : AppCompatActivity() {
             appendLine("Best SHA256d hash this session: ${P2pSoloState.bestHashDisplay.ifBlank { "not measured" }}")
             if (P2pSoloState.bestHashDisplay.isNotBlank()) {
                 appendLine("Best observed hash difficulty (diff1-relative): ${String.format(Locale.US, "%.6g", P2pSoloState.bestHashDiff)}")
-                appendLine("Best observed hash nonce/candidate: ${P2pSoloState.bestHashNonce}/${P2pSoloState.bestHashCandidateHeight} · ExtraNonce=${P2pSoloState.bestHashExtraNonce.toString(16)}")
+                appendLine("Best observed hash nonce/candidate: ${P2pSoloState.bestHashNonce}/${P2pSoloState.bestHashCandidateHeight} · ExtraNonce=0x${P2pSoloState.bestHashExtraNonce.toString(16)}")
                 appendLine("Best observed hash is telemetry only; it is not a block unless it meets the active network target.")
             }
             appendLine("Candidate identity: " + if (candidateStarted) {
-                "height=${candidateProgress.candidateHeight} · parent=${candidateProgress.candidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${candidateProgress.extraNonce.toString(16)}"
+                "height=${candidateProgress.candidateHeight} · parent=${candidateProgress.candidateParentHash.ifBlank { "N/A" }} · ExtraNonce=0x${candidateProgress.extraNonce.toString(16)}"
             } else "not created (no candidate scan started)")
             appendLine("Candidate scan status: ${candidateProgress.scanStatus}")
             appendLine("Candidate scan coverage: " + if (candidateStarted) {
@@ -1534,7 +1534,7 @@ class MainActivity : AppCompatActivity() {
                     .append(String.format(Locale.US, "%.6g", p.bestHashDiff))
                     .append(" · nonce=").append(p.bestHashNonce?.toString() ?: "N/A")
                     .append(" · candidate height=").append(p.bestHashCandidateHeight)
-                    .append(" · ExtraNonce=").append(p.bestHashExtraNonce.toString(16)).append('\n')
+                    .append(" · ExtraNonce=0x").append(p.bestHashExtraNonce.toString(16)).append('\n')
                 sb.append("Best observed hash is telemetry only; it is not a block unless it meets the active network target.").append('\n')
             }
             val coveragePercent = if (p.currentCandidateExpectedHashes > 0L) {
@@ -1542,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
             } else 0.0
             sb.append("Candidate ID: height=").append(p.currentCandidateHeight)
                 .append(" · parent=").append(p.currentCandidateParentHash.take(16).ifBlank { "N/A" })
-                .append("… · ExtraNonce=").append(p.currentCandidateExtraNonce.toString(16))
+                .append("… · ExtraNonce=0x").append(p.currentCandidateExtraNonce.toString(16))
                 .append(" · status=").append(p.currentCandidateScanStatus).append('\n')
             sb.append("Candidate scan coverage: ").append(p.currentCandidateHashes)
                 .append('/').append(p.currentCandidateExpectedHashes).append(" hashes · ")
