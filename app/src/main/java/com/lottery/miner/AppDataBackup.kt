@@ -29,6 +29,15 @@ internal object AppDataBackup {
     private const val HEADER_FILE = "bitcoin-mainnet-headers.dat"
     private const val PAYOUT_PREFS = "mined_payout_watch_v1"
     private const val PAYOUT_KEY = "records"
+    private const val PRODUCTION_PACKAGE_NAME = "com.lottery.miner"
+    private val PREVIOUS_QA_PACKAGE_NAMES = setOf(
+        "com.lottery.miner.v306test",
+        "com.lottery.miner.v307test",
+        "com.lottery.miner.v308test",
+        "com.lottery.miner.v310test",
+        "com.lottery.miner.v311test"
+    )
+    private const val QA_PACKAGE_NAME = "com.lottery.miner.v312test"
     private const val MAX_HEADER_BYTES = BitcoinHeaderStore.MAX_STORED_HEADERS * BitcoinHeaderStore.HEADER_BYTES
     private const val MAX_JSON_BYTES = 2L * 1024L * 1024L
     private const val MAX_MANIFEST_BYTES = 64L * 1024L
@@ -160,8 +169,11 @@ internal object AppDataBackup {
                 "Backup manifest കാണുന്നില്ല."
             }, Charsets.UTF_8))
             require(manifest.optInt("schema", -1) == SCHEMA) { "ഈ backup schema പിന്തുണയ്ക്കുന്നില്ല." }
-            require(manifest.optString("packageName") == context.packageName) {
-                "ഈ backup മറ്റൊരു app package-ിനുള്ളതാണ്."
+            require(isCompatiblePackage(
+                sourcePackage = manifest.optString("packageName"),
+                targetPackage = context.packageName
+            )) {
+                "ഈ backup ഈ app package-ിൽ restore ചെയ്യാൻ അനുവദിച്ചിട്ടില്ല."
             }
             val declared = manifest.optJSONArray("entries") ?: error("Backup manifest entries കാണുന്നില്ല.")
             require(declared.length() == staged.size) { "Backup manifest-നും archive contents-നും പൊരുത്തമില്ല." }
@@ -263,6 +275,18 @@ internal object AppDataBackup {
 
     internal fun isAllowedBackupEntry(name: String): Boolean =
         name in backupEntryNames && !name.contains('/') && !name.contains('\\') && !name.contains("..")
+
+    /**
+     * The separate QA install may import a production backup so an existing
+     * validated header journal can be reused without uninstalling the production
+     * app. The reverse direction stays forbidden so QA data cannot overwrite
+     * production data through this migration path.
+     */
+    internal fun isCompatiblePackage(sourcePackage: String, targetPackage: String): Boolean {
+        if (sourcePackage == targetPackage) return true
+        return targetPackage == QA_PACKAGE_NAME &&
+            (sourcePackage == PRODUCTION_PACKAGE_NAME || sourcePackage in PREVIOUS_QA_PACKAGE_NAMES)
+    }
 
     internal fun isValidHash(value: String): Boolean =
         value.length == 64 && value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }

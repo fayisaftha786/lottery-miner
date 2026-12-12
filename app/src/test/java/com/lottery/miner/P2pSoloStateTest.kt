@@ -3,8 +3,83 @@ package com.lottery.miner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 class P2pSoloStateTest {
+    @Test fun aNeverStartedCandidateIsNotReportedAsAnAccountingMismatch() {
+        val idle = CandidateProgressSnapshot(
+            hashes = 0L,
+            expectedHashes = NonceLanes.NONCE_SPACE,
+            candidateHeight = 0L,
+            candidateParentHash = "",
+            extraNonce = 0L,
+            laneHashes = emptyList(),
+            workerHashes = emptyList(),
+            candidateWorkerCount = 8,
+            scanStatus = "NOT_STARTED",
+            progressedLanes = 0
+        )
+
+        assertEquals(CandidateAccountingStatus.NOT_APPLICABLE, idle.laneAccountingStatus())
+        assertEquals(CandidateAccountingStatus.NOT_APPLICABLE, idle.workerAccountingStatus())
+    }
+
+    @Test fun aStartedCandidateWithZeroProgressHasValidZeroedAccounting() {
+        P2pSoloState.reset(4)
+        P2pSoloState.beginCandidateProgress(
+            candidateHeight = 979_429L,
+            candidateParentHash = "ab".repeat(32),
+            extraNonce = 1L,
+            workerCount = 4
+        )
+        P2pSoloState.updateCandidateProgress(
+            candidateTotal = 0L,
+            perLane = List(NonceLanes.DEFAULT_LANES) { 0L },
+            perWorker = List(4) { 0L },
+            scanStatus = "SCANNING"
+        )
+
+        val snapshot = P2pSoloState.candidateProgressSnapshot()
+        assertEquals(CandidateAccountingStatus.PASS, snapshot.laneAccountingStatus())
+        assertEquals(CandidateAccountingStatus.PASS, snapshot.workerAccountingStatus())
+    }
+
+    @Test fun missingCountersAfterCandidateStartAreARealMismatch() {
+        val snapshot = CandidateProgressSnapshot(
+            hashes = 10L,
+            expectedHashes = NonceLanes.NONCE_SPACE,
+            candidateHeight = 979_429L,
+            candidateParentHash = "ab".repeat(32),
+            extraNonce = 1L,
+            laneHashes = List(NonceLanes.DEFAULT_LANES) { if (it == 0) 10L else 0L },
+            workerHashes = listOf(10L, 0L),
+            candidateWorkerCount = 2,
+            scanStatus = "SCANNING",
+            progressedLanes = 1
+        )
+
+        assertEquals(CandidateAccountingStatus.PASS, snapshot.laneAccountingStatus())
+        assertEquals(CandidateAccountingStatus.PASS, snapshot.workerAccountingStatus())
+        assertEquals(CandidateAccountingStatus.MISMATCH, snapshot.copy(laneHashes = emptyList()).laneAccountingStatus())
+        assertEquals(CandidateAccountingStatus.MISMATCH, snapshot.copy(workerHashes = emptyList()).workerAccountingStatus())
+    }
+
+    @Test fun p2pLifecycleDistinguishesStartingRecoveryErrorAndStoppedSessions() {
+        P2pSoloState.reset(8)
+        assertEquals("STARTING", P2pSoloState.sessionLifecycle)
+        assertTrue(P2pSoloState.sessionStartedAtMillis > 0L)
+
+        P2pSoloState.updateSessionLifecycle("RECOVERING_PEERS")
+        assertEquals("RECOVERING_PEERS", P2pSoloState.sessionLifecycle)
+        P2pSoloState.updateSessionLifecycle("ERROR", "peer startup failed")
+        P2pSoloState.stop("P2P miner stopped: peer startup failed")
+
+        assertEquals("ERROR", P2pSoloState.sessionLifecycle)
+        assertEquals("peer startup failed", P2pSoloState.sessionError)
+        assertTrue(P2pSoloState.sessionStoppedAtMillis > 0L)
+    }
+
     @Test fun logRevisionChangesOnlyWhenLogSnapshotChanges() {
         P2pSoloState.reset(8)
         val before = P2pSoloState.logVersion
@@ -36,6 +111,86 @@ class P2pSoloStateTest {
         assertEquals(100L, P2pSoloState.laneHashes.sum())
         assertEquals(100L, P2pSoloState.workerHashes.sum())
         assertEquals(10, P2pSoloState.progressedLanes)
+    }
+
+    @Test fun candidateProgressSnapshotReturnsOneConsistentCopy() {
+        P2pSoloState.reset(8)
+        val parentHash = "ab".repeat(32)
+        P2pSoloState.beginCandidateProgress(
+            candidateHeight = 979_296L,
+            candidateParentHash = parentHash,
+            extraNonce = 9L,
+            workerCount = 8
+        )
+        val lanes = List(NonceLanes.DEFAULT_LANES) { if (it == 0) 123L else 0L }
+        val workers = listOf(20L, 18L, 17L, 16L, 15L, 14L, 13L, 10L)
+
+        P2pSoloState.updateCandidateProgress(
+            candidateTotal = 123L,
+            perLane = lanes,
+            perWorker = workers,
+            scanStatus = "SCANNING"
+        )
+
+        val snapshot = P2pSoloState.candidateProgressSnapshot()
+        assertEquals(123L, snapshot.hashes)
+        assertEquals(NonceLanes.NONCE_SPACE, snapshot.expectedHashes)
+        assertEquals(979_296L, snapshot.candidateHeight)
+        assertEquals(parentHash, snapshot.candidateParentHash)
+        assertEquals(9L, snapshot.extraNonce)
+        assertEquals(123L, snapshot.laneHashes.sum())
+        assertEquals(123L, snapshot.workerHashes.sum())
+        assertEquals(8, snapshot.candidateWorkerCount)
+        assertEquals("SCANNING", snapshot.scanStatus)
+        assertEquals(1, snapshot.progressedLanes)
+    }
+
+    @Test fun candidateProgressSnapshotCannotMixConcurrentScannerUpdates() {
+        P2pSoloState.reset(8)
+        val start = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+
+        val writer = Thread {
+            try {
+                start.await()
+                for (count in 1L..2_000L) {
+                    val workers = List(8) { worker ->
+                        count / 8L + if (worker < (count % 8L).toInt()) 1L else 0L
+                    }
+                    P2pSoloState.updateCandidateProgress(
+                        candidateTotal = count,
+                        perLane = List(NonceLanes.DEFAULT_LANES) { lane ->
+                            if (lane == 0) count else 0L
+                        },
+                        perWorker = workers,
+                        scanStatus = "SCANNING"
+                    )
+                }
+            } catch (problem: Throwable) {
+                failure.compareAndSet(null, problem)
+            } finally {
+                finished.countDown()
+            }
+        }
+        writer.start()
+        start.countDown()
+
+        while (finished.count > 0L) {
+            try {
+                val snapshot = P2pSoloState.candidateProgressSnapshot()
+                assertEquals(snapshot.hashes, snapshot.laneHashes.sum())
+                assertEquals(snapshot.hashes, snapshot.workerHashes.sum())
+                assertEquals(snapshot.candidateWorkerCount, snapshot.workerHashes.size)
+                assertEquals(NonceLanes.DEFAULT_LANES, snapshot.laneHashes.size)
+            } catch (problem: Throwable) {
+                failure.compareAndSet(null, problem)
+                break
+            }
+            Thread.yield()
+        }
+        writer.join()
+        failure.get()?.let { throw AssertionError("candidate diagnostics snapshot was inconsistent", it) }
     }
 
     @Test fun candidateIdentityAndScanOutcomeResetBetweenSessions() {

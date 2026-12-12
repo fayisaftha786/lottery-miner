@@ -55,10 +55,15 @@ internal object ThermalWorkerPolicy {
         val validThresholds = thermalThresholds.filter { (status, threshold) ->
             status in 1..6 && threshold.isFinite() && threshold >= 0f
         }
+        // Android 15+ can publish OEM-specific thresholds for LIGHT as well as
+        // MODERATE/SEVERE. A LIGHT forecast is not a hard pause, but it should
+        // reduce CPU load before the categorical status advances.
+        val lightThreshold = validThresholds[LIGHT]
         val moderateThreshold = validThresholds[MODERATE] ?: 0.90f
         // Android documents 1.0 as the severe-throttling headroom threshold.
-        // Use OEM values when available; never invent an earlier hard-stop threshold.
+        // Use an OEM value when available; never invent an earlier hard-stop threshold.
         val severeThreshold = validThresholds[SEVERE] ?: 1.0f
+        val lightWorkerCap = maxOf(1, (configuredWorkers * 3 + 3) / 4)
         val statusLabel = label(thermalStatus) +
             if (validHeadroom) " · headroom %.2f".format(java.util.Locale.US, thermalHeadroom) else ""
         // Headroom also overrides stale NONE/LIGHT categorical statuses: some OEMs
@@ -68,6 +73,7 @@ internal object ThermalWorkerPolicy {
             validHeadroom && thermalHeadroom >= severeThreshold -> 0
             thermalStatus == MODERATE -> maxOf(1, configuredWorkers / 2)
             validHeadroom && thermalHeadroom >= moderateThreshold -> maxOf(1, configuredWorkers / 2)
+            validHeadroom && lightThreshold != null && thermalHeadroom >= lightThreshold -> lightWorkerCap
             thermalStatus == UNKNOWN && !validHeadroom -> 1
             else -> configuredWorkers
         }
@@ -83,6 +89,8 @@ internal object ThermalWorkerPolicy {
                 "Thermal status/headroom unavailable; safe worker cap 1/$configuredWorkers"
             validHeadroom && thermalHeadroom >= moderateThreshold ->
                 "Thermal headroom elevated ($statusLabel); worker cap $maximumAllowed/$configuredWorkers"
+            validHeadroom && lightThreshold != null && thermalHeadroom >= lightThreshold ->
+                "OEM LIGHT thermal headroom threshold reached ($statusLabel); worker cap $maximumAllowed/$configuredWorkers"
             else -> ""
         }
         return ThermalWorkerDecision(effective, maximumAllowed, statusLabel, reason)
@@ -165,13 +173,17 @@ internal class ThermalWorkerGovernor(
         }
 
         val validHeadroom = thermalHeadroom.isFinite() && thermalHeadroom >= 0f
-        val moderateThreshold = thermalThresholds[2]
-            ?.takeIf { it.isFinite() && it >= 0f } ?: 0.90f
+        val validThresholds = thermalThresholds.filter { (status, threshold) ->
+            status in 1..6 && threshold.isFinite() && threshold >= 0f
+        }
+        // Recovery must cross the lowest advertised warm-state threshold, not
+        // merely fall below MODERATE while remaining inside an OEM LIGHT forecast.
+        val recoveryThreshold = validThresholds[1] ?: validThresholds[2] ?: 0.90f
         val knownCoolStatus = thermalStatus == 0 || thermalStatus == 1
         val unknownStatusWithHeadroom = thermalStatus == ThermalWorkerPolicy.UNKNOWN && validHeadroom
         val coolEnoughToRecover =
             (knownCoolStatus || unknownStatusWithHeadroom) &&
-                (!validHeadroom || thermalHeadroom < moderateThreshold - headroomRecoveryMargin)
+                (!validHeadroom || thermalHeadroom < recoveryThreshold - headroomRecoveryMargin)
 
         // Any tighter limit is applied immediately. Never wait for the recovery timer
         // when Android reports a warmer state, low battery, or a severe thermal event.

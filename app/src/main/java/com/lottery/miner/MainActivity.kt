@@ -776,10 +776,17 @@ class MainActivity : AppCompatActivity() {
         val multiBenchmarkRows = benchmarkPreferences.getString("lastMultiCoreBenchmarkMeasurements", "").orEmpty()
         val multiBenchmarkHardware = benchmarkPreferences.getBoolean("lastMultiCoreBenchmarkHardwareSha", false)
         val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
-        val candidateLaneTotal = P2pSoloState.laneHashes.fold(0L) { sum, value -> sum + value }
-        val candidateExpectedHashes = P2pSoloState.currentCandidateExpectedHashes
-        val candidateCoveragePercent = if (candidateExpectedHashes > 0L) {
-            P2pSoloState.currentCandidateHashes.toDouble() * 100.0 / candidateExpectedHashes.toDouble()
+        // Capture lane, worker, and aggregate counters under the same state lock.
+        // Reading each @Volatile property independently can mix different scan updates.
+        val candidateProgress = P2pSoloState.candidateProgressSnapshot()
+        val candidateLaneTotal = candidateProgress.laneHashes.fold(0L) { sum, value ->
+            Math.addExact(sum, value)
+        }
+        val candidateExpectedHashes = candidateProgress.expectedHashes
+        val candidateStarted = candidateProgress.candidateHeight > 0L &&
+            candidateProgress.scanStatus != "NOT_STARTED"
+        val candidateCoveragePercent = if (candidateStarted && candidateExpectedHashes > 0L) {
+            candidateProgress.hashes.toDouble() * 100.0 / candidateExpectedHashes.toDouble()
         } else 0.0
         val candidateTarget = P2pSoloState.currentBlockTarget
         val measuredRate = P2pSoloState.hashrate
@@ -796,6 +803,24 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.headerReplayStatus == "NOT_REQUIRED" -> 100.0
             else -> null
         }
+        val miningAiUpdated = P2pSoloState.miningAiUpdatedAtMillis.takeIf { it > 0L }
+            ?.let { df.format(java.util.Date(it)) } ?: "not yet updated"
+        val miningAiSnapshot = P2pSoloState.miningAiSnapshot
+        val reportNowMillis = System.currentTimeMillis()
+        val sessionStartMillis = P2pSoloState.sessionStartedAtMillis
+        val sessionEndMillis = P2pSoloState.sessionStoppedAtMillis.takeIf { it > 0L } ?: reportNowMillis
+        val sessionElapsedMillis = if (sessionStartMillis > 0L) {
+            (sessionEndMillis - sessionStartMillis).coerceAtLeast(0L)
+        } else 0L
+        val sessionAverageHps = if (sessionElapsedMillis > 0L) {
+            P2pSoloState.totalHashes.toDouble() * 1_000.0 / sessionElapsedMillis.toDouble()
+        } else 0.0
+        val currentCandidateId = if (candidateStarted) {
+            "${candidateProgress.candidateHeight}:${candidateProgress.candidateParentHash}:${candidateProgress.extraNonce}"
+        } else ""
+        val miningAiSnapshotAgeMillis = miningAiSnapshot?.let {
+            (android.os.SystemClock.elapsedRealtime() - it.sampledAtElapsedRealtimeMillis).coerceAtLeast(0L)
+        }
         val report = buildString {
             appendLine("LOTTERY MINER — REAL DEVICE VERIFICATION")
             appendLine("Generated: ${df.format(java.util.Date())}")
@@ -803,8 +828,25 @@ class MainActivity : AppCompatActivity() {
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
             appendLine("CPU cores: ${Runtime.getRuntime().availableProcessors()}")
+            appendLine("Active SHA256d backend: " + when (P2pSoloState.nativeSha2HardwareEnabled) {
+                true -> "ARM SHA2 hardware acceleration ON (runtime self-test passed)"
+                false -> "portable scalar SHA256 fallback (runtime self-test passed)"
+                null -> "not initialized in this session"
+            })
             appendLine("Wallet (masked): $maskedAddress")
             appendLine("Mode: Direct Bitcoin Mainnet P2P; no pool/Gateway")
+            appendLine("P2P session lifecycle: ${P2pSoloState.sessionLifecycle}")
+            appendLine("P2P session started: " + (P2pSoloState.sessionStartedAtMillis.takeIf { it > 0L }
+                ?.let { df.format(java.util.Date(it)) } ?: "not started in this app process"))
+            P2pSoloState.sessionStoppedAtMillis.takeIf { it > 0L }?.let {
+                appendLine("P2P session stopped: ${df.format(java.util.Date(it))}")
+            }
+            if (P2pSoloState.sessionError.isNotBlank()) {
+                appendLine("P2P session last error: ${P2pSoloState.sessionError}")
+            }
+            if (P2pSoloState.sessionLifecycle == "NOT_STARTED") {
+                appendLine("Session note: mining has not been started in this app process; tap Start Mining to begin a live P2P session.")
+            }
             appendLine("Peers: ${P2pSoloState.peerCount}; block-serving peers: ${P2pSoloState.blockRelayPeerCount}; agreement: ${P2pSoloState.peerAgreement}")
             appendLine("Peer-sync header height/hash: ${P2pSoloState.headerHeight}/${P2pSoloState.headerHash.ifBlank { "not peer-synchronized" }}")
             appendLine(
@@ -816,47 +858,86 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Header replay error: ${P2pSoloState.headerReplayError}")
             }
             appendLine("Persistent header journal: $headerJournalReport")
-            appendLine("Hashrate/session total hashes: ${Util.fmtRate(P2pSoloState.hashrate)}/${P2pSoloState.totalHashes}")
+            appendLine("Current candidate scan cumulative-average hashrate: ${Util.fmtRate(P2pSoloState.hashrate)}")
+            appendLine("Session total SHA256d hashes: ${P2pSoloState.totalHashes}")
+            appendLine("Session wall-clock average hashrate: ${Util.fmtRate(sessionAverageHps)} over " +
+                "${String.format(Locale.US, "%.1f", sessionElapsedMillis / 1_000.0)} s " +
+                "(includes connection, sync, and safety-pause time)")
             appendLine("Best SHA256d hash this session: ${P2pSoloState.bestHashDisplay.ifBlank { "not measured" }}")
             if (P2pSoloState.bestHashDisplay.isNotBlank()) {
                 appendLine("Best observed hash difficulty (diff1-relative): ${String.format(Locale.US, "%.6g", P2pSoloState.bestHashDiff)}")
-                appendLine("Best observed hash nonce/candidate: ${P2pSoloState.bestHashNonce}/${P2pSoloState.bestHashCandidateHeight} · ExtraNonce=${P2pSoloState.bestHashExtraNonce.toString(16)}")
+                appendLine("Best observed hash nonce/candidate: ${P2pSoloState.bestHashNonce}/${P2pSoloState.bestHashCandidateHeight} · ExtraNonce=0x${P2pSoloState.bestHashExtraNonce.toString(16)}")
                 appendLine("Best observed hash is telemetry only; it is not a block unless it meets the active network target.")
             }
-            appendLine("Candidate identity: height=${P2pSoloState.currentCandidateHeight} · parent=${P2pSoloState.currentCandidateParentHash.ifBlank { "N/A" }} · ExtraNonce=${P2pSoloState.currentCandidateExtraNonce.toString(16)}")
-            appendLine("Candidate scan status: ${P2pSoloState.currentCandidateScanStatus}")
-            appendLine("Candidate scan coverage: ${P2pSoloState.currentCandidateHashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}")
-            appendLine("Mining AI opportunity context: ${P2pSoloState.miningAiOpportunitySummary}")
-            P2pSoloState.miningAiCoinbaseRewardSats?.let {
+            appendLine("Candidate identity: " + if (candidateStarted) {
+                "height=${candidateProgress.candidateHeight} · parent=${candidateProgress.candidateParentHash.ifBlank { "N/A" }} · ExtraNonce=0x${candidateProgress.extraNonce.toString(16)}"
+            } else "not created (no candidate scan started)")
+            appendLine("Candidate scan status: ${candidateProgress.scanStatus}")
+            appendLine("Candidate scan coverage: " + if (candidateStarted) {
+                "${candidateProgress.hashes}/${candidateExpectedHashes} hashes · ${String.format(Locale.US, "%.4f%%", candidateCoveragePercent)}"
+            } else "N/A · no candidate scan started")
+            if (miningAiSnapshot != null) {
+                appendLine(
+                    "Mining AI sample: candidateId=${miningAiSnapshot.sampledCandidateId} · " +
+                        "hashes=${miningAiSnapshot.sampledCandidateHashes} · " +
+                        "candidateElapsed=${String.format(Locale.US, "%.3f", miningAiSnapshot.sampledCandidateElapsedSeconds)} s · " +
+                        "sampleRate=${Util.fmtRate(miningAiSnapshot.sampledHashrateHps)} · " +
+                        "age=${miningAiSnapshotAgeMillis ?: 0L} ms"
+                )
+                when {
+                    !candidateStarted -> appendLine("AI/live candidate comparison: no active candidate snapshot available")
+                    miningAiSnapshot.sampledCandidateId != currentCandidateId ->
+                        appendLine("AI/live candidate comparison: DIFFERENT CANDIDATES · counters are not comparable")
+                    candidateProgress.hashes >= miningAiSnapshot.sampledCandidateHashes ->
+                        appendLine(
+                            "AI/live candidate comparison: SAME CANDIDATE · live=${candidateProgress.hashes} · " +
+                                "delta since AI sample=${candidateProgress.hashes - miningAiSnapshot.sampledCandidateHashes} hashes"
+                        )
+                    else -> appendLine("AI/live candidate comparison: COUNTER REGRESSION · investigate telemetry ordering")
+                }
+            } else {
+                appendLine("Mining AI sample: not yet available")
+            }
+            appendLine(
+                "Mining AI advisory context (snapshot updated: $miningAiUpdated): " +
+                    (miningAiSnapshot?.opportunitySummary ?: "Waiting for live mining telemetry")
+            )
+            miningAiSnapshot?.coinbaseRewardSats?.let {
                 appendLine("AI coinbase subsidy (not a payout guarantee): ${String.format(Locale.US, "%.8f", it / 100_000_000.0)} BTC")
             }
-            appendLine("Mining AI candidate-chain status: ${P2pSoloState.miningAiCandidateChainStatus}")
-            appendLine("Mining AI fee opportunity: ${P2pSoloState.miningAiFeeOpportunityStatus}")
-            P2pSoloState.miningAiEstimatedNetworkHashrateHps?.let {
+            miningAiSnapshot?.candidateChainStatus?.let {
+                appendLine("Mining AI candidate-chain status: $it")
+            }
+            miningAiSnapshot?.feeOpportunityStatus?.let {
+                appendLine("Mining AI fee opportunity: $it")
+            }
+            miningAiSnapshot?.estimatedNetworkHashrateHps?.let {
                 appendLine("Difficulty-derived target-equivalent network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
             }
-            P2pSoloState.miningAiEstimatedDeviceSharePercent?.let {
+            miningAiSnapshot?.estimatedDeviceSharePercent?.let {
                 appendLine("Estimated device share of network hashrate: ${String.format(Locale.US, "%.4e%%", it)}")
             }
-            P2pSoloState.miningAiExpectedBlocksPerDay?.let {
+            miningAiSnapshot?.expectedBlocksPerDay?.let {
                 appendLine("Expected blocks/day at current target and rate: ${String.format(Locale.US, "%.4e", it)} (statistical)")
             }
-            P2pSoloState.miningAiTargetDifficulty?.let {
+            miningAiSnapshot?.targetDifficulty?.let {
                 appendLine("AI target difficulty: ${String.format(Locale.US, "%.6g", it)}")
             }
-            P2pSoloState.miningAiCandidateBestHashDifficulty?.let {
+            miningAiSnapshot?.candidateBestHashDifficulty?.let {
                 appendLine("AI best hash in current candidate (diff1-relative): ${String.format(Locale.US, "%.6g", it)} (telemetry only)")
             }
-            appendLine("AI adaptive worker measurement: phase=${P2pSoloState.miningAiMeasurementPhase} · samples=${P2pSoloState.miningAiMeasurementSampleCount}")
-            P2pSoloState.miningAiMeasuredBestWorkerCount?.let { workers ->
-                val rate = P2pSoloState.miningAiMeasuredBestHashrateHps
-                appendLine("AI best measured worker configuration: $workers worker(s)" +
-                    (rate?.let { " · ${Util.fmtRate(it)}" } ?: ""))
+            miningAiSnapshot?.let { snapshot ->
+                appendLine("AI adaptive worker measurement: phase=${snapshot.measurementPhase} · samples=${snapshot.measurementSampleCount}")
+                snapshot.measuredBestWorkerCount?.let { workers ->
+                    val rate = snapshot.measuredBestHashrateHps
+                    appendLine("AI best measured worker configuration: $workers worker(s)" +
+                        (rate?.let { " · ${Util.fmtRate(it)}" } ?: ""))
+                }
+                snapshot.pendingWorkerCount?.let {
+                    appendLine("AI next worker trial: $it worker(s) on a new candidate")
+                }
             }
-            P2pSoloState.miningAiPendingWorkerCount?.let {
-                appendLine("AI next worker trial: $it worker(s) on a new candidate")
-            }
-            appendLine("Last/current candidate hashes: ${P2pSoloState.currentCandidateHashes}")
+            appendLine("Last/current candidate hashes: ${candidateProgress.hashes}")
             appendLine("Last/current candidate lane-hash sum: ${candidateLaneTotal}")
             appendLine("Standalone single-worker diagnostic benchmark: $singleBenchmarkDescription")
             if (singleBenchmarkAt > 0L) {
@@ -894,13 +975,15 @@ class MainActivity : AppCompatActivity() {
             appendLine("Chance of >=1 block in 24h at current measured rate: " + (probability24h?.let { BitcoinMiningProbability.formatProbabilityPercent(it) } ?: "N/A"))
             appendLine("Probability is statistical, not a guaranteed time, reward, or payout.")
             appendLine("Physical CPU threads: ${P2pSoloState.activeWorkers}/${P2pSoloState.configuredWorkers}; " +
-                "candidate allocation: ${P2pSoloState.candidateWorkerCount}; allowed: ${P2pSoloState.allowedWorkers}")
+                "candidate allocation: ${if (candidateStarted) candidateProgress.candidateWorkerCount.toString() else "N/A"}; allowed: ${P2pSoloState.allowedWorkers}")
             appendLine(
                 "Worker policy: configured=${P2pSoloState.configuredWorkers} requested=${P2pSoloState.requestedWorkers} " +
                     "maximumAllowed=${P2pSoloState.maximumAllowedWorkers} effectiveAllowed=${P2pSoloState.allowedWorkers}; " +
                     "reason=${P2pSoloState.workerPolicyReason}"
             )
-            appendLine("Lanes with hashes on last/current candidate: ${P2pSoloState.progressedLanes}/${P2pSoloState.configuredLanes}")
+            appendLine("Lanes with hashes on last/current candidate: " +
+                if (candidateStarted) "${candidateProgress.progressedLanes}/${candidateProgress.laneHashes.size}"
+                else "N/A · no candidate scan started")
             appendLine("Local block candidate: ${P2pSoloState.lastBlockHash}")
             appendLine("PAYOUT STATUS: ${P2pSoloState.payoutStatus}")
             if (P2pSoloState.payoutTxid.isNotBlank()) {
@@ -919,10 +1002,12 @@ class MainActivity : AppCompatActivity() {
             appendLine("WARNING: header-only validation; not a full validating Bitcoin node.")
             appendLine("P2P status: ${P2pSoloState.status}")
             appendLine("Peer addresses: ${P2pSoloState.peerAddresses}")
-            appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): ${P2pSoloState.laneHashes.joinToString()}")
-            appendLine("Per-physical-worker hashes (worker IDs 0.. ${(P2pSoloState.workerHashes.size - 1).coerceAtLeast(0)}; sum=${P2pSoloState.workerHashes.sum()}): ${P2pSoloState.workerHashes.joinToString()}")
-            appendLine("Lane accounting: ${if (P2pSoloState.laneHashes.size == P2pSoloState.configuredLanes && candidateLaneTotal == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
-            appendLine("Worker accounting: ${if (P2pSoloState.workerHashes.size == P2pSoloState.candidateWorkerCount && P2pSoloState.workerHashes.sum() == P2pSoloState.currentCandidateHashes) "PASS" else "MISMATCH"}")
+            appendLine("Per-lane hashes (last/current candidate; sum=${candidateLaneTotal}): " +
+                if (candidateStarted) candidateProgress.laneHashes.joinToString() else "not started")
+            appendLine("Per-physical-worker hashes (sum=${candidateProgress.workerHashes.fold(0L) { sum, value -> Math.addExact(sum, value) }}): " +
+                if (candidateStarted) candidateProgress.workerHashes.joinToString() else "not started")
+            appendLine("Lane accounting: ${candidateProgress.laneAccountingStatus().name}")
+            appendLine("Worker accounting: ${candidateProgress.workerAccountingStatus().name}")
             appendLine("Safety pause: ${P2pSoloState.pauseReason.ifBlank { "none" }}")
             appendLine("Battery/temperature: ${P2pSoloState.batteryPercent}/${P2pSoloState.batteryTemperatureC}")
             appendLine("Android thermal: ${P2pSoloState.thermalStatus}")
@@ -1449,7 +1534,7 @@ class MainActivity : AppCompatActivity() {
                     .append(String.format(Locale.US, "%.6g", p.bestHashDiff))
                     .append(" · nonce=").append(p.bestHashNonce?.toString() ?: "N/A")
                     .append(" · candidate height=").append(p.bestHashCandidateHeight)
-                    .append(" · ExtraNonce=").append(p.bestHashExtraNonce.toString(16)).append('\n')
+                    .append(" · ExtraNonce=0x").append(p.bestHashExtraNonce.toString(16)).append('\n')
                 sb.append("Best observed hash is telemetry only; it is not a block unless it meets the active network target.").append('\n')
             }
             val coveragePercent = if (p.currentCandidateExpectedHashes > 0L) {
@@ -1457,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
             } else 0.0
             sb.append("Candidate ID: height=").append(p.currentCandidateHeight)
                 .append(" · parent=").append(p.currentCandidateParentHash.take(16).ifBlank { "N/A" })
-                .append("… · ExtraNonce=").append(p.currentCandidateExtraNonce.toString(16))
+                .append("… · ExtraNonce=0x").append(p.currentCandidateExtraNonce.toString(16))
                 .append(" · status=").append(p.currentCandidateScanStatus).append('\n')
             sb.append("Candidate scan coverage: ").append(p.currentCandidateHashes)
                 .append('/').append(p.currentCandidateExpectedHashes).append(" hashes · ")

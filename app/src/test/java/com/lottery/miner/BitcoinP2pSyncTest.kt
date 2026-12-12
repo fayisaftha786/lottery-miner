@@ -106,6 +106,31 @@ class BitcoinP2pSyncTest {
         }
     }
 
+
+    @Test fun shortSelectedTipEchoMayCompleteWithoutNewHeaders() {
+        BitcoinP2pHeaderSynchronizer.requireHeaderSyncProgress(
+            receivedHeaderCount = 1,
+            continuationHeaderCount = 0
+        )
+        BitcoinP2pHeaderSynchronizer.requireHeaderSyncProgress(
+            receivedHeaderCount = 1_999,
+            continuationHeaderCount = 0
+        )
+    }
+
+    @Test fun fullHeaderBatchMustAdvanceSelectedChain() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pHeaderSynchronizer.requireHeaderSyncProgress(
+                receivedHeaderCount = 2_000,
+                continuationHeaderCount = 0
+            )
+        }
+        BitcoinP2pHeaderSynchronizer.requireHeaderSyncProgress(
+            receivedHeaderCount = 2_000,
+            continuationHeaderCount = 1
+        )
+    }
+
     @Test fun forkCopyPreservesValidatedGenesisCheckpoint() {
         val original = BitcoinMainnetHeaderChain.fromGenesis()
         val copy = original.forkCopy()

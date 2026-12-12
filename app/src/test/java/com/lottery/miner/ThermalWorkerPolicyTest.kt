@@ -63,6 +63,33 @@ class ThermalWorkerPolicyTest {
         assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f, thresholds).workerCount)
     }
 
+    @Test fun manufacturerLightThresholdCapsWorkersBeforeCategoricalStatusChanges() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        val forecastOnly = ThermalWorkerPolicy.evaluate(8, 8, 0, 0.84f, thresholds)
+        val lightStatus = ThermalWorkerPolicy.evaluate(8, 8, 1, 0.84f, thresholds)
+
+        assertEquals(6, forecastOnly.maximumAllowedWorkers)
+        assertEquals(6, forecastOnly.workerCount)
+        assertTrue(forecastOnly.reason.contains("LIGHT"))
+        assertEquals(6, lightStatus.workerCount)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f, thresholds).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 1.00f, thresholds).workerCount)
+    }
+
+    @Test fun manufacturerLightThresholdAlsoControlsThermalRecoveryHysteresis() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        val governor = ThermalWorkerGovernor()
+        assertEquals(8, governor.evaluate(8, 8, 0, 0.30f, 0L, thresholds).workerCount)
+        assertEquals(6, governor.evaluate(8, 8, 1, 0.84f, 1_000L, thresholds).workerCount)
+
+        // Falling below MODERATE is not enough while the OEM LIGHT threshold is
+        // still exceeded; the prior worker cap remains in force.
+        assertEquals(6, governor.evaluate(8, 8, 1, 0.79f, 2_000L, thresholds).workerCount)
+        assertEquals(6, governor.evaluate(8, 8, 0, 0.77f, 3_000L, thresholds).workerCount)
+        assertEquals(6, governor.evaluate(8, 8, 0, 0.77f, 32_999L, thresholds).workerCount)
+        assertEquals(8, governor.evaluate(8, 8, 0, 0.77f, 33_000L, thresholds).workerCount)
+    }
+
     @Test fun workerRecoveryWaitsForThirtySecondsOfStableCooling() {
         val governor = ThermalWorkerGovernor()
         assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L).workerCount)
