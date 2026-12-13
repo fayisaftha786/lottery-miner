@@ -1,6 +1,6 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.0.5** (versionCode **21**).
+Current Android app version: **3.1.2** (versionCode **27**).
 
 Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
@@ -27,6 +27,42 @@ The codebase includes a separate Bitcoin Core RPC mining engine with BIP22 long-
 ## Exact best-hash telemetry
 
 The native SHA256d scan returns the exact lowest hash from each completed batch. The app compares 256-bit hashes in big-endian display order and reports the best observed hash, nonce, candidate height, ExtraNonce and diff1-relative difficulty. This is observational telemetry only: it does not change the Mainnet target or make an individual hash more likely to qualify as a block.
+
+## Version 3.0.6 update
+
+- Persists up to eight numeric peer IPs that completed a real P2P handshake, then tries them as bounded reconnect hints before DNS candidates.
+- Rejects hostnames, non-canonical IPv4 forms, malformed addresses, unspecified, loopback, link-local, and multicast addresses in the peer cache; cached peers still must pass a fresh handshake and the same independent header-quorum and block-serving gates.
+- Adds dedicated peer-cache tests for IP parsing, invalid input, deduplication, bounded retention, truncated input windows, and failed replacement.
+- No consensus rule, proof-of-work target, or block probability is changed by this reconnect improvement.
+
+## Version 3.0.7 update
+
+- Uses a new side-by-side QA application ID (`com.lottery.miner.v307test`) so the v3.0.7 APK can be installed even when the v3.0.6 test APK was signed by a different CI debug key. The old QA app remains installed until its backup is exported and restored into the new QA package.
+- Makes candidate identity, candidate hash total, 100 logical lane counters, physical worker counters, and scan status available as one synchronized diagnostic snapshot.
+- Starts each candidate by atomically publishing its height, parent, ExtraNonce, worker allocation, and zeroed counters.
+- Removes a post-scan scalar counter write that could race with the final progress callback.
+- Adds concurrent snapshot regression tests; an exported report must no longer compare lane counts from one moment with the aggregate/worker counts from a later moment.
+- Labels the last Mining AI sample time and identifies the saved-journal cache count as the startup checkpoint, so independently refreshed telemetry is not mistaken for one simultaneous snapshot.
+
+## Version 3.1.0 Ultra+ reliability update
+
+- Adds an explicit P2P session lifecycle: NOT_STARTED, STARTING, native initialization, peer connection, header sync, READY, MINING, safety pause, peer recovery, stopping, stopped, and terminal error.
+- Distinguishes a never-started candidate from an actual scan-accounting failure. Lane/worker accounting is NOT_APPLICABLE before a candidate exists, PASS only when real scan counters reconcile, and MISMATCH only when a started candidate has invalid or missing counters.
+- Makes the device report state whether mining was started in the current app process, whether a candidate exists, and when a session started/stopped or failed.
+- Keeps the consensus SHA-256d rule, Mainnet target, nonce domain, and payout requirements unchanged. The AI remains a worker/safety advisor; difficulty forecasts never lower the Bitcoin network target.
+- Adds regression tests for idle/default state, a just-started zero-progress candidate, missing lane/worker counters, session lifecycle transitions, and one-way QA backup migration.
+- Uses QA package com.lottery.miner.v310test; it accepts backups from production and previous QA packages through v3.0.8-test. Migration remains one-way into the new QA package.
+
+## Version 3.1.1 P2P recovery reliability patch
+
+- Failed handshakes, transport disconnects, timeouts, and peers that fail selected-tip ancestry verification are removed from the remembered-peer cache and temporarily quarantined.
+- Quarantine survives process restarts, starts at two minutes, doubles across repeat failures recorded within a 24-hour history window, and is capped at 30 minutes. Expired peers can be rediscovered; a successful block-serving handshake clears the cooldown.
+- DNS seed results are filtered against active cooldowns, preventing the same stale IPs from immediately re-entering every recovery pass.
+- Header-only peers may assist header verification but are not remembered as mining relay candidates; the app still requires at least one NODE_NETWORK/NODE_NETWORK_LIMITED peer.
+- Header confirmation diagnostics now say when a peer echoed the selected tip without newer headers. That normal response is distinguished from an empty/unproven response or a transport failure.
+- Rejects a full 2,000-header response that fails to advance the selected chain, preventing a malicious or broken peer from keeping the sync loop on the same locator forever. Short selected-tip echo responses remain valid.
+- Independent two-peer selected-tip quorum, network-group diversity, proof-of-work/header validation, cumulative chainwork, and block-serving gates are unchanged. Mining remains paused until every gate passes.
+- Adds regression tests for persistent cooldowns, process restart, expiry, exponential backoff, successful-handshake recovery, malformed cooldown state, and v3.1.0 QA backup migration.
 
 ## P2P discovery and relay safety
 
@@ -57,6 +93,10 @@ Automated tests can validate code paths, accounting and regtest acceptance. They
 ## Android device and safety
 
 The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Worker count is capped at eight and may be reduced by battery, temperature, or Android thermal policy. Stop mining if the device becomes hot, unstable, or uncomfortable to hold. Phone CPU mining has an astronomically low chance of finding a Bitcoin block compared with modern ASIC miners. No block or reward is guaranteed.
+
+## Debug APK installation
+
+The v3.1.2 CI debug/QA APK uses application ID `com.lottery.miner.v312test` and a `-test` version suffix so it can be installed alongside production and older QA installs without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move from v3.1.1-test, stop mining, export its in-app backup, install v3.1.2-test, and restore the backup. The v3.1.2 QA package accepts production and v3.0.6-test, v3.0.7-test, v3.0.8-test, v3.1.0-test, and v3.1.1-test backups. Migration is one-way into v3.1.2-test; it cannot restore backwards into older QA packages or production. Imported headers are replay-validated before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported so fresh peer discovery can repopulate them.
 
 ## Build and verification
 

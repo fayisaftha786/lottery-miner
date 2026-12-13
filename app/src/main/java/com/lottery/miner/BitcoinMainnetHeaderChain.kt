@@ -324,6 +324,23 @@ object BitcoinP2pHeaderSynchronizer {
         return receivedHeaderCount == BitcoinP2pSync.MAX_HEADERS_PER_MESSAGE
     }
 
+    /**
+     * A short response containing only the selected-tip echo is a valid proof of
+     * ancestry with no newer headers. A full-size response must advance the chain;
+     * otherwise retrying the same locator can create an infinite no-progress loop.
+     */
+    internal fun requireHeaderSyncProgress(
+        receivedHeaderCount: Int,
+        continuationHeaderCount: Int
+    ) {
+        require(continuationHeaderCount >= 0)
+        if (shouldRequestMoreHeaders(receivedHeaderCount)) {
+            require(continuationHeaderCount > 0) {
+                "peer returned a full header batch without advancing the selected chain"
+            }
+        }
+    }
+
     fun synchronize(
         peer: BitcoinP2pPeer,
         chain: BitcoinMainnetHeaderChain = BitcoinMainnetHeaderChain.fromGenesis(),
@@ -365,6 +382,7 @@ object BitcoinP2pHeaderSynchronizer {
             if (continuationHeaders.isEmpty() && chain.tip().height == 0L) {
                 throw IllegalStateException("peer did not advance beyond the Mainnet genesis checkpoint")
             }
+            requireHeaderSyncProgress(receivedHeaders.size, continuationHeaders.size)
             totalHeaders += continuationHeaders.size
             require(totalHeaders <= MAX_SYNC_HEADERS) { "header sync exceeded safety limit" }
             val tip = chain.appendHeaders(
