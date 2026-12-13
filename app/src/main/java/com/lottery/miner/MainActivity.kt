@@ -816,7 +816,7 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.totalHashes.toDouble() * 1_000.0 / sessionElapsedMillis.toDouble()
         } else 0.0
         val currentCandidateId = if (candidateStarted) {
-            "${candidateProgress.candidateHeight}:${candidateProgress.candidateParentHash}:${candidateProgress.extraNonce}"
+            "${candidateProgress.candidateHeight}:${candidateProgress.candidateParentHash}:0x${candidateProgress.extraNonce.toString(16)}"
         } else ""
         val miningAiSnapshotAgeMillis = miningAiSnapshot?.let {
             (android.os.SystemClock.elapsedRealtime() - it.sampledAtElapsedRealtimeMillis).coerceAtLeast(0L)
