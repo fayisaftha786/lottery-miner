@@ -69,7 +69,11 @@ internal data class MiningAiDecision(
     val coinbaseRewardSats: Long?,
     val feeOpportunityStatus: String,
     val candidateChainStatus: String,
-    val opportunitySummary: String
+    val opportunitySummary: String,
+    /** The measured DEVICE hashrate these metrics were derived from; null when not measured. */
+    val deviceHashrateHps: Double? = null,
+    /** Names the basis of estimatedNetworkHashrateHps so it is never read as a measurement. */
+    val networkHashrateBasis: String = ""
 )
 
 /**
@@ -418,18 +422,14 @@ internal class MiningAiAgent(
         reason: String
     ): MiningAiDecision {
         val validRate = input.hashrateHps > 0.0 && input.hashrateHps.isFinite()
-        val targetDifficulty = input.target?.takeIf { it.signum() > 0 }?.let {
-            DIFFICULTY_ONE_TARGET.toDouble() / it.toDouble()
-        }?.takeIf { it.isFinite() && it > 0.0 }
-        val estimatedNetworkHashrate = targetDifficulty?.let {
-            it * HASHES_PER_DIFFICULTY_ONE / TARGET_BLOCK_SECONDS
-        }?.takeIf { it.isFinite() && it > 0.0 }
-        val deviceShare = if (validRate && estimatedNetworkHashrate != null) {
-            input.hashrateHps / estimatedNetworkHashrate * 100.0
-        } else null
-        val expectedBlocksPerDay = if (validRate && estimatedNetworkHashrate != null) {
-            input.hashrateHps / estimatedNetworkHashrate * BLOCKS_PER_DAY
-        } else null
+        // Single shared arithmetic (NetworkHashrateEstimator): device hashrate is the
+        // measured candidate rate; network hashrate is difficulty-implied from the
+        // active consensus target; device share is their ratio in percent.
+        val targetDifficulty = NetworkHashrateEstimator.difficultyFromTarget(input.target)
+        val estimatedNetworkHashrate = NetworkHashrateEstimator.impliedNetworkHashrateFromTarget(input.target)
+        val deviceShare = NetworkHashrateEstimator.deviceSharePercent(input.hashrateHps, estimatedNetworkHashrate)
+        val expectedBlocksPerDay =
+            NetworkHashrateEstimator.expectedBlocksPerDay(input.hashrateHps, estimatedNetworkHashrate)
         val expectedSeconds = if (validRate && input.target != null) {
             BitcoinMiningProbability.expectedSeconds(input.target, input.hashrateHps)
         } else null
@@ -504,7 +504,13 @@ internal class MiningAiAgent(
             coinbaseRewardSats = input.coinbaseRewardSats,
             feeOpportunityStatus = feeStatus,
             candidateChainStatus = chainStatus,
-            opportunitySummary = opportunitySummary
+            opportunitySummary = opportunitySummary,
+            deviceHashrateHps = input.hashrateHps.takeIf { validRate },
+            networkHashrateBasis = if (estimatedNetworkHashrate != null) {
+                NetworkHashrateEstimator.LABEL_NETWORK_FROM_TARGET
+            } else {
+                "network hashrate unavailable (no active target)"
+            }
         )
     }
 
@@ -520,11 +526,7 @@ internal class MiningAiAgent(
     companion object {
         private const val MIN_INDEPENDENT_PEERS = 2
         private const val MIN_BLOCK_SERVING_PEERS = 1
-        private const val SECONDS_PER_DAY = 86_400.0
-        private const val TARGET_BLOCK_SECONDS = 600.0
-        private const val HASHES_PER_DIFFICULTY_ONE = 4_294_967_296.0
-        private const val BLOCKS_PER_DAY = 144.0
-        private val DIFFICULTY_ONE_TARGET = BigInteger.valueOf(65_535L).shiftLeft(208)
+        private const val SECONDS_PER_DAY = NetworkHashrateEstimator.SECONDS_PER_DAY
 
         const val DEFAULT_BASELINE_WINDOW_MILLIS = 45_000L
         const val DEFAULT_TRIAL_WINDOW_MILLIS = 30_000L
