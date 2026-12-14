@@ -178,17 +178,20 @@ class MainActivity : AppCompatActivity() {
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
-        // Phone-only build: direct Mainnet P2P is the only visible mining path.
-        // Hide legacy pool controls and the optional Bitcoin Core RPC setup, which
-        // requires a separate synchronized node and is not usable on this phone-only setup.
+        // Keep legacy pool/market controls hidden. Expose the optional Bitcoin Core
+        // path separately: the user's own fully synchronized Core node is the
+        // consensus/template authority; Direct P2P remains header-only.
         listOf(
             R.id.etHost, R.id.etPort, R.id.btnPoolStats,
             R.id.etMiningPower, R.id.etElectricityTariff, R.id.etPoolFee,
             R.id.btnRefreshProfitability, R.id.tvProfitability, R.id.tvExternalStats,
-            R.id.tvProfitabilityHeader, R.id.tvProfitabilityHelp,
-            R.id.btnCoreNode, R.id.tvCoreNodeState
+            R.id.tvProfitabilityHeader, R.id.tvProfitabilityHelp
         ).forEach { id -> findViewById<View>(id)?.visibility = View.GONE }
         btn.text = "Start direct P2P mining"
+        updateTextIfChanged(
+            tvCoreNodeState,
+            "Full-validation mode: connect your own fully synced Bitcoin Core node over private-network HTTPS. Direct P2P is header-only."
+        )
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
