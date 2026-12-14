@@ -25,8 +25,8 @@ android {
         applicationId = "com.lottery.miner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 28
-        versionName = "3.1.3"
+        versionCode = 29
+        versionName = "3.1.4"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -54,7 +54,7 @@ android {
         debug {
             // Side-loadable QA package: do not collide with an existing production/debug
             // install or require uninstalling it (which would erase app-private state).
-            applicationIdSuffix = ".v313test"
+            applicationIdSuffix = ".v314test"
             versionNameSuffix = "-test"
         }
         release {
