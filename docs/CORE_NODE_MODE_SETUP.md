@@ -1,6 +1,6 @@
 # Bitcoin Core-backed mining engine — internal implementation notes
 
-> **Not exposed in the current phone-only UI:** The repository contains a separate Bitcoin Core RPC mining engine and regtest integration tests, but `MainActivity` hides the Core setup controls in the current build. Users cannot configure or select this path through the normal app interface. This document records the implementation and its security requirements; it is not a current end-user setup guide. Direct Mainnet P2P remains the only visible mining path.
+> **Optional user-selectable mode:** The app exposes Bitcoin Core RPC setup separately from Direct P2P. This mode requires a Bitcoin Core Mainnet full node that you own or control and that has completed initial block download. This document records the setup and security requirements; it does not imply that a node is bundled with the Android app.
 
 ## What this mode does
 
@@ -21,9 +21,7 @@ Bitcoin Core's RPC server normally listens on loopback unless configured otherwi
 
 ## User-facing availability
 
-There is no supported user setup flow in the current phone-only build because the Core setup button and status view are hidden in `MainActivity`. Do not follow the node setup details below as instructions to enable the current APK; they are engineering requirements for a future UI exposure and testing.
-
-If this mode is to be made user-selectable later, first expose and test the setup screen, credential save/clear workflow, endpoint validation, service start/stop lifecycle, foreground-notification state, and recovery behavior on an actual Android device. A Core node must be fully synchronized, private-network reachable, and protected with HTTPS/TLS for remote access.
+The optional Core setup button and status view are exposed in the app. The setup dialog stores RPC credentials encrypted with Android Keystore AES-GCM and starts a separate Core-backed mining service. The service performs a node preflight and refuses unsynchronized or wrong-network nodes. The automated workflow verifies the block-construction and `submitblock` path against Bitcoin Core regtest; a real-device Mainnet connection to the user's node is still required before claiming end-to-end production verification.
 
 ## Work, submission, and status
 
