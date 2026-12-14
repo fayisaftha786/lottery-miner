@@ -90,7 +90,9 @@ object Util {
         val program = convertBits(payload.copyOfRange(1, payload.size), 5, 8) ?: return false
         if (version == 0) return polymod == 1 && (program.size == 20 || program.size == 32)
         if (polymod != 0x2bc830a3 || program.size !in 2..40) return false
-        return version != 1 || program.size == 32
+        // Only accept known spend templates. Future witness versions may be valid encodings,
+        // but are not safe payout destinations until their spending rules are supported.
+        return version == 1 && program.size == 32
     }
 
     private fun bech32Polymod(values: List<Int>): Int {
