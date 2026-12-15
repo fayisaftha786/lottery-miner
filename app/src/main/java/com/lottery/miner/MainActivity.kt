@@ -781,7 +781,8 @@ class MainActivity : AppCompatActivity() {
         val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
         // Capture lane, worker, and aggregate counters under the same state lock.
         // Reading each @Volatile property independently can mix different scan updates.
-        val candidateProgress = P2pSoloState.candidateProgressSnapshot()
+        val candidateDiagnostics = P2pSoloState.candidateDiagnosticsSnapshot()
+        val candidateProgress = candidateDiagnostics.progress
         val candidateLaneTotal = candidateProgress.laneHashes.fold(0L) { sum, value ->
             Math.addExact(sum, value)
         }
@@ -806,9 +807,9 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.headerReplayStatus == "NOT_REQUIRED" -> 100.0
             else -> null
         }
-        val miningAiUpdated = P2pSoloState.miningAiUpdatedAtMillis.takeIf { it > 0L }
+        val miningAiUpdated = candidateDiagnostics.miningAiUpdatedAtMillis.takeIf { it > 0L }
             ?.let { df.format(java.util.Date(it)) } ?: "not yet updated"
-        val miningAiSnapshot = P2pSoloState.miningAiSnapshot
+        val miningAiSnapshot = candidateDiagnostics.miningAiDecision
         val reportNowMillis = System.currentTimeMillis()
         val sessionStartMillis = P2pSoloState.sessionStartedAtMillis
         val sessionEndMillis = P2pSoloState.sessionStoppedAtMillis.takeIf { it > 0L } ?: reportNowMillis
