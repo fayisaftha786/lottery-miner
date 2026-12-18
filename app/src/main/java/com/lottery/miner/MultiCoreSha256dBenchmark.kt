@@ -102,7 +102,7 @@ object MultiCoreSha256dBenchmark {
             check(hardware >= 0) { "Native SHA-256 self-test failed" }
             val ratesByWorkers = (1..maxWorkers).associateWith { mutableListOf<WorkerResult>() }
             fun requireStageAllowed(workers: Int) {
-                requireStageAllowed(workers)
+                check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
                 check(canRunWorkers(workers)) {
                     "Benchmark stopped: $workers-worker stage exceeds the current thermal/power worker cap"
                 }
