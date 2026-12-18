@@ -49,3 +49,63 @@ class MultiCoreSha256dBenchmarkTest {
         }
     }
 }
+
+
+class MultiCoreBenchmarkSafetyPolicyTest {
+    @Test fun oemLightThresholdCapsBenchmarkAtSameLimitAsLiveMining() {
+        val limit = MultiCoreBenchmarkSafetyPolicy.maximumAllowedWorkers(
+            configuredWorkers = 8,
+            batteryPercent = 100,
+            batteryTemperatureC = 33.4,
+            configuredTemperatureLimitC = 42.0,
+            thermalStatus = 1,
+            thermalHeadroom = 0.84f,
+            thermalThresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        )
+
+        assertEquals(6, limit)
+        assertEquals(true, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(6, limit))
+        assertEquals(false, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(7, limit))
+        assertEquals(false, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(8, limit))
+    }
+
+    @Test fun liveThermalIncreaseStopsAStageAboveTheNewCap() {
+        val limit = MultiCoreBenchmarkSafetyPolicy.maximumAllowedWorkers(
+            configuredWorkers = 8,
+            batteryPercent = 100,
+            batteryTemperatureC = 33.4,
+            configuredTemperatureLimitC = 42.0,
+            thermalStatus = 1,
+            thermalHeadroom = 0.95f,
+            thermalThresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        )
+
+        assertEquals(0, limit) // Existing benchmark policy stops at the MODERATE forecast.
+        assertEquals(false, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(6, limit))
+    }
+
+    @Test fun lowBatteryUnknownBatteryOrHotDeviceFailClosed() {
+        fun limit(battery: Int?, temperature: Double?) =
+            MultiCoreBenchmarkSafetyPolicy.maximumAllowedWorkers(
+                configuredWorkers = 8,
+                batteryPercent = battery,
+                batteryTemperatureC = temperature,
+                configuredTemperatureLimitC = 42.0,
+                thermalStatus = 1,
+                thermalHeadroom = 0.30f,
+                thermalThresholds = emptyMap()
+            )
+
+        assertEquals(0, limit(null, 33.0))
+        assertEquals(0, limit(24, 33.0))
+        assertEquals(0, limit(100, 42.0))
+        assertEquals(8, limit(100, 33.0))
+    }
+
+    @Test fun stageGuardRejectsOutOfRangeAndOverLimitWorkerCounts() {
+        assertEquals(false, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(0, 6))
+        assertEquals(false, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(7, 6))
+        assertEquals(false, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(1, 9))
+        assertEquals(true, MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(6, 6))
+    }
+}
