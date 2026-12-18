@@ -30,14 +30,14 @@ class AppDataBackupTest {
         ))
     }
 
-    @Test fun allowsV308QaBackupToBeImportedIntoV314QaPackage() {
+    @Test fun allowsV308QaBackupToBeImportedIntoV315QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v308test",
             targetPackage = "com.lottery.miner.v315test"
         ))
     }
 
-    @Test fun allowsV310QaBackupToBeImportedIntoV314QaPackage() {
+    @Test fun allowsV310QaBackupToBeImportedIntoV315QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v310test",
             targetPackage = "com.lottery.miner.v315test"
@@ -55,21 +55,21 @@ class AppDataBackupTest {
         ))
     }
 
-    @Test fun allowsV311QaBackupToBeImportedIntoV314QaPackage() {
+    @Test fun allowsV311QaBackupToBeImportedIntoV315QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v311test",
             targetPackage = "com.lottery.miner.v315test"
         ))
     }
 
-    @Test fun allowsV312QaBackupToBeImportedIntoV314QaPackage() {
+    @Test fun allowsV312QaBackupToBeImportedIntoV315QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v312test",
             targetPackage = "com.lottery.miner.v315test"
         ))
     }
 
-    @Test fun allowsV313QaBackupToBeImportedIntoV314QaPackage() {
+    @Test fun allowsV313QaBackupToBeImportedIntoV315QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v313test",
             targetPackage = "com.lottery.miner.v315test"
@@ -116,7 +116,7 @@ class AppDataBackupTest {
         ))
     }
 
-    @Test fun allowsV307QaBackupToBeImportedIntoV314QaPackage() {
+    @Test fun allowsV307QaBackupToBeImportedIntoV315QaPackage() {
         assertTrue(AppDataBackup.isCompatiblePackage(
             sourcePackage = "com.lottery.miner.v307test",
             targetPackage = "com.lottery.miner.v315test"
