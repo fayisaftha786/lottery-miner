@@ -137,11 +137,15 @@ internal class CoreMiningSafetyMonitor(
         if (cached != null && now - cachedThermalThresholdsAtMs < THERMAL_THRESHOLDS_CACHE_MS) {
             return cached
         }
-        val manager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val refreshed = runCatching { manager.getThermalHeadroomThresholds().toMap() }.getOrNull()
+        val refreshed = runCatching {
+            val manager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+            manager.getThermalHeadroomThresholds().toMap()
+        }.getOrNull()
+        // Also rate-limit failed refreshes; a transient platform exception must not
+        // turn every 250 ms scan callback into another OEM API call.
+        cachedThermalThresholdsAtMs = now
         if (refreshed != null) {
             cachedThermalThresholds = refreshed
-            cachedThermalThresholdsAtMs = now
             return refreshed
         }
         return cached ?: emptyMap()
