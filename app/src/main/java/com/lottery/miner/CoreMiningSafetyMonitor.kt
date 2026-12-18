@@ -15,10 +15,13 @@ internal class CoreMiningSafetyMonitor(
     private val maximumTemperatureC: Double,
     private val maximumBatteryPercent: Int
 ) {
+    companion object { private const val THERMAL_THRESHOLDS_CACHE_MS = 60_000L }
     data class WorkerSelection(val workers: Int, val reason: String)
 
     private val appContext = context.applicationContext
     private val headroomSampler = ThermalHeadroomSampler()
+    private var cachedThermalThresholds: Map<Int, Float>? = null
+    private var cachedThermalThresholdsAtMs = Long.MIN_VALUE
     private var lowBatteryPaused = false
     private var maximumBatteryPaused = false
     private var temperaturePaused = false
@@ -51,14 +54,7 @@ internal class CoreMiningSafetyMonitor(
                 return WorkerSelection(0, "Battery temperature exceeded the configured safety limit")
             }
         }
-        val thermalStatus = currentThermalStatus()
-        val headroom = thermalHeadroom()
-        val decision = ThermalWorkerPolicy.evaluate(
-            configuredWorkers,
-            configuredWorkers,
-            thermalStatus,
-            headroom
-        )
+        val decision = thermalDecision()
         return WorkerSelection(
             decision.workerCount,
             decision.reason.ifBlank { "Device safety policy permits ${decision.workerCount} worker(s)" }
@@ -84,12 +80,7 @@ internal class CoreMiningSafetyMonitor(
             }
         }
 
-        val decision = ThermalWorkerPolicy.evaluate(
-            configuredWorkers,
-            configuredWorkers,
-            currentThermalStatus(),
-            thermalHeadroom()
-        )
+        val decision = thermalDecision()
         return when {
             decision.workerCount == 0 -> decision.reason.ifBlank { "Android thermal protection paused mining" }
             decision.workerCount < activeWorkers ->
@@ -124,6 +115,38 @@ internal class CoreMiningSafetyMonitor(
         else if (temperature <= maximumTemperatureC - 4.0) temperaturePaused = false
     }
 
+    private fun thermalDecision(): ThermalWorkerDecision {
+        val status = currentThermalStatus()
+        val headroom = thermalHeadroom()
+        return CoreMiningThermalPolicy.evaluate(
+            configuredWorkers = configuredWorkers,
+            thermalStatus = status,
+            thermalHeadroom = headroom,
+            thermalThresholds = thermalHeadroomThresholds()
+        )
+    }
+
+    /**
+     * Android 15+ OEM thresholds are important even while categorical status is LIGHT.
+     * Cache them for 60 seconds; keep the last valid map if a transient platform call fails.
+     */
+    private fun thermalHeadroomThresholds(): Map<Int, Float> {
+        if (Build.VERSION.SDK_INT < 35) return emptyMap()
+        val now = SystemClock.elapsedRealtime()
+        val cached = cachedThermalThresholds
+        if (cached != null && now - cachedThermalThresholdsAtMs < THERMAL_THRESHOLDS_CACHE_MS) {
+            return cached
+        }
+        val manager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val refreshed = runCatching { manager.getThermalHeadroomThresholds().toMap() }.getOrNull()
+        if (refreshed != null) {
+            cachedThermalThresholds = refreshed
+            cachedThermalThresholdsAtMs = now
+            return refreshed
+        }
+        return cached ?: emptyMap()
+    }
+
     private fun currentThermalStatus(): Int {
         if (Build.VERSION.SDK_INT < 29) return ThermalWorkerPolicy.UNKNOWN
         return try {
@@ -140,4 +163,20 @@ internal class CoreMiningSafetyMonitor(
             manager.getThermalHeadroom(10)
         }
     }
+}
+
+/** Pure Core-mode adapter so OEM thermal policy remains unit-testable. */
+internal object CoreMiningThermalPolicy {
+    fun evaluate(
+        configuredWorkers: Int,
+        thermalStatus: Int,
+        thermalHeadroom: Float,
+        thermalThresholds: Map<Int, Float>
+    ): ThermalWorkerDecision = ThermalWorkerPolicy.evaluate(
+        configuredWorkers = configuredWorkers,
+        requestedWorkers = configuredWorkers,
+        thermalStatus = thermalStatus,
+        thermalHeadroom = thermalHeadroom,
+        thermalThresholds = thermalThresholds
+    )
 }
