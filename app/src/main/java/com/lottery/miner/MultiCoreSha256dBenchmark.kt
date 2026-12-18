@@ -13,6 +13,49 @@ import java.util.concurrent.atomic.AtomicReference
  * It uses a deterministic synthetic 80-byte header and an all-zero target.
  * It opens no network connection and submits no shares.
  */
+/**
+ * Applies the same thermal thresholds as live mining before running a CPU benchmark.
+ * Benchmarks must not use more workers than the mining policy currently permits.
+ */
+internal object MultiCoreBenchmarkSafetyPolicy {
+    fun maximumAllowedWorkers(
+        configuredWorkers: Int,
+        batteryPercent: Int?,
+        batteryTemperatureC: Double?,
+        configuredTemperatureLimitC: Double,
+        thermalStatus: Int,
+        thermalHeadroom: Float,
+        thermalThresholds: Map<Int, Float>
+    ): Int {
+        require(configuredWorkers in 1..8) { "configuredWorkers must be between 1 and 8" }
+        require(configuredTemperatureLimitC.isFinite() && configuredTemperatureLimitC in 30.0..45.0) {
+            "configured temperature limit must be between 30°C and 45°C"
+        }
+        if (batteryPercent == null || batteryPercent !in 0..100 || batteryPercent < 25) return 0
+        val temperatureLimit = minOf(42.0, configuredTemperatureLimitC)
+        if (batteryTemperatureC?.let { it.isFinite() && it >= temperatureLimit } == true) return 0
+
+        // Keep the benchmark's existing conservative rule: stop at MODERATE or
+        // when the MODERATE headroom forecast is reached. At LIGHT, honour OEM
+        // thresholds so the benchmark cannot test above the live mining worker cap.
+        if (thermalStatus >= 2 && thermalStatus != ThermalWorkerPolicy.UNKNOWN) return 0
+        val moderateThreshold = thermalThresholds[2]
+            ?.takeIf { it.isFinite() && it >= 0f } ?: 0.90f
+        if (thermalHeadroom.isFinite() && thermalHeadroom >= moderateThreshold) return 0
+
+        return ThermalWorkerPolicy.evaluate(
+            configuredWorkers = configuredWorkers,
+            requestedWorkers = configuredWorkers,
+            thermalStatus = thermalStatus,
+            thermalHeadroom = thermalHeadroom,
+            thermalThresholds = thermalThresholds
+        ).maximumAllowedWorkers.coerceIn(0, configuredWorkers)
+    }
+
+    fun allowsWorkerStage(workerCount: Int, maximumAllowedWorkers: Int): Boolean =
+        maximumAllowedWorkers in 0..8 && workerCount in 1..maximumAllowedWorkers
+}
+
 object MultiCoreSha256dBenchmark {
     data class WorkerResult(
         val workers: Int,
@@ -46,7 +89,8 @@ object MultiCoreSha256dBenchmark {
         durationPerWorkerMillis: Long = 2_500L,
         rounds: Int = DEFAULT_ROUNDS,
         shouldContinue: () -> Boolean = { true },
-        onStageComplete: (WorkerResult) -> Unit = {}
+        onStageComplete: (WorkerResult) -> Unit = {},
+        canRunWorkers: (Int) -> Boolean = { true }
     ): Result {
         require(maxWorkers in 1..MAX_PHONE_WORKERS)
         require(durationPerWorkerMillis in 1_000L..5_000L)
@@ -57,10 +101,18 @@ object MultiCoreSha256dBenchmark {
             val hardware = Native.initCore()
             check(hardware >= 0) { "Native SHA-256 self-test failed" }
             val ratesByWorkers = (1..maxWorkers).associateWith { mutableListOf<WorkerResult>() }
+            fun requireStageAllowed(workers: Int) {
+                requireStageAllowed(workers)
+                check(canRunWorkers(workers)) {
+                    "Benchmark stopped: $workers-worker stage exceeds the current thermal/power worker cap"
+                }
+            }
             // Warm each worker configuration before collecting scored samples.
             for (workers in 1..maxWorkers) {
-                check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
-                measure(workers, WARMUP_MILLIS.coerceAtLeast(1_000L), shouldContinue)
+                requireStageAllowed(workers)
+                measure(workers, WARMUP_MILLIS.coerceAtLeast(1_000L)) {
+                    shouldContinue() && canRunWorkers(workers)
+                }
             }
 
             // Rotate and reverse the order between rounds to reduce systematic
@@ -72,14 +124,16 @@ object MultiCoreSha256dBenchmark {
                     if (round % 2 == 1) rotated.reversed() else rotated
                 }
                 for (workers in order) {
-                    check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
+                    requireStageAllowed(workers)
                     ratesByWorkers.getValue(workers).add(
-                        measure(workers, durationPerWorkerMillis, shouldContinue)
+                        measure(workers, durationPerWorkerMillis) {
+                            shouldContinue() && canRunWorkers(workers)
+                        }
                     )
                     if (workers != order.last()) {
                         val pauseUntil = System.nanoTime() + INTER_STAGE_PAUSE_MS * 1_000_000L
                         while (System.nanoTime() < pauseUntil) {
-                            check(shouldContinue()) { "Benchmark stopped by battery or thermal safety guard" }
+                            requireStageAllowed(workers)
                             Thread.sleep(50L)
                         }
                     }
