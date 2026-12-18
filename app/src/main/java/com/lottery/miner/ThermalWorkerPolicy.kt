@@ -223,9 +223,16 @@ internal class ThermalWorkerGovernor(
         previousCap: Int,
         remainingMs: Long
     ): ThermalWorkerDecision {
-        val holdReason = "Thermal recovery hold: retaining worker cap $previousCap/$configuredWorkers " +
+        // The fresh policy may permit a higher ceiling than the governor currently
+        // applies. Keep those values explicit in diagnostics.
+        val policyReason = fresh.reason.replace(
+            "worker cap ${fresh.maximumAllowedWorkers}/$configuredWorkers",
+            "underlying thermal policy ceiling ${fresh.maximumAllowedWorkers}/$configuredWorkers"
+        )
+        val holdReason = "Thermal recovery hold: effective worker cap $previousCap/$configuredWorkers; " +
+            "underlying thermal policy ceiling ${fresh.maximumAllowedWorkers}/$configuredWorkers retained " +
             "until device cooling is stable (${((remainingMs + 999L) / 1_000L)}s remaining)"
-        val reason = listOf(fresh.reason, holdReason).filter { it.isNotBlank() }.joinToString("; ")
+        val reason = listOf(policyReason, holdReason).filter { it.isNotBlank() }.joinToString("; ")
         return fresh.copy(
             workerCount = minOf(requestedWorkers, previousCap),
             maximumAllowedWorkers = previousCap,

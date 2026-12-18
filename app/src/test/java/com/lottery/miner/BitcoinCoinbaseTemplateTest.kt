@@ -27,6 +27,29 @@ class BitcoinCoinbaseTemplateTest {
         assertArrayEquals(lower, BitcoinCoinbaseTemplate.payoutScriptForAddress(uppercase))
     }
 
+    @Test fun decodesKnownMainnetTaprootPayoutScript() {
+        val taproot = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
+        val script = BitcoinCoinbaseTemplate.payoutScriptForAddress(taproot)
+        assertEquals(
+            "512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            Util.bytesToHex(script)
+        )
+    }
+
+    @Test fun refusesUnknownWitnessVersionsAndNonTaprootV1Programs() {
+        val unsupportedAddresses = listOf(
+            "bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs",
+            "BC1SW50QGDZ25J",
+            "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y"
+        )
+        unsupportedAddresses.forEach { address ->
+            assertFalse("must reject $address", Util.isValidBitcoinPayoutAddress(address))
+            assertThrows(IllegalArgumentException::class.java) {
+                BitcoinCoinbaseTemplate.payoutScriptForAddress(address)
+            }
+        }
+    }
+
     @Test fun rejectsMixedCaseSegwitPayoutAddress() {
         val mixed = payout.replaceRange(0, 1, "B")
         assertFalse(Util.isValidBitcoinPayoutAddress(mixed))

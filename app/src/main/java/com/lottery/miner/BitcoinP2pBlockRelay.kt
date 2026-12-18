@@ -414,10 +414,12 @@ object BitcoinP2pBlockRelay {
         if (script.size !in 4..42) return false
         val versionOpcode = script[0].toInt() and 0xff
         val programLength = script[1].toInt() and 0xff
-        val validVersion = versionOpcode == 0 || versionOpcode in 0x51..0x60
-        return validVersion && programLength in 2..40 &&
-            script.size == programLength + 2 &&
-            !(versionOpcode == 0 && programLength != 20 && programLength != 32)
+        val validKnownTemplate = when (versionOpcode) {
+            0x00 -> programLength == 20 || programLength == 32
+            0x51 -> programLength == 32 // Taproot v1 is defined only for a 32-byte program.
+            else -> false // Unknown witness versions are not accepted as payout destinations.
+        }
+        return validKnownTemplate && script.size == programLength + 2
     }
 
 

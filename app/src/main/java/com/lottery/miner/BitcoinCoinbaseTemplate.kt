@@ -212,16 +212,23 @@ object BitcoinCoinbaseTemplate {
         val values = data.dropLast(6)
         require(values.isNotEmpty())
         val witnessVersion = values.first()
-        require(witnessVersion in 0..16)
+        require(witnessVersion == 0 || witnessVersion == 1) {
+            "only native SegWit v0 and Taproot v1 payout destinations are supported"
+        }
         val polymod = bech32Polymod(expandHrp(hrp) + data)
         val expected = if (witnessVersion == 0) 1 else 0x2bc830a3
         require(polymod == expected) { "Bech32/Bech32m checksum mismatch" }
         val program = convertBits(values.drop(1), 5, 8, false)
-        require(program.size in 2..40)
-        if (witnessVersion == 0) require(program.size == 20 || program.size == 32) {
-            "version 0 witness program must be 20 or 32 bytes"
+        val validProgramLength = if (witnessVersion == 0) {
+            program.size == 20 || program.size == 32
+        } else {
+            program.size == 32
         }
-        val opcode = if (witnessVersion == 0) 0 else 0x50 + witnessVersion
+        require(validProgramLength) {
+            if (witnessVersion == 0) "version 0 witness program must be 20 or 32 bytes"
+            else "Taproot v1 witness program must be exactly 32 bytes"
+        }
+        val opcode = if (witnessVersion == 0) 0 else 0x51
         return byteArrayOf(opcode.toByte(), program.size.toByte()) + program
     }
 

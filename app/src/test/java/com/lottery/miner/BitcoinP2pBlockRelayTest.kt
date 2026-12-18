@@ -100,6 +100,24 @@ class BitcoinCoinbaseRelayValidationTest {
         }
     }
 
+    @Test fun rejectsUnknownWitnessVersionPayoutScript() {
+        val transaction = validCoinbase()
+        val scriptStart = transaction.size - 4 - 22
+        transaction[scriptStart] = 0x52 // OP_2 with a 20-byte program is not a supported payout template.
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
+    @Test fun rejectsTaprootPayoutScriptWithWrongProgramLength() {
+        val transaction = validCoinbase()
+        val scriptStart = transaction.size - 4 - 22
+        transaction[scriptStart] = 0x51 // OP_1/20-byte program is not a Taproot output.
+        assertThrows(IllegalArgumentException::class.java) {
+            BitcoinP2pBlockRelay.validateCoinbaseOnlyTransaction(transaction)
+        }
+    }
+
     @Test fun rejectsCoinbasePayoutAboveTheBip34HeightSubsidy() {
         val transaction = validCoinbase()
         val scriptLength = transaction[41].toInt() and 0xff
