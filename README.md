@@ -1,6 +1,8 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.1.4** (versionCode **29**).
+Current Android app version: **3.1.5** (versionCode **30**).
+
+The side-loadable QA build uses package **com.lottery.miner.v315test**, separate from the existing v3.1.4-test app. Export a backup from v3.1.4-test before installing v3.1.5-test, then import that backup in the new app; the v3.1.4 QA backup format is explicitly accepted. Keep the old app installed until restore has been checked.
 
 Lottery Miner is an experimental Android solo-mining app with two separate paths: phone-only Direct Mainnet P2P (header-only validation) and an optional Bitcoin Core RPC mode that uses the user's own fully synchronized full node as the consensus/template authority. The Core setup controls are available in the UI; remote RPC requires private-network HTTPS/TLS. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
