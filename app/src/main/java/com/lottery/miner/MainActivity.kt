@@ -702,7 +702,7 @@ class MainActivity : AppCompatActivity() {
                         appendLine("Rate source: $rateSource · ${Util.fmtRate(rate)}")
                         appendLine("BTC price: ₹${String.format(Locale.US, "%.2f", snapshot.btcPriceInr)}")
                         appendLine("Network difficulty: ${String.format(Locale.US, "%.4e", snapshot.difficulty)}")
-                        appendLine("Estimated network hashrate: ${Util.fmtRate(snapshot.networkHashrateHps)}")
+                        appendLine("${NetworkHashrateEstimator.LABEL_NETWORK_FROM_EXTERNAL_DIFFICULTY}: ${Util.fmtRate(snapshot.networkHashrateHps)}")
                         appendLine("Block subsidy: ${String.format(Locale.US, "%.8f", snapshot.blockSubsidyBtc)} BTC")
                         appendLine("Daily subsidy assumption: ${String.format(Locale.US, "%.4f", snapshot.dailySubsidyBtc)} BTC (144 blocks; fees excluded)")
                         appendLine("Expected gross value/day: ${formatInr(result.grossFiatPerDay)}")
@@ -939,13 +939,13 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Mining AI fee opportunity: $it")
             }
             miningAiSnapshot?.estimatedNetworkHashrateHps?.let {
-                appendLine("Difficulty-derived target-equivalent network hashrate estimate: ${Util.fmtRate(it)} (not a direct network measurement)")
+                appendLine("${miningAiSnapshot?.networkHashrateBasis?.takeIf { b -> b.isNotBlank() } ?: NetworkHashrateEstimator.LABEL_NETWORK_FROM_TARGET}: ${Util.fmtRate(it)}")
             }
             miningAiSnapshot?.estimatedDeviceSharePercent?.let {
-                appendLine("Estimated device share of network hashrate: ${String.format(Locale.US, "%.4e%%", it)}")
+                appendLine("${NetworkHashrateEstimator.LABEL_DEVICE_SHARE}: ${NetworkHashrateEstimator.formatSharePercent(it)}")
             }
             miningAiSnapshot?.expectedBlocksPerDay?.let {
-                appendLine("Expected blocks/day at current target and rate: ${String.format(Locale.US, "%.4e", it)} (statistical)")
+                appendLine("${NetworkHashrateEstimator.LABEL_EXPECTED_BLOCKS_PER_DAY}: ${String.format(Locale.US, "%.4e", it)}")
             }
             miningAiSnapshot?.targetDifficulty?.let {
                 appendLine("AI target difficulty: ${String.format(Locale.US, "%.6g", it)}")
@@ -1514,15 +1514,15 @@ class MainActivity : AppCompatActivity() {
                     .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
             }
             p.miningAiEstimatedNetworkHashrateHps?.let {
-                sb.append("Difficulty-derived target-equivalent network hashrate estimate: ").append(Util.fmtRate(it))
-                    .append(" (estimate, not direct measurement)").append('\n')
+                sb.append(NetworkHashrateEstimator.LABEL_NETWORK_FROM_TARGET).append(": ").append(Util.fmtRate(it))
+                    .append('\n')
             }
             p.miningAiEstimatedDeviceSharePercent?.let {
-                sb.append("Estimated device/network hashrate share: ")
-                    .append(String.format(Locale.US, "%.4e%%", it)).append('\n')
+                sb.append(NetworkHashrateEstimator.LABEL_DEVICE_SHARE).append(": ")
+                    .append(NetworkHashrateEstimator.formatSharePercent(it)).append('\n')
             }
             p.miningAiExpectedBlocksPerDay?.let {
-                sb.append("Expected blocks/day (statistical): ")
+                sb.append(NetworkHashrateEstimator.LABEL_EXPECTED_BLOCKS_PER_DAY).append(": ")
                     .append(String.format(Locale.US, "%.4e", it)).append('\n')
             }
             p.miningAiTargetDifficulty?.let {
