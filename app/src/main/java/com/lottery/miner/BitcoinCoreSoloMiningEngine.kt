@@ -40,8 +40,18 @@ class BitcoinCoreSoloMiningEngine(
         val amountSats: Long = 0L,
         val payoutScriptHex: String = "",
         val submitResult: String = "",
-        val activeChainAccepted: Boolean = false
+        val activeChainAccepted: Boolean = false,
+        /** Template transactions excluding the coinbase; fees/weight are node-reported. */
+        val templateTransactions: Int = 0,
+        val templateFeesSats: Long = 0L,
+        val templateSubsidySats: Long = 0L,
+        val templateTransactionWeight: Long = 0L,
+        /** Result of Bitcoin Core's BIP22 proposal check of the assembled block (PoW excluded). */
+        val proposalStatus: String = ""
     )
+
+    private enum class ProposalOutcome { VALID, UNAVAILABLE, STALE, REJECTED }
+    private data class ProposalCheck(val outcome: ProposalOutcome, val text: String)
 
     enum class State {
         STOPPED,
@@ -55,6 +65,10 @@ class BitcoinCoreSoloMiningEngine(
         WAITING_FOR_CHAIN,
         EXHAUSTED,
         ERROR
+    }
+
+    private companion object {
+        const val MAX_CONSECUTIVE_PROPOSAL_RETRIES = 5
     }
 
     private val stopRequested = AtomicBoolean(false)
@@ -126,6 +140,7 @@ class BitcoinCoreSoloMiningEngine(
             publish(Snapshot(State.CHECKING_NODE, "Checking Bitcoin Core Mainnet sync state"))
             verifyMainnetNode()
             var pendingTemplate: BitcoinCoreBlockTemplate? = null
+            var consecutiveProposalRetries = 0
 
             while (!stopRequested.get()) {
                 publish(Snapshot(State.FETCHING_TEMPLATE, "Requesting a real Mainnet block template"))
@@ -145,11 +160,42 @@ class BitcoinCoreSoloMiningEngine(
                     extraNonce = extraNonce,
                     tag = "LotteryMiner/v3"
                 )
+                // Ask the user's own Core node to validate the complete assembled block (everything
+                // except proof of work) before any hashing is spent on it. Advisory when the node
+                // cannot answer; a definite rejection or stale-parent reply never starts a scan.
+                val proposal = checkBlockProposal(candidate)
+                val templateFeesSats = template.totalFeesSats
+                val templateTransactions = template.transactionCount
+                val templateSubsidySats = template.subsidySats
+                val templateTransactionWeight = template.totalTransactionWeight
+                if (proposal.outcome == ProposalOutcome.REJECTED || proposal.outcome == ProposalOutcome.STALE) {
+                    consecutiveProposalRetries++
+                    if (consecutiveProposalRetries >= MAX_CONSECUTIVE_PROPOSAL_RETRIES) {
+                        throw IllegalStateException(
+                            proposal.text + " (" + consecutiveProposalRetries +
+                                " consecutive times; mining stopped before spending hashes on this template)"
+                        )
+                    }
+                    publish(Snapshot(
+                        State.FETCHING_TEMPLATE,
+                        proposal.text + "; fetching a fresh template",
+                        height = template.height,
+                        parentHash = template.previousBlockHashDisplay,
+                        hashes = sessionHashes.get(),
+                        proposalStatus = proposal.text
+                    ))
+                    Thread.sleep(if (proposal.outcome == ProposalOutcome.STALE) 500L else 2_000L)
+                    continue
+                }
+                consecutiveProposalRetries = 0
+                if (stopRequested.get()) break
+
                 val scanner = HundredLaneSha256dScanner(
                     workerCount = workerCount,
                     laneCount = laneCount
                 )
                 currentScanner.set(scanner)
+                lastProgress.set(null) // never reuse a previous candidate's accounting
                 val sessionBaseHashes = sessionHashes.get()
                 publish(Snapshot(
                     State.MINING,
@@ -160,7 +206,13 @@ class BitcoinCoreSoloMiningEngine(
                     },
                     height = template.height,
                     parentHash = template.previousBlockHashDisplay,
-                    logicalLanes = laneCount
+                    hashes = sessionBaseHashes,
+                    logicalLanes = laneCount,
+                    templateTransactions = templateTransactions,
+                    templateFeesSats = templateFeesSats,
+                    templateSubsidySats = templateSubsidySats,
+                    templateTransactionWeight = templateTransactionWeight,
+                    proposalStatus = proposal.text
                 ))
                 val templateWatch = startTemplateWatch(template, scanner)
 
@@ -190,7 +242,12 @@ class BitcoinCoreSoloMiningEngine(
                             activeWorkers = progress.activeExecutionWorkers,
                             logicalLanes = laneCount,
                             nonceSpaceCompleted = progress.nonceSpaceCompleted,
-                            candidateHash = progress.bestHashDisplay.orEmpty()
+                            candidateHash = progress.bestHashDisplay.orEmpty(),
+                            templateTransactions = templateTransactions,
+                            templateFeesSats = templateFeesSats,
+                            templateSubsidySats = templateSubsidySats,
+                            templateTransactionWeight = templateTransactionWeight,
+                            proposalStatus = proposal.text
                         ))
                     }
                 } finally {
@@ -198,7 +255,10 @@ class BitcoinCoreSoloMiningEngine(
                     currentScanner.compareAndSet(scanner, null)
                 }
 
-                sessionHashes.set(lastSnapshot.hashes)
+                // Session total = hashes before this candidate + this candidate's scanner counter.
+                // (Not lastSnapshot.hashes: a snapshot published before the first progress
+                // callback would reset the session counter to zero.)
+                sessionHashes.set(lastProgress.get()?.let { sessionBaseHashes + it.totalHashes } ?: sessionBaseHashes)
                 if (stopRequested.get()) break
                 val updatedTemplate = templateWatch?.updatedTemplate?.get()
                 if (updatedTemplate != null) {
@@ -407,6 +467,40 @@ class BitcoinCoreSoloMiningEngine(
         }
         thread.start()
         return TemplateWatchHandle(updatedTemplate, failureMessage, stopped, activeRequest, thread)
+    }
+
+    /**
+     * BIP22 proposal check. null reply = Core would accept the block once PoW is valid.
+     * A transport/RPC failure (for example a node without proposal support) is reported as
+     * UNAVAILABLE and does not block mining; local template validation still applies.
+     */
+    private fun checkBlockProposal(candidate: BitcoinCoreBlockTemplate.Candidate): ProposalCheck {
+        val blockBytes = candidate.serializeProposalBlock()
+        val reason = try {
+            rpc.proposeBlock(blockBytes)
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
+        } catch (failure: Exception) {
+            return ProposalCheck(
+                ProposalOutcome.UNAVAILABLE,
+                "Core proposal check unavailable (" + (failure.message ?: failure.javaClass.simpleName) +
+                    "); continuing with local template validation"
+            )
+        }
+        return when {
+            reason == null -> ProposalCheck(
+                ProposalOutcome.VALID,
+                "Bitcoin Core validated the full block template (proof of work excluded)"
+            )
+            reason.startsWith("inconclusive", ignoreCase = true) -> ProposalCheck(
+                ProposalOutcome.STALE,
+                "Bitcoin Core reported '$reason' for the proposal"
+            )
+            else -> ProposalCheck(
+                ProposalOutcome.REJECTED,
+                "Bitcoin Core rejected the candidate block proposal: $reason"
+            )
+        }
     }
 
     private fun scannerCompletionSnapshot(): Snapshot? {

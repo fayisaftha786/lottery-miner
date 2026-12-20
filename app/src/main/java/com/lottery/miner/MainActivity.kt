@@ -1603,6 +1603,13 @@ class MainActivity : AppCompatActivity() {
                 coreStats.append("Template height: ").append(core.height).append('\n')
                 coreStats.append("Template parent: ").append(core.parentHash).append('\n')
             }
+            if (core.proposalStatus.isNotBlank()) {
+                coreStats.append("Template transactions (excl. coinbase): ").append(core.templateTransactions).append('\n')
+                coreStats.append("Template fees (node-reported): ").append(core.templateFeesSats)
+                    .append(" sats · subsidy ").append(core.templateSubsidySats)
+                    .append(" sats · transaction weight ").append(core.templateTransactionWeight).append(" WU\n")
+                coreStats.append("Block validation by your Core node: ").append(core.proposalStatus).append('\n')
+            }
             coreStats.append("Phone SHA256d: ").append(Util.fmtRate(core.hashesPerSecond)).append('\n')
             coreStats.append("CPU workers: ").append(core.activeWorkers).append('/').append(s.totalThreads).append('\n')
             coreStats.append("Logical nonce lanes: ").append(core.logicalLanes).append(" (not CPU cores)\n")
