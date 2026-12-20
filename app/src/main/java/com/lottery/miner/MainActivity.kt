@@ -620,6 +620,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
             return
         }
+        val deviceMaxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
         val configuredTemperatureLimit = etTemp.text.toString().trim().toDoubleOrNull()
             ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
         val maxWorkers = minOf(
