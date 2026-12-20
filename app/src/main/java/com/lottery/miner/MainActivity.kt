@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBenchmark: Button
     private lateinit var tvBenchmark: TextView
     private lateinit var btnMultiCoreBenchmark: Button
+    private lateinit var btnBackgroundRun: Button
     private lateinit var tvMultiCoreBenchmark: TextView
     private lateinit var etMiningPower: EditText
     private lateinit var etElectricityTariff: EditText
@@ -118,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         btnBenchmark = findViewById(R.id.btnBenchmark)
         tvBenchmark = findViewById(R.id.tvBenchmark)
         btnMultiCoreBenchmark = findViewById(R.id.btnMultiCoreBenchmark)
+        btnBackgroundRun = findViewById(R.id.btnBackgroundRun)
         tvMultiCoreBenchmark = findViewById(R.id.tvMultiCoreBenchmark)
         etMiningPower = findViewById(R.id.etMiningPower)
         etElectricityTariff = findViewById(R.id.etElectricityTariff)
@@ -176,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         btnVerifyPayout.setOnClickListener { verifyLatestPayout() }
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
+        btnBackgroundRun.setOnClickListener { requestBackgroundRunAllowance() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
         // Keep legacy pool/market controls hidden. Expose the optional Bitcoin Core
@@ -226,7 +229,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshBackgroundRunButton()
         handler.post(refresher)
+    }
+
+    private fun refreshBackgroundRunButton() {
+        btnBackgroundRun.text = BackgroundRunPolicy.buttonLabel(
+            BackgroundRunPolicy.isIgnoringBatteryOptimizations(this)
+        )
+    }
+
+    /** Optional user-approved exemption; thermal and battery safety limits are unchanged. */
+    private fun requestBackgroundRunAllowance() {
+        if (BackgroundRunPolicy.isIgnoringBatteryOptimizations(this)) {
+            Toast.makeText(this, "Background running is already allowed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(BackgroundRunPolicy.requestIntent(this))
+        } catch (_: Exception) {
+            try {
+                startActivity(BackgroundRunPolicy.settingsIntent())
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this,
+                    "Open Settings > Battery and allow unrestricted background use for this app",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     override fun onPause() {
