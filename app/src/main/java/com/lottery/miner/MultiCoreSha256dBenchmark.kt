@@ -73,7 +73,15 @@ object MultiCoreSha256dBenchmark {
         val recommendedHashrateHps: Double
     )
 
+    internal data class SustainedResult(
+        val selection: ThermalRecoveryBenchmark.Selection,
+        val hardwareSha: Boolean,
+        /** Worker counts that were not measured because the live thermal/power cap forbade them. */
+        val blockedCounts: List<Int>
+    )
+
     private const val MAX_PHONE_WORKERS = 8
+    private const val SAFETY_STOP_MESSAGE = "Benchmark stopped by battery or thermal safety guard"
     private const val NONCE_MAX = 0xffff_ffffL
     private const val BATCH_SIZE = 32_768
     private const val SAFETY_POLL_MS = 100L
@@ -165,6 +173,79 @@ object MultiCoreSha256dBenchmark {
                 hardwareSha = hardware == 1,
                 recommendedWorkers = recommended.workers,
                 recommendedHashrateHps = recommended.hashesPerSecond
+            )
+        } finally {
+            running.set(false)
+        }
+    }
+
+    /**
+     * Sustained benchmark for the 4/6/8-worker candidates. Each stage runs several time
+     * slices back to back so heat build-up shows as a falling rate, and every stage is
+     * preceded by [awaitCooled] (which blocks until the phone has recovered or a bounded
+     * wait expires and reports which). Stages the live thermal/power cap forbids are
+     * skipped, not forced. Uses the same native SHA-256d scanner and safety guards as
+     * [run]; it opens no network connection and submits nothing.
+     */
+    internal fun runSustained(
+        maxWorkers: Int,
+        sliceMillis: Long = 4_000L,
+        slicesPerStage: Int = 5,
+        roundsPerCount: Int = 2,
+        shouldContinue: () -> Boolean,
+        canRunWorkers: (Int) -> Boolean,
+        awaitCooled: () -> Boolean,
+        onProgress: (String) -> Unit = {}
+    ): SustainedResult {
+        require(maxWorkers in 1..MAX_PHONE_WORKERS)
+        require(sliceMillis in 1_000L..10_000L)
+        require(slicesPerStage in 2..10)
+        require(roundsPerCount in ThermalRecoveryBenchmark.MIN_COOLED_SAMPLES..4)
+        check(running.compareAndSet(false, true)) { "A multi-core benchmark is already running" }
+        try {
+            val hardware = Native.initCore()
+            check(hardware >= 0) { "Native SHA-256 self-test failed" }
+            val counts = ThermalRecoveryBenchmark.candidateWorkerCounts(maxWorkers)
+            val samples = ArrayList<ThermalRecoveryBenchmark.Sample>()
+            val blocked = sortedSetOf<Int>()
+            for (round in 0 until roundsPerCount) {
+                // Alternate ascending/descending so no worker count always runs first or last.
+                val order = if (round % 2 == 0) counts else counts.reversed()
+                for (workers in order) {
+                    check(shouldContinue()) { SAFETY_STOP_MESSAGE }
+                    if (!canRunWorkers(workers)) { blocked.add(workers); continue }
+                    onProgress("Round ${round + 1}/$roundsPerCount · $workers workers: waiting to cool down…")
+                    val cooled = awaitCooled()
+                    check(shouldContinue()) { SAFETY_STOP_MESSAGE }
+                    if (!canRunWorkers(workers)) { blocked.add(workers); continue }
+                    val slices = ArrayList<Double>(slicesPerStage)
+                    var stoppedBySafety = false
+                    for (slice in 1..slicesPerStage) {
+                        onProgress(
+                            "Round ${round + 1}/$roundsPerCount · $workers workers · slice $slice/$slicesPerStage" +
+                                if (cooled) "" else " (not fully cooled; will not be scored)"
+                        )
+                        try {
+                            slices.add(
+                                measure(workers, sliceMillis) { shouldContinue() && canRunWorkers(workers) }
+                                    .hashesPerSecond
+                            )
+                        } catch (stop: IllegalStateException) {
+                            if (stop.message == SAFETY_STOP_MESSAGE) { stoppedBySafety = true; break }
+                            throw stop
+                        }
+                    }
+                    if (stoppedBySafety || slices.size != slicesPerStage) {
+                        blocked.add(workers)
+                    } else {
+                        samples.add(ThermalRecoveryBenchmark.Sample(workers, slices.toList(), cooled))
+                    }
+                }
+            }
+            return SustainedResult(
+                selection = ThermalRecoveryBenchmark.select(samples),
+                hardwareSha = hardware == 1,
+                blockedCounts = blocked.toList()
             )
         } finally {
             running.set(false)

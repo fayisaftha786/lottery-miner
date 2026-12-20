@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -58,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvBenchmark: TextView
     private lateinit var btnMultiCoreBenchmark: Button
     private lateinit var btnBackgroundRun: Button
+    private lateinit var btnSustainedBenchmark: Button
     private lateinit var tvMultiCoreBenchmark: TextView
     private lateinit var etMiningPower: EditText
     private lateinit var etElectricityTariff: EditText
@@ -120,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         tvBenchmark = findViewById(R.id.tvBenchmark)
         btnMultiCoreBenchmark = findViewById(R.id.btnMultiCoreBenchmark)
         btnBackgroundRun = findViewById(R.id.btnBackgroundRun)
+        btnSustainedBenchmark = findViewById(R.id.btnSustainedBenchmark)
         tvMultiCoreBenchmark = findViewById(R.id.tvMultiCoreBenchmark)
         etMiningPower = findViewById(R.id.etMiningPower)
         etElectricityTariff = findViewById(R.id.etElectricityTariff)
@@ -179,6 +182,7 @@ class MainActivity : AppCompatActivity() {
         btnBenchmark.setOnClickListener { runSafeBenchmark() }
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
         btnBackgroundRun.setOnClickListener { requestBackgroundRunAllowance() }
+        btnSustainedBenchmark.setOnClickListener { runSustainedBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
         // Keep legacy pool/market controls hidden. Expose the optional Bitcoin Core
@@ -593,6 +597,136 @@ class MainActivity : AppCompatActivity() {
                     btnBenchmark.isEnabled = true
                     btnMultiCoreBenchmark.isEnabled = true
                     btn.isEnabled = true
+                }
+            }
+        }.start()
+    }
+
+    private fun currentBatteryTemperatureC(): Double? {
+        val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+        val raw = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+        return if (raw > 0) raw / 10.0 else null
+    }
+
+    /**
+     * Sustained, cooldown-gated 4/6/8-worker benchmark. Advisory only: it fills the CPU
+     * threads field when (and only when) enough cooled stages were measured. Live thermal
+     * and battery limits still override any worker count during mining.
+     */
+    private fun runSustainedBenchmark() {
+        if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
+            MultiCoreSha256dBenchmark.isRunning()
+        ) {
+            Toast.makeText(this, "Benchmark നടത്താൻ mining നിർത്തിയിരിക്കണം.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val configuredTemperatureLimit = etTemp.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
+        val maxWorkers = minOf(
+            deviceMaxWorkers,
+            benchmarkWorkerLimit(configuredTemperatureLimit, deviceMaxWorkers)
+        )
+        if (maxWorkers < 1) {
+            Toast.makeText(this, "Battery/thermal safety guard കാരണം benchmark ഇപ്പോൾ അനുവദിക്കുന്നില്ല.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val baselineC = currentBatteryTemperatureC()
+        benchmarkRunning = true
+        btnBenchmark.isEnabled = false
+        btnMultiCoreBenchmark.isEnabled = false
+        btnSustainedBenchmark.isEnabled = false
+        btn.isEnabled = false
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        tvMultiCoreBenchmark.text =
+            "SUSTAINED WORKER TEST\nഇത് ഏകദേശം 5–15 മിനിറ്റ് എടുക്കും; ഓരോ stage-നും മുമ്പ് ഫോൺ തണുക്കാൻ കാത്തിരിക്കും.\n" +
+            "Idle battery temperature: " + (baselineC?.let { String.format(Locale.US, "%.1f°C", it) } ?: "unknown")
+
+        fun progress(text: String) = runOnUiThread {
+            tvMultiCoreBenchmark.text = "SUSTAINED WORKER TEST\n$text"
+        }
+        fun finish() {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            benchmarkRunning = false
+            btnBenchmark.isEnabled = true
+            btnMultiCoreBenchmark.isEnabled = true
+            btnSustainedBenchmark.isEnabled = true
+            btn.isEnabled = true
+        }
+
+        Thread {
+            try {
+                val result = MultiCoreSha256dBenchmark.runSustained(
+                    maxWorkers = maxWorkers,
+                    shouldContinue = { benchmarkSafetyAllowed(configuredTemperatureLimit) },
+                    canRunWorkers = { stageWorkers ->
+                        MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(
+                            stageWorkers, benchmarkWorkerLimit(configuredTemperatureLimit, deviceMaxWorkers)
+                        )
+                    },
+                    awaitCooled = {
+                        // Minimum rest first so the SoC (not just the slow battery sensor) recovers,
+                        // then wait up to 90 s more for the battery temperature to return near idle.
+                        val restUntil = android.os.SystemClock.elapsedRealtime() + 30_000L
+                        val giveUpAt = restUntil + 90_000L
+                        var cooled = false
+                        while (true) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (!benchmarkSafetyAllowed(configuredTemperatureLimit)) break
+                            if (now >= restUntil &&
+                                ThermalRecoveryBenchmark.isCooled(currentBatteryTemperatureC(), baselineC)
+                            ) { cooled = true; break }
+                            if (now >= giveUpAt) break
+                            Thread.sleep(1_000L)
+                        }
+                        cooled
+                    },
+                    onProgress = ::progress
+                )
+                runOnUiThread {
+                    val selection = result.selection
+                    val recommended = selection.recommended
+                    if (recommended != null) {
+                        etThreads.setText(recommended.workers.toString())
+                        getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                            .putInt("threads", recommended.workers)
+                            .putInt("sustainedBenchmarkWorkers", recommended.workers)
+                            .putString("sustainedBenchmarkHps", recommended.sustainedHps.toString())
+                            .putLong("sustainedBenchmarkAtMillis", System.currentTimeMillis())
+                            .apply()
+                    }
+                    tvMultiCoreBenchmark.text = buildString {
+                        appendLine("SUSTAINED WORKER TEST · RESULT")
+                        appendLine("Algorithm: Bitcoin SHA-256d · ARM hardware: " + if (result.hardwareSha) "ON" else "OFF")
+                        selection.summaries.forEach { s ->
+                            appendLine(
+                                s.workers.toString() + " workers: sustained " +
+                                String.format(Locale.US, "%.2f MH/s", s.sustainedHps / 1_000_000.0) +
+                                " · first-slice " + String.format(Locale.US, "%.2f MH/s", s.peakHps / 1_000_000.0) +
+                                " · heat loss " + String.format(Locale.US, "%.0f%%", s.dropFraction * 100.0) +
+                                " · cooled stages " + s.cooledSamples + "/" + s.totalSamples +
+                                (if (s.throttled) " · THROTTLED" else "") +
+                                (if (!s.eligible) " · not enough cooled stages" else "")
+                            )
+                        }
+                        if (result.blockedCounts.isNotEmpty()) {
+                            appendLine("Not measured (live thermal/power cap forbade them): " + result.blockedCounts.joinToString(", "))
+                        }
+                        if (recommended != null) {
+                            appendLine("Suggested setting: " + recommended.workers + " workers (CPU threads field updated; review before mining)")
+                        } else {
+                            appendLine("No setting was changed.")
+                        }
+                        appendLine(selection.reason)
+                        appendLine("Local synthetic-header test only. No P2P, block, or earnings. Live safety limits still override worker count.")
+                    }
+                    finish()
+                }
+            } catch (problem: Exception) {
+                runOnUiThread {
+                    tvMultiCoreBenchmark.text =
+                        "Sustained test stopped/failed: " + (problem.message ?: problem.javaClass.simpleName) + "\n" +
+                        "No setting was changed and no mining work was submitted."
+                    finish()
                 }
             }
         }.start()
