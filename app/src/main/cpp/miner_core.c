@@ -1,6 +1,10 @@
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 199309L /* clock_gettime under strict -std=c11 */
+#endif
 #include "miner_core.h"
 #include <string.h>
 #include <stdatomic.h>
+#include <time.h>
 
 const uint32_t SHA256_K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -39,7 +43,14 @@ static void compress_scalar(uint32_t st[8], const uint32_t win[16]) {
     st[4] += e; st[5] += f; st[6] += g; st[7] += h;
 }
 
+/* Reference 2-way compressor: exactly two sequential single compressions (used to test the pair loop on any CPU). */
+static void compress2_scalar(uint32_t sa[8], const uint32_t wa[16], uint32_t sb[8], const uint32_t wb[16]) {
+    compress_scalar(sa, wa);
+    compress_scalar(sb, wb);
+}
+
 static compress_fn_t g_fn = compress_scalar;
+static compress2_fn_t g_fn2 = NULL; /* non-NULL only after equivalence + speed gates passed */
 static int g_hw = 0;
 static int g_ok = 0;
 
@@ -98,12 +109,71 @@ static void hash_with(compress_fn_t fn, const uint8_t header[80], uint8_t out[32
     digest_bytes(d, out);
 }
 
-static uint32_t scan_impl(compress_fn_t fn, const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
+typedef struct {
+    uint32_t target_words[8];
+    uint32_t best_words[8];
+    double bd;
+    uint32_t bn;
+    uint32_t nfound;
+    uint32_t total_found;
+    uint32_t max_found;
+    uint32_t *found;
+    int have_best;
+} scan_ctx_t;
+
+/*
+ * Compare one nonce digest with the proof-of-work target and the current best hash directly as
+ * 32-bit words. Only a new best hash needs conversion to floating point; a Mainnet target hit is
+ * returned for block verification and relay by the P2P engine. Digests must be recorded in nonce
+ * order so that the reported hits and best hash are independent of how they were computed.
+ */
+static inline void record_digest(scan_ctx_t *c, const uint32_t d[8], uint32_t n) {
+    const double DIFF1 = 65535.0 * 0x1p208;
+    int target_order = 0;
+    int best_order = 0;
+    for (int word = 0; word < 8; word++) {
+        const uint32_t value = __builtin_bswap32(d[7 - word]);
+        if (target_order == 0) {
+            if (value < c->target_words[word]) target_order = -1;
+            else if (value > c->target_words[word]) target_order = 1;
+        }
+        if (c->have_best && best_order == 0) {
+            if (value < c->best_words[word]) best_order = -1;
+            else if (value > c->best_words[word]) best_order = 1;
+        }
+        if (target_order != 0 && (!c->have_best || best_order != 0)) break;
+    }
+
+    if (target_order <= 0) {
+        if (c->nfound < c->max_found) c->found[c->nfound++] = n;
+        if (c->total_found < UINT32_MAX) c->total_found++;
+    }
+
+    if (!c->have_best || best_order < 0) {
+        digest_numeric_words(d, c->best_words);
+        c->have_best = 1;
+        double v = 0.0;
+        for (int word = 0; word < 8; word++) {
+            v = v * 4294967296.0 + (double)c->best_words[word];
+        }
+        double diff = v > 0.0 ? DIFF1 / v : 1e300;
+        /* Exact 256-bit comparison selected this better hash. Always
+         * update its nonce even when the displayed double rounds equally. */
+        c->bd = diff;
+        c->bn = n;
+    }
+}
+
+/*
+ * fn2 may be NULL (single-nonce loop only). When non-NULL, nonces are hashed two at a time with the
+ * interleaved compressor and recorded in the original order; an odd final nonce uses fn.
+ */
+static uint32_t scan_impl(compress_fn_t fn, compress2_fn_t fn2, const uint8_t header[80], uint32_t start,
+                          uint32_t stride, uint32_t count,
                           const uint8_t target[32], uint32_t *found, uint32_t max_found,
                           double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count,
                           uint8_t *best_hash_display) {
-    const double DIFF1 = 65535.0 * 0x1p208;
-    uint32_t w1[16], w2[16], w3[16], mid[8];
+    uint32_t w1[16], w2[16], w2b[16], w3[16], w3b[16], mid[8];
     for (int i = 0; i < 16; i++) w1[i] = be32(header + 4 * i);
     memcpy(mid, IV, 32);
     fn(mid, w1); /* midstate: first 64 header bytes never change while scanning nonces */
@@ -115,20 +185,41 @@ static uint32_t scan_impl(compress_fn_t fn, const uint8_t header[80], uint32_t s
     w2[4] = 0x80000000u;
     for (int i = 5; i < 15; i++) w2[i] = 0;
     w2[15] = 640;
+    memcpy(w2b, w2, sizeof(w2));
 
     for (int i = 8; i < 15; i++) w3[i] = 0;
     w3[8] = 0x80000000u;
     w3[15] = 256;
+    memcpy(w3b, w3, sizeof(w3));
 
-    uint32_t target_words[8], best_words[8];
-    for (int i = 0; i < 8; i++) target_words[i] = be32(target + 4 * i);
+    scan_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.found = found;
+    ctx.max_found = max_found;
+    for (int i = 0; i < 8; i++) ctx.target_words[i] = be32(target + 4 * i);
 
-    double bd = 0.0;
-    uint32_t bn = 0, nfound = 0, total_found = 0;
-    int have_best = 0;
-
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t n = start + (uint32_t)((uint64_t)i * (uint64_t)stride);
+    uint32_t i = 0;
+    if (fn2 != NULL) {
+        for (; i + 1u < count; i += 2u) {
+            const uint32_t n0 = start + (uint32_t)((uint64_t)i * (uint64_t)stride);
+            const uint32_t n1 = start + (uint32_t)((uint64_t)(i + 1u) * (uint64_t)stride);
+            uint32_t sa[8], sb[8], da[8], db[8];
+            w2[3] = __builtin_bswap32(n0); /* header nonce is little-endian */
+            w2b[3] = __builtin_bswap32(n1);
+            memcpy(sa, mid, 32);
+            memcpy(sb, mid, 32);
+            fn2(sa, w2, sb, w2b);
+            memcpy(w3, sa, 32);
+            memcpy(w3b, sb, 32);
+            memcpy(da, IV, 32);
+            memcpy(db, IV, 32);
+            fn2(da, w3, db, w3b);
+            record_digest(&ctx, da, n0);
+            record_digest(&ctx, db, n1);
+        }
+    }
+    for (; i < count; i++) {
+        const uint32_t n = start + (uint32_t)((uint64_t)i * (uint64_t)stride);
         uint32_t s[8], d[8];
         w2[3] = __builtin_bswap32(n); /* header nonce is little-endian */
         memcpy(s, mid, 32);
@@ -136,55 +227,17 @@ static uint32_t scan_impl(compress_fn_t fn, const uint8_t header[80], uint32_t s
         memcpy(w3, s, 32);
         memcpy(d, IV, 32);
         fn(d, w3);
-
-        /*
-         * Compare the nonce hash with the provided proof-of-work target and current best hash
-         * directly as 32-bit words. Only a new best hash needs conversion to
-         * floating point; a Mainnet target hit is returned for block verification
-         * and relay by the P2P engine.
-         */
-        int target_order = 0;
-        int best_order = 0;
-        for (int word = 0; word < 8; word++) {
-            const uint32_t value = __builtin_bswap32(d[7 - word]);
-            if (target_order == 0) {
-                if (value < target_words[word]) target_order = -1;
-                else if (value > target_words[word]) target_order = 1;
-            }
-            if (have_best && best_order == 0) {
-                if (value < best_words[word]) best_order = -1;
-                else if (value > best_words[word]) best_order = 1;
-            }
-            if (target_order != 0 && (!have_best || best_order != 0)) break;
-        }
-
-        if (target_order <= 0) {
-            if (nfound < max_found) found[nfound++] = n;
-            if (total_found < UINT32_MAX) total_found++;
-        }
-
-        if (!have_best || best_order < 0) {
-            digest_numeric_words(d, best_words);
-            have_best = 1;
-            double v = 0.0;
-            for (int word = 0; word < 8; word++) {
-                v = v * 4294967296.0 + (double)best_words[word];
-            }
-            double diff = v > 0.0 ? DIFF1 / v : 1e300;
-            /* Exact 256-bit comparison selected this better hash. Always
-             * update its nonce even when the displayed double rounds equally. */
-            bd = diff;
-            bn = n;
-        }
+        record_digest(&ctx, d, n);
     }
-    *best_diff = bd;
-    *best_nonce = bn;
-    if (overflow_count != NULL) *overflow_count = total_found - nfound;
+
+    *best_diff = ctx.bd;
+    *best_nonce = ctx.bn;
+    if (overflow_count != NULL) *overflow_count = ctx.total_found - ctx.nfound;
     if (best_hash_display != NULL) {
-        if (have_best) numeric_words_to_display_bytes(best_words, best_hash_display);
+        if (ctx.have_best) numeric_words_to_display_bytes(ctx.best_words, best_hash_display);
         else memset(best_hash_display, 0, 32);
     }
-    return nfound;
+    return ctx.nfound;
 }
 
 static void hex2bin(const char *hex, uint8_t *out, int n) {
@@ -224,7 +277,7 @@ static int selftest(compress_fn_t fn) {
     hdr[76] = hdr[77] = hdr[78] = hdr[79] = 0;
     uint32_t found[4], bn, overflow = 0;
     double bd;
-    uint32_t nf = scan_impl(fn, hdr, 2083236893u - 40u, 1u, 100u, tgt, found, 4, &bd, &bn, &overflow, NULL);
+    uint32_t nf = scan_impl(fn, NULL, hdr, 2083236893u - 40u, 1u, 100u, tgt, found, 4, &bd, &bn, &overflow, NULL);
     if (nf != 1 || found[0] != 2083236893u || bn != 2083236893u) return 0;
 
     /*
@@ -272,6 +325,87 @@ static int selftest(compress_fn_t fn) {
     return 1;
 }
 
+
+/*
+ * Equivalence check: the pair loop (fn2) must report exactly what the single-nonce loop (fn) reports
+ * for the same scan: same hits in the same order, same overflow count, same best nonce/difficulty and
+ * the same best hash bytes. Covers odd/even/zero/one counts, strides and 32-bit nonce wrap-around.
+ */
+static int scan_pair_equivalence(compress_fn_t fn, compress2_fn_t fn2) {
+    static const struct {
+        uint32_t start, stride, count;
+    } cases[] = {
+        {0u, 1u, 0u},          {0u, 1u, 1u},          {5u, 1u, 2u},          {11u, 2u, 3u},
+        {0u, 1u, 257u},        {0xFFFFFF00u, 1u, 512u}, {5u, 3u, 1001u},      {123456u, 1u, 4096u},
+        {0xFFFFFFF0u, 7u, 100u}, {42u, 65537u, 513u}};
+    uint64_t rng = 0x9E3779B97F4A7C15ull;
+    for (int h = 0; h < 4; h++) {
+        uint8_t hdr[80], tgt[32];
+        for (int i = 0; i < 80; i++) {
+            rng = rng * 6364136223846793005ull + 1442695040888963407ull;
+            hdr[i] = (uint8_t)(rng >> 56);
+        }
+        /* Loose target: roughly 1 hit in 256 nonces so ordering and overflow are exercised. */
+        memset(tgt, 0xff, 32);
+        tgt[0] = 0x00;
+        for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            uint32_t fa[4] = {0}, fb[4] = {0}, bna = 0, bnb = 0, ova = 0, ovb = 0;
+            double bda = -1.0, bdb = -2.0;
+            uint8_t ha[32], hb[32];
+            memset(ha, 0xAA, 32);
+            memset(hb, 0x55, 32);
+            const uint32_t na = scan_impl(fn, NULL, hdr, cases[c].start, cases[c].stride, cases[c].count,
+                                          tgt, fa, 4, &bda, &bna, &ova, ha);
+            const uint32_t nb = scan_impl(fn, fn2, hdr, cases[c].start, cases[c].stride, cases[c].count,
+                                          tgt, fb, 4, &bdb, &bnb, &ovb, hb);
+            if (na != nb || ova != ovb || bna != bnb || memcmp(fa, fb, sizeof(fa)) != 0 ||
+                memcmp(&bda, &bdb, sizeof(bda)) != 0 || memcmp(ha, hb, 32) != 0) {
+                return 0;
+            }
+        }
+        hdr[0] ^= 0x5a; /* next header differs deterministically as well */
+    }
+    return 1;
+}
+
+int miner_core_pair_logic_selftest(void) {
+    return scan_pair_equivalence(compress_scalar, compress2_scalar);
+}
+
+#ifdef HAVE_ARM_SHA2
+static double monotonic_seconds(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return -1.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+/*
+ * Time the single and 2-way loops on identical work, alternating, and keep each best-of-N. The
+ * interleaved loop is only enabled if it is clearly faster than the single loop on this device;
+ * any timing failure keeps the proven single-nonce loop.
+ */
+static int pair_is_faster(compress_fn_t fn, compress2_fn_t fn2) {
+    uint8_t hdr[80], tgt[32];
+    for (int i = 0; i < 80; i++) hdr[i] = (uint8_t)(i * 7 + 1);
+    memset(tgt, 0, 32); /* effectively no hits: pure throughput */
+    const uint32_t count = 1u << 17;
+    double best1 = 1e30, best2 = 1e30;
+    for (int round = 0; round < 4; round++) {
+        uint32_t found[1], bn, ov;
+        double bd;
+        double t0 = monotonic_seconds();
+        scan_impl(fn, NULL, hdr, 0u, 1u, count, tgt, found, 1, &bd, &bn, &ov, NULL);
+        double t1 = monotonic_seconds();
+        scan_impl(fn, fn2, hdr, 0u, 1u, count, tgt, found, 1, &bd, &bn, &ov, NULL);
+        double t2 = monotonic_seconds();
+        if (t0 < 0.0 || t1 < 0.0 || t2 < 0.0) return 0;
+        if (t1 - t0 < best1) best1 = t1 - t0;
+        if (t2 - t1 < best2) best2 = t2 - t1;
+    }
+    return best1 > 0.0 && best2 > 0.0 && best2 < best1 * 0.97;
+}
+#endif /* HAVE_ARM_SHA2 */
+
 /* Single-publication initialization: scanner and benchmark may enter concurrently. */
 static atomic_int g_init_state = ATOMIC_VAR_INIT(0); /* 0=uninitialized, 1=initializing, 2=ready */
 
@@ -281,12 +415,18 @@ void miner_core_init(void) {
             &g_init_state, &expected, 1,
             memory_order_acq_rel, memory_order_acquire)) {
         g_fn = compress_scalar;
+        g_fn2 = NULL;
         g_hw = 0;
         g_ok = selftest(compress_scalar);
 #ifdef HAVE_ARM_SHA2
         if (arm_sha2_supported() && selftest(compress_arm)) {
             g_fn = compress_arm;
             g_hw = 1;
+            /* 2-way loop: enabled only if bit-identical to the single loop AND faster on this device. */
+            if (scan_pair_equivalence(compress_arm, compress_arm2) &&
+                pair_is_faster(compress_arm, compress_arm2)) {
+                g_fn2 = compress_arm2;
+            }
         }
 #endif
         atomic_store_explicit(&g_init_state, 2, memory_order_release);
@@ -299,6 +439,7 @@ void miner_core_init(void) {
 
 int miner_core_uses_hw(void) { miner_core_init(); return g_hw; }
 int miner_core_selftest_ok(void) { miner_core_init(); return g_ok; }
+int miner_core_interleave_ways(void) { miner_core_init(); return g_fn2 != NULL ? 2 : 1; }
 
 void miner_sha256d_header(const uint8_t header[80], uint8_t out[32]) {
     miner_core_init();
@@ -309,7 +450,7 @@ uint32_t miner_scan(const uint8_t header[80], uint32_t start, uint32_t count,
                     const uint8_t target[32], uint32_t *found, uint32_t max_found,
                     double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
     miner_core_init();
-    return scan_impl(g_fn, header, start, 1u, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
+    return scan_impl(g_fn, g_fn2, header, start, 1u, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
 }
 
 uint32_t miner_scan_strided(const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
@@ -317,7 +458,7 @@ uint32_t miner_scan_strided(const uint8_t header[80], uint32_t start, uint32_t s
                             double *best_diff, uint32_t *best_nonce, uint32_t *overflow_count) {
     miner_core_init();
     if (stride == 0u) return 0u;
-    return scan_impl(g_fn, header, start, stride, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
+    return scan_impl(g_fn, g_fn2, header, start, stride, count, target, found, max_found, best_diff, best_nonce, overflow_count, NULL);
 }
 
 uint32_t miner_scan_strided_with_best_hash(const uint8_t header[80], uint32_t start, uint32_t stride, uint32_t count,
@@ -326,6 +467,6 @@ uint32_t miner_scan_strided_with_best_hash(const uint8_t header[80], uint32_t st
                                             uint8_t best_hash_display[32]) {
     miner_core_init();
     if (stride == 0u || best_hash_display == NULL) return 0u;
-    return scan_impl(g_fn, header, start, stride, count, target, found, max_found,
+    return scan_impl(g_fn, g_fn2, header, start, stride, count, target, found, max_found,
                      best_diff, best_nonce, overflow_count, best_hash_display);
 }

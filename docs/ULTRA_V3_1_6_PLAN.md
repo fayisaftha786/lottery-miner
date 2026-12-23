@@ -42,3 +42,20 @@ Direct P2P mode is unchanged: header-only, coinbase-only, no mempool fees.
 3. Device: run the sustained test twice on the Vivo V40 Pro from idle; confirm the recommendation is
    stable and never exceeds the live thermal cap. Run Core mode against your own synced node and
    confirm "Block validation by your Core node: … validated".
+
+## F. 2-way interleaved ARM SHA2 scan loop (speed only, odds unchanged)
+
+The ARM SHA2 instructions of one hash form a long dependent chain, so one nonce at a time leaves the
+CPU's SHA unit partly idle. `compress_arm2` runs two independent nonces in one instruction stream.
+
+Safety gates (all evaluated at app start, any failure keeps the previous single-nonce loop):
+1. `compress_arm` must already pass the genesis + known-answer self-test.
+2. The pair loop must be bit-identical to the single loop (hits and their order, overflow count, best
+   nonce/difficulty, best hash bytes) over odd/even/zero/one counts, strides and 32-bit wrap-around.
+3. It must be at least 3% faster than the single loop when timed on the device (best of 4 alternating runs).
+
+Found-block handling is unchanged: both loops call the same `record_digest()` in nonce order.
+Verified off-device: pair logic on x86 (mutation-tested), `compress_arm2` against `compress_arm` and the
+scalar reference on 20000 random inputs through a software NEON emulator, and a real aarch64
+cross-compile (no stack spills, the two sha256h/h2 chains interleave). Not verifiable here: actual
+speed-up, which is why gate 3 decides on the phone. The device report shows which loop is active.

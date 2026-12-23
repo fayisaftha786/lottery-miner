@@ -71,6 +71,7 @@ class HundredLaneSha256dScanner(
         val nativeBackend = Native.initCore()
         check(nativeBackend in 0..1) { "native SHA256d self-test failed or returned an unknown backend" }
         P2pSoloState.nativeSha2HardwareEnabled = nativeBackend == 1
+        P2pSoloState.nativeInterleaveWays = Native.interleaveWays()
 
         val lanes = NonceLanes(laneCount)
         val batchPlan = NonceBatchTicketPlan(lanes, batchSize)

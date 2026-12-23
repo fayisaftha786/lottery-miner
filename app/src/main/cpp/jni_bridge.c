@@ -9,6 +9,12 @@ JNIEXPORT jint JNICALL Java_com_lottery_miner_Native_initCore(JNIEnv *env, jobje
     return miner_core_uses_hw();
 }
 
+/* 2 when the verified, measured-faster 2-way interleaved scan loop is active, otherwise 1. */
+JNIEXPORT jint JNICALL Java_com_lottery_miner_Native_interleaveWays(JNIEnv *env, jobject thiz) {
+    (void)env; (void)thiz;
+    return miner_core_interleave_ways();
+}
+
 JNIEXPORT jint JNICALL Java_com_lottery_miner_Native_scan(JNIEnv *env, jobject thiz, jbyteArray jheader,
                                                           jint start, jint count, jbyteArray jtarget,
                                                           jintArray jfound, jdoubleArray jbest) {

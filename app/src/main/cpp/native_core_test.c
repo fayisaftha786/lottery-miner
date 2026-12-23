@@ -85,6 +85,13 @@ int main(void) {
     test_concurrent_first_use_initialization();
     miner_core_init();
     assert(miner_core_selftest_ok() == 1);
+    /* Pair-loop logic (ordering, odd counts, stride, wrap-around, overflow) must equal the single loop. */
+    assert(miner_core_pair_logic_selftest() == 1);
+    {
+        const int ways = miner_core_interleave_ways();
+        assert(ways == 1 || ways == 2);
+        if (!miner_core_uses_hw()) assert(ways == 1); /* never interleave without the verified HW path */
+    }
 
     uint8_t header[80] = {0};
     uint8_t target[32];

@@ -1022,7 +1022,12 @@ class MainActivity : AppCompatActivity() {
             appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
             appendLine("CPU cores: ${Runtime.getRuntime().availableProcessors()}")
             appendLine("Active SHA256d backend: " + when (P2pSoloState.nativeSha2HardwareEnabled) {
-                true -> "ARM SHA2 hardware acceleration ON (runtime self-test passed)"
+                true -> "ARM SHA2 hardware acceleration ON (runtime self-test passed)" +
+                    if (P2pSoloState.nativeInterleaveWays == 2) {
+                        " · 2-way interleaved scan ON (bit-identical to single loop, measured faster on this device)"
+                    } else {
+                        " · single-nonce scan loop (2-way interleave not active)"
+                    }
                 false -> "portable scalar SHA256 fallback (runtime self-test passed)"
                 null -> "not initialized in this session"
             })
