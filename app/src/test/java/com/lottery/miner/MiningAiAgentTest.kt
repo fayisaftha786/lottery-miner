@@ -15,6 +15,7 @@ class MiningAiAgentTest {
         current: Int = 0,
         rate: Double = 0.0,
         candidateElapsedSeconds: Double = 0.0,
+        candidateHashes: Long = (rate * candidateElapsedSeconds).toLong(),
         peers: Int = 2,
         relays: Int = 1,
         quorum: Boolean = true,
@@ -38,7 +39,7 @@ class MiningAiAgentTest {
         safetyWorkerLimit = safety,
         currentWorkerCount = current,
         hashrateHps = rate,
-        candidateHashes = (rate * candidateElapsedSeconds).toLong(),
+        candidateHashes = candidateHashes,
         candidateElapsedSeconds = candidateElapsedSeconds,
         connectedPeers = peers,
         blockServingPeers = relays,
@@ -234,6 +235,37 @@ class MiningAiAgentTest {
         assertEquals(-50.0, decision.difficultyChangePercent!!, 0.0)
     }
 
+    @Test fun decisionRetainsExactCandidateCountersAndSampleIdentityForDiagnostics() {
+        val decision = MiningAiAgent().evaluate(
+            input(
+                candidate = "979549:abc123:11",
+                now = 12_345L,
+                safety = 6,
+                current = 6,
+                rate = 50_860_000.0,
+                candidateElapsedSeconds = 1.0,
+                candidateHashes = 50_626_560L,
+                candidateHeight = 979_549L,
+                extraNonce = 11L
+            )
+        )
+
+        assertEquals("979549:abc123:11", decision.sampledCandidateId)
+        assertEquals(50_626_560L, decision.sampledCandidateHashes)
+        assertEquals(1.0, decision.sampledCandidateElapsedSeconds, 0.0)
+        assertEquals(12_345L, decision.sampledAtElapsedRealtimeMillis)
+        assertEquals(50_860_000.0, decision.sampledHashrateHps, 0.0)
+        assertTrue(decision.opportunitySummary.contains("50626560 scanned hashes"))
+    }
+
+    @Test fun rejectsCandidateHashCountersOutsideTheUint32NonceDomain() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            MiningAiAgent().evaluate(
+                input(candidateHashes = NonceLanes.NONCE_SPACE + 1L)
+            )
+        }
+    }
+
     @Test fun reportsProbabilityOnlyFromTheActualTargetAndMeasuredRate() {
         val decision = MiningAiAgent().evaluate(input(rate = 1.0))
         assertNotNull(decision.expectedBlockSeconds)
@@ -251,6 +283,7 @@ class MiningAiAgentTest {
                     .divide(java.math.BigInteger.valueOf(145_089_000_000_000L)),
                 tipHeight = 979_132L,
                 candidateHeight = 979_133L,
+                extraNonce = 25L,
                 parentMatches = true,
                 txCount = 1,
                 feesSats = 0L,
@@ -273,7 +306,7 @@ class MiningAiAgentTest {
         assertEquals(68.0534, decision.candidateCoveragePercent!!, 0.0001)
         assertEquals(15.9528, decision.candidateBestHashDifficulty!!, 0.0001)
         assertTrue(decision.opportunitySummary.contains("current candidate best hash"))
-        assertTrue(decision.opportunitySummary.contains("ExtraNonce=0"))
+        assertTrue(decision.opportunitySummary.contains("ExtraNonce=0x19"))
         assertTrue(!decision.opportunitySummary.contains("candidate coverage"))
         assertEquals(312_500_000L, decision.coinbaseRewardSats)
         assertTrue(decision.candidateChainStatus.contains("matches selected validated Mainnet tip"))

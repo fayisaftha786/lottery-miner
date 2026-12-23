@@ -68,7 +68,9 @@ class HundredLaneSha256dScanner(
 
     fun scan(candidate: BitcoinWorkCandidate, onProgress: (Progress) -> Unit = {}): FoundBlock? {
         check(scanStarted.compareAndSet(false, true)) { "scanner instances are single-use" }
-        check(Native.initCore() >= 0) { "native SHA256d self-test failed" }
+        val nativeBackend = Native.initCore()
+        check(nativeBackend in 0..1) { "native SHA256d self-test failed or returned an unknown backend" }
+        P2pSoloState.nativeSha2HardwareEnabled = nativeBackend == 1
 
         val lanes = NonceLanes(laneCount)
         val batchPlan = NonceBatchTicketPlan(lanes, batchSize)

@@ -1,10 +1,60 @@
 package com.lottery.miner
 
+/** Accounting is not applicable until a real candidate scan has started. */
+internal enum class CandidateAccountingStatus { NOT_APPLICABLE, PASS, MISMATCH }
+
+/** One lock-consistent diagnostic view of the active/last candidate's scan accounting. */
+internal data class CandidateProgressSnapshot(
+    val hashes: Long,
+    val expectedHashes: Long,
+    val candidateHeight: Long,
+    val candidateParentHash: String,
+    val extraNonce: Long,
+    val laneHashes: List<Long>,
+    val workerHashes: List<Long>,
+    val candidateWorkerCount: Int,
+    val scanStatus: String,
+    val progressedLanes: Int
+) {
+    private fun isNotStarted(): Boolean =
+        candidateHeight == 0L && hashes == 0L && scanStatus == "NOT_STARTED"
+
+    private fun totalMatches(values: List<Long>): Boolean = try {
+        values.fold(0L) { total, value -> Math.addExact(total, value) } == hashes
+    } catch (_: ArithmeticException) {
+        false
+    }
+
+    fun laneAccountingStatus(expectedLaneCount: Int = NonceLanes.DEFAULT_LANES): CandidateAccountingStatus {
+        if (isNotStarted()) return CandidateAccountingStatus.NOT_APPLICABLE
+        if (candidateHeight <= 0L || scanStatus == "NOT_STARTED" ||
+            laneHashes.size != expectedLaneCount || laneHashes.any { it < 0L }
+        ) return CandidateAccountingStatus.MISMATCH
+        return if (totalMatches(laneHashes)) CandidateAccountingStatus.PASS
+        else CandidateAccountingStatus.MISMATCH
+    }
+
+    fun workerAccountingStatus(): CandidateAccountingStatus {
+        if (isNotStarted()) return CandidateAccountingStatus.NOT_APPLICABLE
+        if (candidateHeight <= 0L || scanStatus == "NOT_STARTED" ||
+            candidateWorkerCount !in 1..8 || workerHashes.size != candidateWorkerCount ||
+            workerHashes.any { it < 0L }
+        ) return CandidateAccountingStatus.MISMATCH
+        return if (totalMatches(workerHashes)) CandidateAccountingStatus.PASS
+        else CandidateAccountingStatus.MISMATCH
+    }
+}
+
 /** Truthful live status for direct-P2P mode; values come from real peer and scan events. */
 object P2pSoloState {
     @Volatile var modeSelected = true
     @Volatile var running = false
     @Volatile var status = "Stopped"
+    /** Explicit lifecycle distinguishes an idle app from a failed P2P session. */
+    @Volatile var sessionLifecycle = "NOT_STARTED"
+    @Volatile var sessionStartedAtMillis = 0L
+    @Volatile var sessionStoppedAtMillis = 0L
+    @Volatile var sessionError = ""
     @Volatile var peerCount = 0
     @Volatile var blockRelayPeerCount = 0
     @Volatile var peerAddresses = ""
@@ -60,6 +110,8 @@ object P2pSoloState {
     @Volatile var batteryPercent: Int? = null
     @Volatile var batteryTemperatureC: Double? = null
     @Volatile var thermalStatus = "N/A"
+    /** True only when the runtime SHA256d core selected and self-tested the ARM SHA2 path. */
+    @Volatile var nativeSha2HardwareEnabled: Boolean? = null
     @Volatile var pauseReason = ""
 
     // On-device Mining AI Agent telemetry. Decisions are advisory and never
@@ -88,6 +140,8 @@ object P2pSoloState {
     @Volatile var miningAiCandidateChainStatus = "N/A"
     @Volatile var miningAiOpportunitySummary = "Waiting for live mining telemetry"
     @Volatile var miningAiUpdatedAtMillis = 0L
+    /** Immutable decision snapshot; keeps candidate identity and its counters from one AI sample. */
+    @Volatile internal var miningAiSnapshot: MiningAiDecision? = null
 
     // Persisted payout watch: candidate metadata is public; no wallet keys are stored.
     @Volatile var payoutStatus = "No locally found block candidate"
@@ -171,10 +225,27 @@ object P2pSoloState {
         headerReplayError = message.take(240)
     }
 
+    @Synchronized internal fun updateSessionLifecycle(state: String, detail: String = "") {
+        require(state in setOf(
+            "STARTING", "INITIALIZING_NATIVE", "CONNECTING_PEERS", "SYNCING_HEADERS",
+            "READY", "MINING", "SAFETY_PAUSED", "RECOVERING_PEERS", "STOPPING",
+            "STOPPED", "ERROR"
+        )) { "unknown P2P session lifecycle state" }
+        sessionLifecycle = state
+        if (detail.isNotBlank()) sessionError = detail.take(240)
+        if (state == "STOPPED" || state == "ERROR") {
+            sessionStoppedAtMillis = System.currentTimeMillis()
+        }
+    }
+
     @Synchronized fun reset(workers: Int) {
         modeSelected = true
         running = true
         status = "Starting direct Mainnet P2P"
+        sessionLifecycle = "STARTING"
+        sessionStartedAtMillis = System.currentTimeMillis()
+        sessionStoppedAtMillis = 0L
+        sessionError = ""
         peerCount = 0
         blockRelayPeerCount = 0
         peerAddresses = ""
@@ -220,6 +291,7 @@ object P2pSoloState {
         batteryPercent = null
         batteryTemperatureC = null
         thermalStatus = "N/A"
+        nativeSha2HardwareEnabled = null
         pauseReason = ""
         miningAiStatus = "NOT_STARTED"
         miningAiAction = "Waiting for direct P2P mining"
@@ -245,6 +317,7 @@ object P2pSoloState {
         miningAiCandidateChainStatus = "N/A"
         miningAiOpportunitySummary = "Waiting for live mining telemetry"
         miningAiUpdatedAtMillis = 0L
+        miningAiSnapshot = null
         payoutStatus = "No locally found block candidate"
         payoutTxid = ""
         payoutBlockHash = ""
@@ -260,6 +333,37 @@ object P2pSoloState {
         logVersion++
     }
 
+    /** Atomically starts a new coinbase candidate and resets its scan counters. */
+    @Synchronized
+    internal fun beginCandidateProgress(
+        candidateHeight: Long,
+        candidateParentHash: String,
+        extraNonce: Long,
+        workerCount: Int
+    ) {
+        require(candidateHeight > 0L)
+        require(candidateParentHash.length == 64 && candidateParentHash.all { it in "0123456789abcdef" })
+        require(extraNonce >= 0L)
+        require(workerCount in 1..8)
+        currentCandidateHeight = candidateHeight
+        currentCandidateParentHash = candidateParentHash
+        currentCandidateExtraNonce = extraNonce
+        currentCandidateExpectedHashes = NonceLanes.NONCE_SPACE
+        currentCandidateScanStatus = "SCANNING"
+        currentCandidateHashes = 0L
+        candidateWorkerCount = workerCount
+        laneHashes = List(configuredLanes) { 0L }
+        workerHashes = List(workerCount) { 0L }
+        progressedLanes = 0
+    }
+
+    /** Publish terminal scan status under the same lock used by diagnostic snapshots. */
+    @Synchronized
+    internal fun updateCandidateScanStatus(status: String) {
+        require(status.isNotBlank() && status.length <= 64)
+        currentCandidateScanStatus = status
+    }
+
     /**
      * Publishes one coherent candidate snapshot. Lane counts must sum to the candidate total;
      * callers synchronize the scanner's batch counters before constructing this snapshot.
@@ -267,7 +371,8 @@ object P2pSoloState {
     @Synchronized internal fun updateCandidateProgress(
         candidateTotal: Long,
         perLane: List<Long>,
-        perWorker: List<Long>
+        perWorker: List<Long>,
+        scanStatus: String? = null
     ) {
         require(candidateTotal in 0L..NonceLanes.NONCE_SPACE) {
             "candidate hash count is outside the uint32 nonce domain"
@@ -288,8 +393,25 @@ object P2pSoloState {
         currentCandidateHashes = candidateTotal
         laneHashes = perLane.toList()
         workerHashes = perWorker.toList()
+        candidateWorkerCount = perWorker.size
         progressedLanes = perLane.count { it > 0L }
+        if (scanStatus != null) currentCandidateScanStatus = scanStatus
     }
+
+    /** Capture total/lane/worker counters while holding the same lock as updates. */
+    @Synchronized
+    internal fun candidateProgressSnapshot(): CandidateProgressSnapshot = CandidateProgressSnapshot(
+        hashes = currentCandidateHashes,
+        expectedHashes = currentCandidateExpectedHashes,
+        candidateHeight = currentCandidateHeight,
+        candidateParentHash = currentCandidateParentHash,
+        extraNonce = currentCandidateExtraNonce,
+        laneHashes = laneHashes.toList(),
+        workerHashes = workerHashes.toList(),
+        candidateWorkerCount = candidateWorkerCount,
+        scanStatus = currentCandidateScanStatus,
+        progressedLanes = progressedLanes
+    )
 
     /**
      * Retain the smallest exact 256-bit hash seen across all candidates in this session.
@@ -334,6 +456,12 @@ object P2pSoloState {
     @Synchronized fun stop(message: String = "Stopped") {
         running = false
         status = message
+        if (sessionLifecycle != "ERROR" && sessionStartedAtMillis > 0L) {
+            sessionLifecycle = "STOPPED"
+        }
+        if (sessionStartedAtMillis > 0L && sessionStoppedAtMillis == 0L) {
+            sessionStoppedAtMillis = System.currentTimeMillis()
+        }
         activeWorkers = 0
         allowedWorkers = 0
         hashrate = 0.0
