@@ -45,6 +45,13 @@ internal data class CandidateProgressSnapshot(
     }
 }
 
+/** Candidate progress and its latest AI sample captured under one shared state lock. */
+internal data class CandidateDiagnosticsSnapshot(
+    val progress: CandidateProgressSnapshot,
+    val miningAiDecision: MiningAiDecision?,
+    val miningAiUpdatedAtMillis: Long
+)
+
 /** Truthful live status for direct-P2P mode; values come from real peer and scan events. */
 object P2pSoloState {
     @Volatile var modeSelected = true
@@ -412,6 +419,19 @@ object P2pSoloState {
         scanStatus = currentCandidateScanStatus,
         progressedLanes = progressedLanes
     )
+
+    /**
+     * Capture candidate counters and the immutable AI sample while holding one shared lock.
+     * AI publication uses the same monitor, so a report cannot pair old counters with a newer
+     * sample from the same candidate and produce a false counter-regression warning.
+     */
+    @Synchronized
+    internal fun candidateDiagnosticsSnapshot(): CandidateDiagnosticsSnapshot =
+        CandidateDiagnosticsSnapshot(
+            progress = candidateProgressSnapshot(),
+            miningAiDecision = miningAiSnapshot,
+            miningAiUpdatedAtMillis = miningAiUpdatedAtMillis
+        )
 
     /**
      * Retain the smallest exact 256-bit hash seen across all candidates in this session.

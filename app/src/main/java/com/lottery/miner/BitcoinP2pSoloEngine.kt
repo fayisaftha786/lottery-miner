@@ -1747,7 +1747,7 @@ class BitcoinP2pSoloEngine(
         }, 8, java.math.RoundingMode.HALF_UP).toDouble()
     }
 
-    private fun publishMiningAiDecision(decision: MiningAiDecision) {
+    private fun publishMiningAiDecision(decision: MiningAiDecision) = synchronized(P2pSoloState) {
         P2pSoloState.miningAiStatus = decision.state
         P2pSoloState.miningAiAction = decision.action
         P2pSoloState.miningAiReason = decision.reason

@@ -1,8 +1,10 @@
 # Lottery Miner — Bitcoin Mainnet SHA-256d solo-mining experiment
 
-Current Android app version: **3.1.2** (versionCode **27**).
+Current Android app version: **3.1.5** (versionCode **30**).
 
-Lottery Miner is an experimental Android app whose current user-facing mining path connects directly to Bitcoin Mainnet P2P peers. A separate Bitcoin Core RPC engine and regtest tests exist in the source, but the Core setup controls are intentionally hidden in the current phone-only UI; it is not an end-user selectable mode in this build. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
+The side-loadable QA build uses package **com.lottery.miner.v315test**, separate from the existing v3.1.4-test app. Export a backup from v3.1.4-test before installing v3.1.5-test, then import that backup in the new app; the v3.1.4 QA backup format is explicitly accepted. Keep the old app installed until restore has been checked.
+
+Lottery Miner is an experimental Android solo-mining app with two separate paths: phone-only Direct Mainnet P2P (header-only validation) and an optional Bitcoin Core RPC mode that uses the user's own fully synchronized full node as the consensus/template authority. The Core setup controls are available in the UI; remote RPC requires private-network HTTPS/TLS. The app does not use Stratum, CKPool, a gateway, rented cloud workers, or a remote hashrate provider.
 
 This is a solo-mining experiment, not a profitable replacement for ASIC hardware. A valid block requires finding a SHA-256d hash below the current Bitcoin network target. There is no shortcut equation or alternate low-difficulty target that Bitcoin nodes will accept.
 
@@ -20,9 +22,9 @@ This is a solo-mining experiment, not a profitable replacement for ASIC hardware
 
 ### Bitcoin Core RPC engine status
 
-The codebase includes a separate Bitcoin Core RPC mining engine with BIP22 long-poll handling, full-template freshness checks, `submitblock`, and active-chain confirmation logic. It is currently hidden from the phone-only app UI and cannot be configured or started through the normal user interface. Its automated acceptance coverage runs against Bitcoin Core regtest; this is not a claim of user-ready Mainnet availability or a real payout.
+The optional Core mode is now user-selectable. It uses BIP22 `getblocktemplate`, transaction and witness-commitment checks, long-poll template refresh, exact block assembly, `submitblock`, and an active-chain check. RPC credentials are encrypted using Android Keystore AES-GCM. The app requires the user's own fully synchronized Mainnet Core node; remote connections must use private-network HTTPS/TLS. Automated acceptance coverage runs against Bitcoin Core regtest and does not prove a Mainnet payout.
 
-[Developer implementation and regtest notes](docs/CORE_NODE_MODE_SETUP.md) describe this internal path. Do not expose RPC credentials or port 8332 publicly; any future user-facing Core mode must require private-network HTTPS/TLS.
+[Core mode setup and security requirements](docs/CORE_NODE_MODE_SETUP.md). Do not expose RPC credentials or port 8332 publicly. Direct P2P mode remains header-only and experimental; it is not equivalent to a full validating node.
 
 ## Exact best-hash telemetry
 
@@ -96,7 +98,7 @@ The app targets Android 16 (API 36) and supports arm64-v8a and x86_64 builds. Wo
 
 ## Debug APK installation
 
-The v3.1.2 CI debug/QA APK uses application ID `com.lottery.miner.v312test` and a `-test` version suffix so it can be installed alongside production and older QA installs without replacing their private data. The production release application ID remains `com.lottery.miner`. A real production upgrade must be signed with the same protected release key used by the currently installed production APK. To move from v3.1.1-test, stop mining, export its in-app backup, install v3.1.2-test, and restore the backup. The v3.1.2 QA package accepts production and v3.0.6-test, v3.0.7-test, v3.0.8-test, v3.1.0-test, and v3.1.1-test backups. Migration is one-way into v3.1.2-test; it cannot restore backwards into older QA packages or production. Imported headers are replay-validated before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported so fresh peer discovery can repopulate them.
+The v3.1.5 CI debug/QA APK uses application ID `com.lottery.miner.v315test` and a `-test` version suffix. It is side-by-side with the v3.1.4-test app and does not replace its private data. To move from v3.1.4-test, stop mining, export an in-app backup, install v3.1.5-test, and restore the backup. The v3.1.5 QA package accepts production and QA backups through v3.1.4-test. Migration is one-way into v3.1.5-test; it cannot restore backwards into older QA packages or production. Keep the old app installed until the restore is checked. Imported headers are replay-validated before promotion, payout confirmations are reset for fresh verification, and peer IP cache entries are deliberately not imported so fresh peer discovery can repopulate them. The production application ID remains `com.lottery.miner`; a production upgrade must be signed with the exact same protected release key as the currently installed production app.
 
 ## Build and verification
 

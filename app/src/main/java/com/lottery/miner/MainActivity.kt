@@ -178,17 +178,20 @@ class MainActivity : AppCompatActivity() {
         btnMultiCoreBenchmark.setOnClickListener { runMultiCoreBenchmark() }
         btnRefreshProfitability.setOnClickListener { refreshBitcoinProfitability() }
 
-        // Phone-only build: direct Mainnet P2P is the only visible mining path.
-        // Hide legacy pool controls and the optional Bitcoin Core RPC setup, which
-        // requires a separate synchronized node and is not usable on this phone-only setup.
+        // Keep legacy pool/market controls hidden. Expose the optional Bitcoin Core
+        // path separately: the user's own fully synchronized Core node is the
+        // consensus/template authority; Direct P2P remains header-only.
         listOf(
             R.id.etHost, R.id.etPort, R.id.btnPoolStats,
             R.id.etMiningPower, R.id.etElectricityTariff, R.id.etPoolFee,
             R.id.btnRefreshProfitability, R.id.tvProfitability, R.id.tvExternalStats,
-            R.id.tvProfitabilityHeader, R.id.tvProfitabilityHelp,
-            R.id.btnCoreNode, R.id.tvCoreNodeState
+            R.id.tvProfitabilityHeader, R.id.tvProfitabilityHelp
         ).forEach { id -> findViewById<View>(id)?.visibility = View.GONE }
         btn.text = "Start direct P2P mining"
+        updateTextIfChanged(
+            tvCoreNodeState,
+            "Full-validation mode: connect your own fully synced Bitcoin Core node over private-network HTTPS. Direct P2P is header-only."
+        )
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -457,7 +460,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runMultiCoreBenchmark() {
-        val maxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
+        val deviceMaxWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
         if (MinerState.running || benchmarkRunning || Sha256dBenchmark.isRunning() ||
             MultiCoreSha256dBenchmark.isRunning()
         ) {
@@ -466,7 +469,11 @@ class MainActivity : AppCompatActivity() {
         }
         val configuredTemperatureLimit = etTemp.text.toString().trim().toDoubleOrNull()
             ?.takeIf { it.isFinite() && it in 30.0..45.0 } ?: 42.0
-        if (!benchmarkSafetyAllowed(configuredTemperatureLimit)) {
+        val maxWorkers = minOf(
+            deviceMaxWorkers,
+            benchmarkWorkerLimit(configuredTemperatureLimit, deviceMaxWorkers)
+        )
+        if (maxWorkers < 1) {
             Toast.makeText(this, "Battery/thermal safety guard കാരണം benchmark ഇപ്പോൾ അനുവദിക്കുന്നില്ല.", Toast.LENGTH_LONG).show()
             return
         }
@@ -485,6 +492,10 @@ class MainActivity : AppCompatActivity() {
                     durationPerWorkerMillis = 2_500L,
                     rounds = 3,
                     shouldContinue = { benchmarkSafetyAllowed(configuredTemperatureLimit) },
+                    canRunWorkers = { stageWorkers ->
+                        val liveLimit = benchmarkWorkerLimit(configuredTemperatureLimit, deviceMaxWorkers)
+                        MultiCoreBenchmarkSafetyPolicy.allowsWorkerStage(stageWorkers, liveLimit)
+                    },
                     onStageComplete = { stage ->
                         runOnUiThread {
                             tvMultiCoreBenchmark.text =
@@ -560,29 +571,34 @@ class MainActivity : AppCompatActivity() {
      * Abort at Android MODERATE thermal status, below 25% battery, or at the
      * configured battery-temperature limit (capped at 42°C for this benchmark).
      */
-    private fun benchmarkSafetyAllowed(configuredTemperatureLimit: Double): Boolean {
-        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+    /**
+     * Returns the maximum worker count currently allowed for diagnostics.
+     * Uses the same OEM LIGHT/MODERATE/SEVERE thresholds as live mining.
+     */
+    private fun benchmarkWorkerLimit(
+        configuredTemperatureLimit: Double,
+        configuredWorkers: Int
+    ): Int {
+        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return 0
         val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-        if (level < 0 || scale <= 0) return false
+        if (level < 0 || scale <= 0) return 0
         val batteryPercent = level * 100 / scale
-        if (batteryPercent < 25) return false
 
         val rawTemperature = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
-        val batteryTemperature = if (rawTemperature > 0) rawTemperature / 10.0 else Double.NaN
-        val benchmarkLimit = minOf(42.0, configuredTemperatureLimit)
-        if (batteryTemperature.isFinite() && batteryTemperature >= benchmarkLimit) return false
+        val batteryTemperature = if (rawTemperature > 0) rawTemperature / 10.0 else null
 
+        var thermalStatus = ThermalWorkerPolicy.UNKNOWN
+        var headroom = Float.NaN
+        var thresholds = emptyMap<Int, Float>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val thermalStatus = powerManager.currentThermalStatus
-            if (thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
-
+            thermalStatus = powerManager.currentThermalStatus
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val headroom = benchmarkThermalSampler.sample(android.os.SystemClock.elapsedRealtime()) {
+                headroom = benchmarkThermalSampler.sample(android.os.SystemClock.elapsedRealtime()) {
                     runCatching { powerManager.getThermalHeadroom(10) }.getOrDefault(Float.NaN)
                 }
-                val thresholds = if (Build.VERSION.SDK_INT >= 35) {
+                if (Build.VERSION.SDK_INT >= 35) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     val cached = benchmarkThermalThresholds
                     if (cached == null || benchmarkThermalThresholdsAtMs == Long.MIN_VALUE ||
@@ -592,18 +608,28 @@ class MainActivity : AppCompatActivity() {
                             .getOrDefault(cached ?: emptyMap())
                         benchmarkThermalThresholds = fetched
                         benchmarkThermalThresholdsAtMs = now
-                        fetched
+                        thresholds = fetched
                     } else {
-                        cached
+                        thresholds = cached
                     }
-                } else {
-                    emptyMap()
                 }
-                val moderateThreshold = thresholds[PowerManager.THERMAL_STATUS_MODERATE] ?: 0.90f
-                if (headroom.isFinite() && headroom >= moderateThreshold) return false
             }
         }
-        return true
+
+        return MultiCoreBenchmarkSafetyPolicy.maximumAllowedWorkers(
+            configuredWorkers = configuredWorkers,
+            batteryPercent = batteryPercent,
+            batteryTemperatureC = batteryTemperature,
+            configuredTemperatureLimitC = configuredTemperatureLimit,
+            thermalStatus = thermalStatus,
+            thermalHeadroom = headroom,
+            thermalThresholds = thresholds
+        )
+    }
+
+    private fun benchmarkSafetyAllowed(configuredTemperatureLimit: Double): Boolean {
+        val configuredWorkers = minOf(8, maxOf(1, Runtime.getRuntime().availableProcessors()))
+        return benchmarkWorkerLimit(configuredTemperatureLimit, configuredWorkers) >= 1
     }
 
     private fun refreshBitcoinProfitability() {
@@ -778,7 +804,8 @@ class MainActivity : AppCompatActivity() {
         val multiBenchmarkAt = benchmarkPreferences.getLong("lastMultiCoreBenchmarkAtMillis", 0L)
         // Capture lane, worker, and aggregate counters under the same state lock.
         // Reading each @Volatile property independently can mix different scan updates.
-        val candidateProgress = P2pSoloState.candidateProgressSnapshot()
+        val candidateDiagnostics = P2pSoloState.candidateDiagnosticsSnapshot()
+        val candidateProgress = candidateDiagnostics.progress
         val candidateLaneTotal = candidateProgress.laneHashes.fold(0L) { sum, value ->
             Math.addExact(sum, value)
         }
@@ -803,9 +830,9 @@ class MainActivity : AppCompatActivity() {
             P2pSoloState.headerReplayStatus == "NOT_REQUIRED" -> 100.0
             else -> null
         }
-        val miningAiUpdated = P2pSoloState.miningAiUpdatedAtMillis.takeIf { it > 0L }
+        val miningAiUpdated = candidateDiagnostics.miningAiUpdatedAtMillis.takeIf { it > 0L }
             ?.let { df.format(java.util.Date(it)) } ?: "not yet updated"
-        val miningAiSnapshot = P2pSoloState.miningAiSnapshot
+        val miningAiSnapshot = candidateDiagnostics.miningAiDecision
         val reportNowMillis = System.currentTimeMillis()
         val sessionStartMillis = P2pSoloState.sessionStartedAtMillis
         val sessionEndMillis = P2pSoloState.sessionStoppedAtMillis.takeIf { it > 0L } ?: reportNowMillis

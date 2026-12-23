@@ -193,6 +193,103 @@ class P2pSoloStateTest {
         failure.get()?.let { throw AssertionError("candidate diagnostics snapshot was inconsistent", it) }
     }
 
+    @Test fun pairedCandidateAndAiSnapshotsCannotShowAFalseCounterRegression() {
+        P2pSoloState.reset(1)
+        val start = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        val parentHash = "ab".repeat(32)
+        val target = BitcoinHeader.compactToTarget(0x1d00ffffL)
+        val agent = MiningAiAgent()
+
+        val writer = Thread {
+            try {
+                start.await()
+                for (generation in 1L..250L) {
+                    val height = 979_000L + generation
+                    val candidateId = "${height}:${parentHash}:0x1"
+                    P2pSoloState.beginCandidateProgress(
+                        candidateHeight = height,
+                        candidateParentHash = parentHash,
+                        extraNonce = 1L,
+                        workerCount = 1
+                    )
+                    P2pSoloState.updateCandidateProgress(
+                        candidateTotal = generation,
+                        perLane = List(NonceLanes.DEFAULT_LANES) { if (it == 0) generation else 0L },
+                        perWorker = listOf(generation),
+                        scanStatus = "SCANNING"
+                    )
+                    val decision = agent.evaluate(
+                        MiningAiInput(
+                            candidateId = candidateId,
+                            elapsedRealtimeMillis = generation * 1_000L,
+                            safetyWorkerLimit = 1,
+                            currentWorkerCount = 1,
+                            hashrateHps = 100.0,
+                            candidateHashes = generation,
+                            candidateElapsedSeconds = generation.toDouble(),
+                            connectedPeers = 2,
+                            blockServingPeers = 1,
+                            independentQuorumVerified = true,
+                            target = target,
+                            difficultyForecast = null,
+                            selectedTipHeight = height - 1L,
+                            selectedTipHash = parentHash,
+                            candidateHeight = height,
+                            candidateParentHash = parentHash,
+                            candidateParentMatchesSelectedTip = true,
+                            candidateExtraNonce = 1L
+                        )
+                    )
+                    synchronized(P2pSoloState) {
+                        P2pSoloState.miningAiSnapshot = decision
+                        P2pSoloState.miningAiUpdatedAtMillis = generation
+                    }
+                    Thread.yield()
+                }
+            } catch (problem: Throwable) {
+                failure.compareAndSet(null, problem)
+            } finally {
+                finished.countDown()
+            }
+        }
+        writer.start()
+        start.countDown()
+
+        var comparableSamples = 0
+        while (finished.count > 0L) {
+            try {
+                val snapshot = P2pSoloState.candidateDiagnosticsSnapshot()
+                val ai = snapshot.miningAiDecision
+                if (ai != null) {
+                    val progress = snapshot.progress
+                    val liveCandidateId = "${progress.candidateHeight}:${progress.candidateParentHash}:0x${progress.extraNonce.toString(16)}"
+                    if (ai.sampledCandidateId == liveCandidateId) {
+                        assertTrue(
+                            "same-candidate live counter must not precede its published AI sample",
+                            progress.hashes >= ai.sampledCandidateHashes
+                        )
+                        comparableSamples++
+                    }
+                }
+            } catch (problem: Throwable) {
+                failure.compareAndSet(null, problem)
+                break
+            }
+            Thread.yield()
+        }
+        writer.join()
+        failure.get()?.let { throw AssertionError("paired candidate/AI snapshot was inconsistent", it) }
+
+        val finalSnapshot = P2pSoloState.candidateDiagnosticsSnapshot()
+        val finalAi = finalSnapshot.miningAiDecision
+        assertTrue("writer must publish an AI sample", finalAi != null)
+        val finalProgress = finalSnapshot.progress
+        assertEquals(finalAi!!.sampledCandidateId, "${finalProgress.candidateHeight}:${finalProgress.candidateParentHash}:0x${finalProgress.extraNonce.toString(16)}")
+        assertTrue(finalProgress.hashes >= finalAi.sampledCandidateHashes)
+    }
+
     @Test fun candidateIdentityAndScanOutcomeResetBetweenSessions() {
         P2pSoloState.reset(8)
         P2pSoloState.currentCandidateHeight = 978_500L

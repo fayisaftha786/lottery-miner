@@ -110,6 +110,19 @@ class ThermalWorkerPolicyTest {
         assertEquals(8, governor.evaluate(8, 8, 1, 0.87f, 55_000L).workerCount)
     }
 
+    @Test fun recoveryHoldDistinguishesUnderlyingPolicyCeilingFromEffectiveCap() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L, thresholds).workerCount)
+
+        val held = governor.evaluate(8, 8, 1, 0.85f, 2_000L, thresholds)
+        assertEquals(4, held.maximumAllowedWorkers)
+        assertEquals(4, held.workerCount)
+        assertTrue(held.reason.contains("underlying thermal policy ceiling 6/8"))
+        assertTrue(held.reason.contains("effective worker cap 4/8"))
+        assertTrue(!held.reason.contains("worker cap 6/8"))
+    }
+
     @Test fun severeThermalPauseIsImmediateButRecoveryIsDelayed() {
         val governor = ThermalWorkerGovernor()
         assertEquals(8, governor.evaluate(8, 8, 1, 0.30f, 0L).workerCount)
