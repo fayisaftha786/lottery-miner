@@ -52,10 +52,8 @@ object BitcoinMarketData {
     }
 
     internal fun networkHashrateFromDifficulty(difficulty: Double): Double {
-        require(difficulty.isFinite() && difficulty > 0.0)
-        // Bitcoin difficulty 1 represents 2^32 expected hashes per block,
-        // with the protocol target interval of 600 seconds.
-        return difficulty * 4_294_967_296.0 / 600.0
+        // Single shared arithmetic: difficulty 1 = 2^32 expected hashes per 600 s block.
+        return NetworkHashrateEstimator.impliedNetworkHashrate(difficulty)
     }
 
     internal fun satoshisToBtc(satoshis: Double): Double {

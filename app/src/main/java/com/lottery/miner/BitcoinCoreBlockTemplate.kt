@@ -65,6 +65,17 @@ class BitcoinCoreBlockTemplate private constructor(
         override fun serializeBlock(nonce: Long): ByteArray {
             val header = headerForNonce(nonce)
             BitcoinHeader.parseAndCheck(header, enforceMainnetPowLimit)
+            return assembleBlock(header)
+        }
+
+        /**
+         * The exact block bytes with nonce 0 and WITHOUT a proof-of-work check, used only
+         * for Bitcoin Core's BIP22 proposal validation (getblocktemplate mode "proposal"),
+         * which verifies everything except PoW. Never relayed or submitted.
+         */
+        internal fun serializeProposalBlock(): ByteArray = assembleBlock(headerForNonce(0L))
+
+        private fun assembleBlock(header: ByteArray): ByteArray {
             val out = ByteArrayOutputStream()
             out.write(header)
             writeCompactSize(out, transactionCount.toLong())
@@ -80,6 +91,18 @@ class BitcoinCoreBlockTemplate private constructor(
         fun hashDisplay(nonce: Long): String =
             BitcoinHeader.parseAndCheck(headerForNonce(nonce), enforceMainnetPowLimit).hashDisplay
     }
+
+    /** Template transactions excluding the coinbase. */
+    val transactionCount: Int get() = transactions.size
+
+    /** Sum of node-reported fees of the template transactions (satoshis). */
+    val totalFeesSats: Long get() = transactions.fold(0L) { sum, tx -> Math.addExact(sum, tx.feeSats) }
+
+    /** Sum of the template transactions' weight units (excludes the coinbase). */
+    val totalTransactionWeight: Long get() = transactions.fold(0L) { sum, tx -> Math.addExact(sum, tx.weight) }
+
+    /** Consensus block subsidy at this height (satoshis); coinbasevalue is subsidy plus fees. */
+    val subsidySats: Long get() = BitcoinCoinbaseTemplate.subsidyForHeight(height)
 
     /**
      * Compares the consensus/template work package. Core's curtime may advance on each

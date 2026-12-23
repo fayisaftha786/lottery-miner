@@ -195,6 +195,23 @@ class BitcoinCoreRpcClient(
         }
     }
 
+    /**
+     * BIP22/BIP23 proposal check (getblocktemplate mode "proposal"). Bitcoin Core validates the
+     * full block (merkle root, witness commitment, coinbase value, tx rules, timestamps) against
+     * its current tip but does NOT check proof of work. Returns null when Core would accept the
+     * block once PoW is valid, otherwise Core's reason string (e.g. "bad-cb-amount",
+     * "inconclusive-not-best-prevblk"). Throws on transport/RPC failure.
+     */
+    fun proposeBlock(blockBytes: ByteArray): String? {
+        require(blockBytes.isNotEmpty() && blockBytes.size <= MAX_BLOCK_BYTES) { "block size is outside the supported range" }
+        val request = JSONObject().put("mode", "proposal").put("data", toHex(blockBytes))
+        return when (val result = call("getblocktemplate", JSONArray().put(request))) {
+            null -> null
+            is String -> result
+            else -> throw IOException("Bitcoin Core block proposal returned an unexpected response type")
+        }
+    }
+
     /** Independently checks that a hash is the active-chain block at its expected height. */
     fun isInActiveChain(height: Long, expectedHash: String): Boolean {
         require(height >= 0L && expectedHash.isHash256())

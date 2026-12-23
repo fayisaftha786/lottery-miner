@@ -187,6 +187,19 @@ class BitcoinCoreRegtestAcceptanceTest {
             tag = "LotteryMiner/v3"
         )
 
+        // BIP22 proposal pre-validation by Bitcoin Core: the exact assembled block (everything
+        // except proof of work) must be acceptable, and a tampered Merkle root must be rejected.
+        val proposal = candidate.serializeProposalBlock()
+        assertEquals(
+            "Bitcoin Core rejected the proposal assembled from its own template",
+            null, rpc.proposeBlock(proposal)
+        )
+        val tampered = proposal.copyOf().also { it[36] = (it[36].toInt() xor 0x01).toByte() }
+        assertTrue(
+            "Bitcoin Core accepted a proposal with a corrupted Merkle root",
+            rpc.proposeBlock(tampered) != null
+        )
+
         var nonce: Long? = null
         for (value in 0L..128L) {
             try {

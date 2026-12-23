@@ -49,6 +49,53 @@ class BitcoinCoreBlockTemplateTest {
         assertTrue(candidate.headerWithoutNonce.copyOfRange(36, 68).any { it.toInt() != 0 })
     }
 
+    @Test fun exposesFeeTransactionAndWeightTelemetryFromTheTemplate() {
+        val tx = simpleNonWitnessTransaction()
+        val txid = hashDisplay(sha256d(tx))
+        val item = JSONObject()
+            .put("data", toHex(tx))
+            .put("txid", txid)
+            .put("hash", txid)
+            .put("fee", 1_000L)
+            .put("weight", tx.size * 4)
+            .put("depends", JSONArray())
+        val template = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(listOf(item)))
+        assertEquals(1, template.transactionCount)
+        assertEquals(1_000L, template.totalFeesSats)
+        assertEquals(tx.size * 4L, template.totalTransactionWeight)
+        assertEquals(BitcoinCoinbaseTemplate.subsidyForHeight(100), template.subsidySats)
+        assertEquals(template.coinbaseValueSats, template.subsidySats + template.totalFeesSats)
+
+        val empty = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(emptyList()))
+        assertEquals(0, empty.transactionCount)
+        assertEquals(0L, empty.totalFeesSats)
+        assertEquals(0L, empty.totalTransactionWeight)
+    }
+
+    @Test fun proposalBlockIsTheExactBlockWithNonceZeroAndNoPowRequirement() {
+        val tx = simpleNonWitnessTransaction()
+        val txid = hashDisplay(sha256d(tx))
+        val item = JSONObject()
+            .put("data", toHex(tx)).put("txid", txid).put("hash", txid)
+            .put("fee", 1_000L).put("weight", tx.size * 4).put("depends", JSONArray())
+        val template = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(templateJson(listOf(item)))
+        val candidate = template.buildCandidate(payout, byteArrayOf(9, 8, 7, 6))
+
+        val proposal = candidate.serializeProposalBlock()
+        assertArrayEquals(candidate.headerForNonce(0L), proposal.copyOfRange(0, 80))
+        assertEquals(0, proposal[76].toInt()); assertEquals(0, proposal[77].toInt())
+        assertEquals(0, proposal[78].toInt()); assertEquals(0, proposal[79].toInt())
+
+        // Identical to the real block except for the 4 nonce bytes.
+        val nonce = findRegtestNonce(candidate)
+        val real = candidate.serializeBlock(nonce)
+        assertEquals(real.size, proposal.size)
+        for (i in real.indices) {
+            if (i in 76..79) continue
+            assertEquals("byte $i differs between proposal and real block", real[i], proposal[i])
+        }
+    }
+
     @Test fun longPollIdAloneDoesNotChangeTheSerializedMiningWork() {
         val first = BitcoinCoreBlockTemplate.fromJsonForRegtestTests(
             templateJson(emptyList()).put("longpollid", "poll-a")
