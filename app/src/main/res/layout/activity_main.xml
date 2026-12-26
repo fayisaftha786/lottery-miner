@@ -225,7 +225,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="OFF = conservative OEM LIGHT cap. ON = bypass LIGHT-only cap; MODERATE/SEVERE, battery and safety-pause limits remain active. Default: OFF."
+                android:text="OFF = conservative OEM LIGHT cap. ON = bypass LIGHT-only cap; MODERATE/SEVERE, battery and safety-pause limits remain active. Software policy only; it does not physically cool the phone. Default: OFF."
                 android:textColor="@color/text_muted"
                 android:textSize="10sp"
                 android:lineSpacingExtra="2dp" />
