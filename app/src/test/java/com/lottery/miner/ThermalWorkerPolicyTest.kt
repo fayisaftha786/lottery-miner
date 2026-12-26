@@ -63,6 +63,38 @@ class ThermalWorkerPolicyTest {
         assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f, thresholds).workerCount)
     }
 
+    @Test fun activeCoolingBypassesOnlyOemLightCap() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        val active = ThermalWorkerPolicy.evaluate(8, 8, 1, 0.85f, thresholds, true)
+        assertEquals(8, active.maximumAllowedWorkers)
+        assertEquals(8, active.workerCount)
+
+        // MODERATE headroom and SEVERE thresholds remain hard safeguards.
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 0, 0.95f, thresholds, true).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 0, 1.00f, thresholds, true).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 3, 0.30f, thresholds, true).workerCount)
+    }
+
+    @Test fun activeCoolingRecoveryUsesModerateThresholdNotLightThreshold() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.95f, 0L, thresholds).workerCount)
+
+        // With active cooling, LIGHT headroom 0.85 is below the MODERATE
+        // recovery boundary (0.90 - 0.02), so the 30s stable-cooling timer runs.
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.85f, 1_000L, thresholds, true).workerCount)
+        assertEquals(4, governor.evaluate(8, 8, 1, 0.85f, 30_999L, thresholds, true).workerCount)
+        val recovered = governor.evaluate(8, 8, 1, 0.85f, 31_000L, thresholds, true)
+        assertEquals(8, recovered.workerCount)
+        assertEquals(8, recovered.maximumAllowedWorkers)
+    }
+
+    @Test fun activeCoolingStillHonoursCategoricalModerateAndSevereStates() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        assertEquals(4, ThermalWorkerPolicy.evaluate(8, 8, 2, 0.30f, thresholds, true).workerCount)
+        assertEquals(0, ThermalWorkerPolicy.evaluate(8, 8, 3, 0.30f, thresholds, true).workerCount)
+    }
+
     @Test fun manufacturerLightThresholdCapsWorkersBeforeCategoricalStatusChanges() {
         val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
         val forecastOnly = ThermalWorkerPolicy.evaluate(8, 8, 0, 0.84f, thresholds)
