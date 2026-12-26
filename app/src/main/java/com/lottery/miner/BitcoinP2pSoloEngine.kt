@@ -1860,13 +1860,16 @@ class BitcoinP2pSoloEngine(
                 cached
             }
         } else emptyMap()
+        val activeCoolingModeEnabled = context.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            .getBoolean("activeCoolingModeEnabled", false)
         val decision = thermalWorkerGovernor.evaluate(
             configuredWorkers = configuredWorkers,
             requestedWorkers = requested,
             thermalStatus = thermal,
             thermalHeadroom = headroom,
             nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
-            thermalThresholds = thermalThresholds
+            thermalThresholds = thermalThresholds,
+            activeCoolingMode = activeCoolingModeEnabled
         )
         val reason = when {
             battery == null -> "Battery data unavailable; mining paused"
