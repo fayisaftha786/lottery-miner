@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etTemp: EditText
     private lateinit var etBatt: EditText
     private lateinit var btn: Button
+    private lateinit var btnActiveCooling: Button
     private lateinit var btnCoreNode: Button
     private lateinit var tvCoreNodeState: TextView
     private lateinit var btnPoolStats: Button
@@ -111,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         etTemp = findViewById(R.id.etTemp)
         etBatt = findViewById(R.id.etBatt)
         btn = findViewById(R.id.btnToggle)
+        btnActiveCooling = findViewById(R.id.btnActiveCooling)
         btnCoreNode = findViewById(R.id.btnCoreNode)
         tvCoreNodeState = findViewById(R.id.tvCoreNodeState)
         btnPoolStats = findViewById(R.id.btnPoolStats)
@@ -138,6 +140,21 @@ class MainActivity : AppCompatActivity() {
 
         val cores = Runtime.getRuntime().availableProcessors()
         val p = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        updateActiveCoolingButton(p.getBoolean("activeCoolingModeEnabled", false))
+        btnActiveCooling.setOnClickListener {
+            val enabled = !p.getBoolean("activeCoolingModeEnabled", false)
+            p.edit().putBoolean("activeCoolingModeEnabled", enabled).apply()
+            updateActiveCoolingButton(enabled)
+            Toast.makeText(
+                this,
+                if (enabled) {
+                    "Active Cooling ON: OEM LIGHT cap ഒഴിവാക്കി; MODERATE/SEVERE, battery safety തുടരും."
+                } else {
+                    "Active Cooling OFF: പഴയ thermal policy പുനഃസ്ഥാപിച്ചു."
+                },
+                Toast.LENGTH_LONG
+            ).show()
+        }
         etAddress.setText(p.getString("address", null)?.takeIf { it.isNotBlank() } ?: MinerDefaults.DEFAULT_PAYOUT_ADDRESS)
         val savedHost = p.getString("host", null)
         val configuredHost = if (savedHost.isNullOrBlank() ||
@@ -369,6 +386,19 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+
+    private fun updateActiveCoolingButton(enabled: Boolean) {
+        btnActiveCooling.text = if (enabled) {
+            "Active Cooling Mode · ON"
+        } else {
+            "Active Cooling Mode · OFF"
+        }
+        btnActiveCooling.contentDescription = if (enabled) {
+            "Active Cooling Mode enabled. OEM LIGHT worker cap bypassed; MODERATE and SEVERE thermal safeguards remain active."
+        } else {
+            "Active Cooling Mode disabled. Conservative OEM LIGHT worker cap remains active."
+        }
+    }
 
     private fun restoreBenchmarkResults() {
         val preferences = getSharedPreferences("cfg", Context.MODE_PRIVATE)
