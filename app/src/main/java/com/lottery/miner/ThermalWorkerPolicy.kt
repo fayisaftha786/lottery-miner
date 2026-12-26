@@ -43,7 +43,8 @@ internal object ThermalWorkerPolicy {
         requestedWorkers: Int,
         thermalStatus: Int,
         thermalHeadroom: Float,
-        thermalThresholds: Map<Int, Float> = emptyMap()
+        thermalThresholds: Map<Int, Float> = emptyMap(),
+        activeCoolingMode: Boolean = false
     ): ThermalWorkerDecision {
         require(configuredWorkers >= 1) { "configuredWorkers must be positive" }
         require(requestedWorkers in 0..configuredWorkers) {
@@ -58,7 +59,7 @@ internal object ThermalWorkerPolicy {
         // Android 15+ can publish OEM-specific thresholds for LIGHT as well as
         // MODERATE/SEVERE. A LIGHT forecast is not a hard pause, but it should
         // reduce CPU load before the categorical status advances.
-        val lightThreshold = validThresholds[LIGHT]
+        val lightThreshold = if (activeCoolingMode) null else validThresholds[LIGHT]
         val moderateThreshold = validThresholds[MODERATE] ?: 0.90f
         // Android documents 1.0 as the severe-throttling headroom threshold.
         // Use an OEM value when available; never invent an earlier hard-stop threshold.
@@ -160,11 +161,13 @@ internal class ThermalWorkerGovernor(
         thermalStatus: Int,
         thermalHeadroom: Float,
         nowElapsedRealtimeMs: Long,
-        thermalThresholds: Map<Int, Float> = emptyMap()
+        thermalThresholds: Map<Int, Float> = emptyMap(),
+        activeCoolingMode: Boolean = false
     ): ThermalWorkerDecision {
         require(nowElapsedRealtimeMs >= 0L) { "elapsed realtime must be non-negative" }
         val fresh = ThermalWorkerPolicy.evaluate(
-            configuredWorkers, requestedWorkers, thermalStatus, thermalHeadroom, thermalThresholds
+            configuredWorkers, requestedWorkers, thermalStatus, thermalHeadroom, thermalThresholds,
+            activeCoolingMode
         )
         val previousCap = previousMaximumAllowedWorkers
         if (previousCap == null) {
@@ -178,7 +181,11 @@ internal class ThermalWorkerGovernor(
         }
         // Recovery must cross the lowest advertised warm-state threshold, not
         // merely fall below MODERATE while remaining inside an OEM LIGHT forecast.
-        val recoveryThreshold = validThresholds[1] ?: validThresholds[2] ?: 0.90f
+        val recoveryThreshold = if (activeCoolingMode) {
+            validThresholds[2] ?: 0.90f
+        } else {
+            validThresholds[1] ?: validThresholds[2] ?: 0.90f
+        }
         val knownCoolStatus = thermalStatus == 0 || thermalStatus == 1
         val unknownStatusWithHeadroom = thermalStatus == ThermalWorkerPolicy.UNKNOWN && validHeadroom
         val coolEnoughToRecover =
