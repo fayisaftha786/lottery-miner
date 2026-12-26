@@ -208,6 +208,29 @@
                 android:lineSpacingExtra="2dp" />
 
             <Button
+                android:id="@+id/btnActiveCooling"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_field"
+                android:elevation="0dp"
+                android:stateListAnimator="@null"
+                android:text="Active Cooling Mode · OFF"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="OFF = conservative OEM LIGHT cap. ON = bypass LIGHT-only cap; MODERATE/SEVERE, battery and safety-pause limits remain active. Default: OFF."
+                android:textColor="@color/text_muted"
+                android:textSize="10sp"
+                android:lineSpacingExtra="2dp" />
+
+            <Button
                 android:id="@+id/btnToggle"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
