@@ -54,7 +54,7 @@ internal object AppDataBackup {
         "lastMultiCoreBenchmarkHps", "lastMultiCoreBenchmarkWorkers",
         "lastMultiCoreBenchmarkMeasurements", "lastMultiCoreBenchmarkHardwareSha",
         "lastMultiCoreBenchmarkAtMillis", "miningPowerWatts", "electricityTariff",
-        "poolFeePercent"
+        "poolFeePercent", "activeCoolingModeEnabled"
     )
 
     private data class Payload(val name: String, val file: File? = null, val bytes: ByteArray? = null) {
