@@ -155,6 +155,25 @@ class ThermalWorkerPolicyTest {
         assertTrue(!held.reason.contains("worker cap 6/8"))
     }
 
+    @Test fun recoveryDiagnosticsDoNotClaimTimerIsRunningBeforeCoolingThresholdIsMet() {
+        val thresholds = mapOf(1 to 0.80f, 2 to 0.90f, 3 to 1.00f)
+        val governor = ThermalWorkerGovernor()
+        assertEquals(4, governor.evaluate(8, 8, 2, 0.87f, 1_000L, thresholds).workerCount)
+
+        // 0.81 is still above the OEM LIGHT threshold's recovery boundary (0.78).
+        // The governor must not present a fictitious 30-second countdown.
+        val waiting = governor.evaluate(8, 8, 1, 0.81f, 2_000L, thresholds)
+        assertEquals(4, waiting.workerCount)
+        assertTrue(waiting.reason.contains("WAITING_FOR_COOLING"))
+        assertTrue(waiting.reason.contains("timer has not started"))
+        assertTrue(!waiting.reason.contains("30s remaining"))
+
+        val cooling = governor.evaluate(8, 8, 1, 0.77f, 3_000L, thresholds)
+        assertEquals(4, cooling.workerCount)
+        assertTrue(cooling.reason.contains("RECOVERY_TIMER_RUNNING"))
+        assertTrue(cooling.reason.contains("30s remaining"))
+    }
+
     @Test fun severeThermalPauseIsImmediateButRecoveryIsDelayed() {
         val governor = ThermalWorkerGovernor()
         assertEquals(8, governor.evaluate(8, 8, 1, 0.30f, 0L).workerCount)

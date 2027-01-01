@@ -204,7 +204,10 @@ internal class ThermalWorkerGovernor(
 
         if (!coolEnoughToRecover) {
             coolSinceElapsedMs = null
-            return holdPreviousCap(fresh, configuredWorkers, requestedWorkers, previousCap, recoveryDelayMs)
+            return holdPreviousCap(
+                fresh, configuredWorkers, requestedWorkers, previousCap,
+                remainingMs = null
+            )
         }
 
         val coolSince = coolSinceElapsedMs ?: nowElapsedRealtimeMs.also {
@@ -228,7 +231,7 @@ internal class ThermalWorkerGovernor(
         configuredWorkers: Int,
         requestedWorkers: Int,
         previousCap: Int,
-        remainingMs: Long
+        remainingMs: Long?
     ): ThermalWorkerDecision {
         // The fresh policy may permit a higher ceiling than the governor currently
         // applies. Keep those values explicit in diagnostics.
@@ -236,9 +239,14 @@ internal class ThermalWorkerGovernor(
             "worker cap ${fresh.maximumAllowedWorkers}/$configuredWorkers",
             "underlying thermal policy ceiling ${fresh.maximumAllowedWorkers}/$configuredWorkers"
         )
+        val recoveryStatus = if (remainingMs == null) {
+            "WAITING_FOR_COOLING: recovery threshold not met; stable-cooling timer has not started"
+        } else {
+            "RECOVERY_TIMER_RUNNING: ${((remainingMs + 999L) / 1_000L)}s remaining in stable-cooling hold"
+        }
         val holdReason = "Thermal recovery hold: effective worker cap $previousCap/$configuredWorkers; " +
-            "underlying thermal policy ceiling ${fresh.maximumAllowedWorkers}/$configuredWorkers retained " +
-            "until device cooling is stable (${((remainingMs + 999L) / 1_000L)}s remaining)"
+            "underlying thermal policy ceiling ${fresh.maximumAllowedWorkers}/$configuredWorkers retained; " +
+            recoveryStatus
         val reason = listOf(policyReason, holdReason).filter { it.isNotBlank() }.joinToString("; ")
         return fresh.copy(
             workerCount = minOf(requestedWorkers, previousCap),

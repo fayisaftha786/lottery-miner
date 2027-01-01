@@ -1086,6 +1086,16 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Header replay error: ${P2pSoloState.headerReplayError}")
             }
             appendLine("Persistent header journal: $headerJournalReport")
+            val activeCoolingModeEnabled = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                .getBoolean("activeCoolingModeEnabled", false)
+            appendLine(
+                "Active Cooling Mode (Direct P2P thermal policy): " +
+                    if (activeCoolingModeEnabled) {
+                        "ON · OEM LIGHT-only worker cap bypassed; MODERATE/SEVERE, battery and safety pauses retained; software policy only"
+                    } else {
+                        "OFF · conservative OEM LIGHT worker cap active; standard MODERATE/SEVERE, battery and safety pauses retained"
+                    }
+            )
             appendLine("Current candidate scan cumulative-average hashrate: ${Util.fmtRate(P2pSoloState.hashrate)}")
             appendLine("Session total SHA256d hashes: ${P2pSoloState.totalHashes}")
             appendLine("Session wall-clock average hashrate: ${Util.fmtRate(sessionAverageHps)} over " +
