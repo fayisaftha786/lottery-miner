@@ -38,9 +38,10 @@ internal object AppDataBackup {
         "com.lottery.miner.v311test",
         "com.lottery.miner.v312test",
         "com.lottery.miner.v313test",
-        "com.lottery.miner.v314test"
+        "com.lottery.miner.v314test",
+        "com.lottery.miner.v315test"
     )
-    private const val QA_PACKAGE_NAME = "com.lottery.miner.v315test"
+    private const val QA_PACKAGE_NAME = "com.lottery.miner.v316test"
     private const val MAX_HEADER_BYTES = BitcoinHeaderStore.MAX_STORED_HEADERS * BitcoinHeaderStore.HEADER_BYTES
     private const val MAX_JSON_BYTES = 2L * 1024L * 1024L
     private const val MAX_MANIFEST_BYTES = 64L * 1024L
@@ -276,6 +277,8 @@ internal object AppDataBackup {
         }
     }
 
+    internal fun isSupportedConfigPreference(key: String): Boolean = key in configKeys
+
     internal fun isAllowedBackupEntry(name: String): Boolean =
         name in backupEntryNames && !name.contains('/') && !name.contains('\\') && !name.contains("..")
 
@@ -323,7 +326,7 @@ internal object AppDataBackup {
         for (index in 0 until values.length()) {
             val item = values.optJSONObject(index) ?: error("Invalid backup setting.")
             val key = item.optString("key")
-            require(key in configKeys && key !in restored) { "Unsupported or duplicate setting: " + key }
+            require(isSupportedConfigPreference(key) && key !in restored) { "Unsupported or duplicate setting: " + key }
             val type = item.optString("type")
             val value: Any = when (type) {
                 "string" -> item.getString("value")
